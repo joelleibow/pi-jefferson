@@ -46,6 +46,13 @@ datum's instant" holds it. Source: `michael-council-rulings.md` M3.
 - **THEN** no notice event is subscribed and no session entry is scanned for a notice, because `llm`
   never binds
 
+#### Scenario: An unplaced instrument binds later
+
+- **WHEN** the `instruments` block configures `taiknr.savings` with the format `$timed(notice, 8)`, no
+  row places it and no other placed format names `$notice`, and taiknr registers after the read
+- **THEN** no notice event is subscribed and no session entry is scanned for a notice, because the
+  instrument that bound is placed in no row
+
 ### Requirement: The store's visible time comes from the format's `$timed`
 
 The store MUST take a timed datum's visible time from the number the format writes in
@@ -107,6 +114,13 @@ for a clock itself. Source: `michael-council-rulings.md` M3.
 - **WHEN** the context usage's token count changes and its window does not
 - **THEN** `$timed(contextTokens, 5)` shows again for five seconds, and `$timed(contextWindow, 5)` does
   not
+
+#### Scenario: A status changed in place
+
+- **WHEN** `$timed(status, 5)` is placed, an extension's status `job` reads `running` when the store is
+  created, and a minute later the extension sets it to `done` in the same host map
+- **THEN** the piece shows `done` for five seconds from the first sample that reads it, because the
+  store compares against its own copy of the statuses and never against the host's object
 
 ## MODIFIED Requirements
 

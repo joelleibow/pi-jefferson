@@ -457,11 +457,11 @@ variable it names. Source: `owner-rulings.md`, 2026-11-30; ADR 0013; ADR 0021.
 
 ### Requirement: A hidden piece takes nothing with it
 
-The piece alone MUST render nothing when its seconds run out, while its variable is unknown, and while
-that variable carries no last-change instant; the rest of the format and the label render as written.
-Whitespace a hidden piece leaves at the content's edges MUST NOT render; between two pieces that render
-it MUST stay. When nothing of it renders, the label MUST NOT render either, and a format written empty
-keeps its label. Source: `owner-rulings.md`, 2026-11-30; ADR 0006; ADR 0020.
+The piece alone MUST render nothing when its seconds run out or its variable is unknown or carries no
+instant; the rest of the format and the label render as written. Whitespace a hidden piece leaves at
+the content's edges MUST NOT render; between two pieces that render it MUST stay. When every piece of
+the content that is not whitespace is a timed piece that hid, the label MUST NOT render either; an
+empty format keeps its label. Source: `owner-rulings.md`, 2026-11-30; ADR 0006; ADR 0020.
 
 #### Scenario: The rest of the format and the label stay
 
@@ -475,6 +475,12 @@ keeps its label. Source: `owner-rulings.md`, 2026-11-30; ADR 0006; ADR 0020.
 - **WHEN** a row places `notice` with nothing configured, a notice arrives, and its ten seconds pass
 - **THEN** the row renders nothing, with no `Notice:` label and no gap, because the timed piece was the
   format's whole content
+
+#### Scenario: A known empty value keeps the label
+
+- **WHEN** a row places `path` with nothing configured, in a session whose working directory is `/`
+- **THEN** the row renders `Path:` and its gap, as it does today, because `$path` is known and empty and
+  no timed piece hid
 
 #### Scenario: A shown piece before its time
 

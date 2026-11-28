@@ -96,9 +96,9 @@ rather than to the instrument that shows them.
   and a colour written in the format still wins; the same goes for `$notice`'s warning colour (M22).
 - **A notice's visible time is the format's `$timed(name, seconds)`.** A placed instrument whose
   formats write `$timed(notice, seconds)` shows and hides the notice as `notice`'s own default does:
-  only the piece hides, and the label goes with it only when nothing else of the format renders. A
-  format naming a bare `$notice` writes no time at all; the feed runs when some placed format can name
-  `$notice` (M3; Joel's 2026-11-30 answer).
+  only the piece hides, and the label goes with it only when the format's content is nothing but timed
+  pieces that hid. A format naming a bare `$notice` writes no time at all; the feed runs when some
+  placed format can name `$notice` (M3; Joel's 2026-11-30 answer).
 - **What this change deliberately does not do:** move taiknr (Q1(b)); give a provider's variable a
   change for `$timed` to count from, so a format may not time one (S10, the 2026-11-16 follow-up, left
   open); add session data (S12); build the spinner card's `$working`; revise the

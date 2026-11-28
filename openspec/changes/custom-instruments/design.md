@@ -112,9 +112,9 @@ beside the instrument that shows it. `blank` has no variables and so has no vari
 
 | Path | What changes, and the single responsibility it keeps |
 |---|---|
-| `extensions/jefferson/format.ts` | The language: one name regex (`^[A-Za-z0-9_]+(?:\.[A-Za-z0-9][A-Za-z0-9_]*)?$`) for every name, after `$` and inside `$bar(`/`$timed(`; the grammar the `statusline` requirements “$bar names the variable it draws” and “$timed names the variable it shows and for how long” state, and the refusals D13 lists; a variable lookup taken as a parameter instead of a declaration; forms, colour and composed set read from the variable; a chain after `$timed(...)`, read as one written directly after the variable it names; one exported inspector that reports every variable an instrument's parsed formats name, the bar variable and the composed variable among them; a lookup that answers a namespaced name as known, unknown or pending, collecting a pending name rather than refusing it (D12); and a resolution that resolves a timed piece, drops the whitespace a hidden piece leaves at the content's edges, and reports a format whose every piece hid (D11). No registry, no document, no store. |
+| `extensions/jefferson/format.ts` | The language: the one name grammar `statusline`'s 'A variable's name carries at most one namespace' states, read as the longest run `^[A-Za-z0-9_]+(?:\.[A-Za-z0-9][A-Za-z0-9_]*)?` with no end anchor from the text after `$`, `$bar(` or `$timed(`; when the character after the run is `.` and the one after that a letter or digit, the name is a second level and refused; the grammar the `statusline` requirements “$bar names the variable it draws” and “$timed names the variable it shows and for how long” state, and the refusals D13 lists; a variable lookup taken as a parameter instead of a declaration; forms, colour and composed set read from the variable; a chain after `$timed(...)`, read as one written directly after the variable it names; one exported inspector that reports every variable an instrument's parsed formats name, the bar variable and the composed variable among them; a lookup that answers a namespaced name as known, unknown or pending, collecting a pending name rather than refusing it (D12); and a resolution that resolves a timed piece, drops the whitespace a hidden piece leaves at the content's edges, reports a format whose every piece hid, and returns the text with the `expiresAt` of each timed piece it showed (D11). No registry, no document, no store. |
 | `extensions/jefferson/thresholds.ts` | The bar's number into a state: reads the one clamped number, keeps the defaults, the `>=` rule, the four-item cap and key-by-key layering. It no longer derives anything from a declaration. |
-| `extensions/jefferson/configuration.ts` | The document read: build the read's definitions before anything resolves; parse an instrument's formats before checking its keys; derive its allowed keys by D8's policy; refuse the retired `seconds`; compute the notice gate from the placed formats; keep the whole-document rejection for Jefferson's own and custom instruments; hand `expireAt` to both `instrumentBindings` calls (`:637`, `:709`); call `noticeNamed` after a late bind whose D8 list holds `notice` (D10); and the one provider-dependent check D12 names, called by the read and by the join. |
+| `extensions/jefferson/configuration.ts` | The document read: build the read's definitions before anything resolves; parse an instrument's formats before checking its keys; derive its allowed keys by D8's policy; refuse the retired `seconds`; compute the notice gate from the placed formats; keep the whole-document rejection for Jefferson's own and custom instruments; hand `expireAt` to both `instrumentBindings` calls (`:637`, `:709`); call `noticeNamed` after a late bind of a placed instrument, one with a holder, whose D8 list holds `notice` (D10); and the one provider-dependent check D12 names, called by the read and by the join. |
 | `extensions/jefferson/registration.ts` | Providers: one set per extension, keyed by extension and fixed at its first accepted registration this session; `clearProvided` drops each provider's set with its mark and keeps `jefferson`'s (D9); instruments and watches keyed by extension and by full name; one lookup over every accepted set; `hasRegistration` for the delayed check; `accept` commits the mark, the variable set and every declaration before any watch runs; `watchExtension` (D9, D12). |
 | `extensions/jefferson/footer-setup.ts` | The one place a footer render begins and ends: its `render` calls the store's `rendered()` after `footer.render(width)` returns, so every render commits the expiries it collected, and a render that collected nothing cancels the pending repaint. |
 | `extensions/jefferson/registration-listener.ts` | The new registration shape at the boundary: variables once per registration, each variable copied at arrival through `VARIABLE_COPY` (D15), retired members copied for presence and refused before the default format is read (D15), a name a format cannot spell refused, a second registration carrying variables refused whole, and the registration's own checks: a provider's default format parsed against its own variables and Jefferson's, each composed variable's kind texts parsed as plain formats against that set's `values`, after that variable's member checks, and D5's `foreign-namespace` rule. It runs no check of a document's instrument. |
@@ -122,12 +122,12 @@ beside the instrument that shows it. `blank` has no variables and so has no vari
 | `extensions/jefferson/shipped.ts` | Jefferson's own registration payload: `SHIPPED`'s declarations plus the assembled shared set, exported as what startup posts. The name stays; the payload gains one member. |
 | `extensions/jefferson/instrument-contract.ts` | The published types, and nothing else: `Registration`, `ProvidedDeclaration`, `VariableDeclaration`, `ContractVariable` and `ComposedSet`. `variables` sits at the registration level, and the extension-name check is on the property's type. These replace `ContractDeclaration` and `ComposedFormat`; types only, as now. |
 | `extensions/jefferson/components/instruments/instrument.ts` | The internal declaration: a name, a default format, a default label, the keys it offers (D8) and `fills`. The retired members leave it. |
-| `extensions/jefferson/components/instruments/instrument-binding.ts` | The seam and the boundary: bind a declaration against the lookup and the settings; find the instrument's one bar variable from all its formats; read that slot once per sample through the one normaliser; hand the format resolution its pieces; take a provider's variable set into the internal shape with `adaptProvidedDeclaration`, guarding each function and checking a colour token as its call returns; wrap any instrument whose D8 list holds a provider's variable; tell the resolution which leading segment is the label and leave the whole-text `timed()` wrap out (D11); call `expireAt` for each showing timed piece; and have `containProvided` take the instrument's provider namespaces from its D8 list and record D13's `render-threw` row, never the instrument's name. |
+| `extensions/jefferson/components/instruments/instrument-binding.ts` | The seam and the boundary: bind a declaration against the lookup and the settings; find the instrument's one bar variable from all its formats; read that slot once per sample through the one normaliser; hand the format resolution its pieces; take a provided declaration and a registration's variable set into the internal shape with two adapters, `adaptProvidedDeclaration` and `adaptProvidedVariables`, the second guarding each function and checking a colour token as its call returns; wrap any instrument whose D8 list holds a provider's variable; tell the resolution which leading segment is the label and leave the whole-text `timed()` wrap out (D11); pass each instant the resolution returns to `expireAt`, comparing nothing itself; and have `containProvided` take the instrument's provider namespaces from its D8 list and record D13's `render-threw` row, never the instrument's name. |
 | `extensions/jefferson/components/instruments/model.ts`, `thinking.ts`, `context.ts`, `tokens.ts`, `cost.ts`, `session.ts`, `path.ts`, `branch.ts`, `status.ts` | Each keeps a declaration only: name, default format, default label, and the keys every Jefferson instrument offers (D8). No shipped declaration lists a conditional key of its own. The resolvers, forms and colours move to the matching file under `components/variables/`. |
 | `extensions/jefferson/components/instruments/notice.ts` | Its declaration, with no `seconds` and the default format `$timed(notice, 10)`. The kind texts and their value names move to `components/variables/notice.ts`, because the composed set now belongs to the variable. |
 | `extensions/jefferson/components/instruments/blank.ts` | Keeps its name, placeholder format and `fills`; the retired `variables` member leaves it. |
 | `extensions/jefferson/components/visuals/bar.ts` | The bar: the one normaliser (`NaN` and non-numbers to 0, below 0 to 0, above 100 to 100) and the drawing, which takes an already-normalised number and never sees `NaN`. Imports nothing of this package. |
-| `extensions/jefferson/components/visuals/timed.ts` | The timed piece: `timed` takes the text, the datum's last-change instant, the format's seconds and the render's `sampledAt`, and returns the text or `undefined`; `expiresAt` is the one computation of the hide instant, which the binding hands `expireAt`. Holds no time, reads no clock, imports nothing. |
+| `extensions/jefferson/components/visuals/timed.ts` | The timed piece: `timed` takes the text, the datum's last-change instant, the format's seconds and the render's `sampledAt`, and returns the text or `undefined`; `expiresAt` is the one computation of the hide instant, which `format.ts`'s resolution returns for each piece it showed. Holds no time, reads no clock, imports nothing. |
 | `extensions/jefferson/data/session-data-store.ts` | The store: one last-change instant per reading (D11 point 1), stamped at a push, at creation, or at the sample that reads a changed pulled value, and no stored shown-until instant; no visible time taken from the root; and two new methods, `expireAt` and `rendered`, that collect and commit its one pending repaint. Still never hides a datum. |
 | `extensions/jefferson/data/session-data-feed.ts` | The feed: opens the notice subscriptions on the gate the read computes or through `openNotice` when a late bind names `$notice`, and releases them with its other subscriptions; takes no visible time. |
 
@@ -138,14 +138,14 @@ answer moves into the inspector, one call site in each changes name and nothing 
 
 ### Tests
 
-Modified: `tests/format.test.ts`, `tests/width-plan.test.ts`, `tests/row-renderer.test.ts`,
-`tests/registration.test.ts`, `tests/configuration.test.ts`, `tests/instrument.test.ts`,
-`tests/thresholds.test.ts`, and `tests/fixtures/sample-provider/provider.mts` (its extension is renamed
-to `sample_provider`, the only spelling a format can write — M31, T14).
-
 - **`tests/format.test.ts`:** its case “inherited object properties are unknown format variables”
-  (`:222-226`) takes the new unknown-name sentence and adds `$taiknr.<name>`, with taiknr registered,
-  for each inherited name.
+  (`:222-226`) takes the new unknown-name sentence; a namespaced inherited name is the registry's
+  own-key test in `tests/registration.test.ts`, because a name in a registered extension's namespace
+  is never the parse's to refuse (D12).
+  - resolving `$model $timed(notice, 8)` returns the instant 8000 ms past the notice's change while the
+    piece shows, and no instant at or after it;
+  - the existing `resolveFormat` assertions there, and the one at `tests/row-renderer.test.ts:492`, read
+    `.text`.
 - **`tests/jefferson.test.ts`, the export pin:** its rows follow every file and export this change adds,
   moves or removes, including `components/variables/*` and `compact-count.ts`'s new path.
 - **`tests/timed.test.ts`:** the timed visual's new inputs (D11 point 2). It pins
@@ -153,23 +153,43 @@ to `sample_provider`, the only spelling a format can write — M31, T14).
 - **`tests/notice.test.ts`:** its `compactCount` import follows the move to `components/variables/`.
 - **`tests/session-data-store.test.ts`:** last-change instants, `expireAt` and `rendered`'s
   collect-and-commit, and the still-held expired notice. It replaces its `shownUntil` and
-  `noticeSeconds` assertions.
+  `noticeSeconds` assertions. One test covers the store's own copy of a pulled reading, and it goes
+  red on a store that keeps the host's map as the previous value:
+  - Create a store with `createSessionDataStore`, an injected `now`, and `readStatusesFrom(() =>
+    statuses)` over one `Map([["job", "running"]])`, and sample at `now` 0.
+  - Call `statuses.set("job", "done")` on that same Map, advance `now` to 60 000 and sample. Assert
+    the sample's statuses instant is 60 000.
+  - Sample again at 61 000 with no change. Assert the instant stays 60 000.
 - **`tests/session-data-feed.test.ts`:** the parsed-formats gate and `openNotice`'s late open. It
   replaces `noticeSeconds` and the name-keyed gate.
-- **`tests/fixtures/sample-provider/reserved.mts`:** rewritten to the new declaration shape, so its only
-  fault is the reserved name and `ci.yml:110-117` still finds TS2344.
-- **New `tests/fixtures/sample-provider/spelling.mts`, added to `tsconfig.json`'s `include`:** one
-  `// @ts-expect-error` line each before `Registration<"sample-provider">` and
-  `Registration<"Sample Provider">`, and one `Registration<"sample_provider">` that compiles. The
-  packaging step's existing `tsc -p tsconfig.json` (`ci.yml:106`) is then M31's proof: removing the
-  check leaves both directives unused (TS2578) and fails the step (measured). `ci.yml` itself is
-  unchanged.
+- **`tests/fixtures/sample-provider/reserved.mts`:** rewritten to the new declaration shape; the packaging
+  step still finds its TS2344 (`ci.yml:110-117`).
+- **New `tests/fixtures/sample-provider/spelling.mts`, added to
+  `tests/fixtures/sample-provider/tsconfig.json`'s `include` beside `provider.mts`.** Not the root
+  `tsconfig.json`, whose `include` names only `extensions/**/*.ts` and `tests/**/*.ts`.
+  - It holds two declarations, `Registration<"sample-provider">` and `Registration<"Sample Provider">`.
+    Each has its `// @ts-expect-error` on the line directly above its `extension:` property, where the
+    error lands. A directive above a multi-line declaration is reported unused (measured).
+  - It holds one `Registration<"sample_provider">` that compiles.
+  - `tsconfig.reserved.json` keeps its own `include`, so the reserved compile still reads `reserved.mts`
+    alone (measured).
+  - The packaging step's `tsc -p "$tmp/provider/tsconfig.json"` (`ci.yml:106`) compiles it against the
+    packed contract and is M31's proof. Removing the check leaves both directives unused (TS2578) and
+    fails the step (measured). `ci.yml` is unchanged.
 - **`tests/registration.test.ts`, beside C5:** it posts a registration with
   `variables: { saved: { text, foreground: () => "accent" } }` before `h.start`, then sets
   `payload.variables.saved.foreground = 5` and adds `payload.variables.extra`. It asserts the posted
   render, no notification, and that a format naming `$taiknr.extra` is refused as
   `unknown-provider-name`, so it goes red on a by-reference copy: the vet would then see `foreground`
   as 5 and refuse the variable.
+- **`tests/configuration.test.ts`:** the notice hook fires only for a placed instrument. Each case
+  reads a document, then calls the helper registry's `accept` for `taiknr` with a declaration
+  `savings`:
+  - `{"rows": [["model"]], "instruments": {"taiknr.savings": {"format": "$timed(notice, 8)"}}}`
+    leaves the helper's `noticeNamed` count at 0.
+  - The same document with a row placing `taiknr.savings` leaves it at 1.
+  - The session harness cannot carry this: its `subscriptions` is a slice taken at `session_start`
+    (`tests/session-harness.ts:183-185`), so a late subscription never shows there.
 - **New `tests/footer-setup.test.ts`:** the commit wiring, through real collaborators.
   - **Setup.** A store from `createSessionDataStore`, with an injected `now` and a `schedule` that
     records each callback and delay. The rows are read through `readConfiguration` with
@@ -191,8 +211,8 @@ The test for D15 posts a registration's old declaration shape through the real
 `createRegistrationListener` after `receiveTheme`, and asserts the `retired-member` sentence.
 
 Modified helpers, because each encodes an assumption this change removes: `tests/configuration-
-source.ts` carries a notice gate keyed by name, and `tests/shipped-instrument.ts` resolves only
-`jefferson.default.<bare>`.
+source.ts` carries a notice gate keyed by name and gains a `noticeNamed` member that counts its calls,
+returned beside `reported`; `tests/shipped-instrument.ts` resolves only `jefferson.default.<bare>`.
 
 ### Docs and records
 
@@ -307,7 +327,7 @@ own fields and no other reading
 (`instrument-registration`, “A provider's resolver reads only its own declared fields”, which stays
 true), with one exception: the published `foreground` receives only the text, as `variableFg` is
 published today (`instrument-contract.ts:46`), so pi's types never enter a provider's compile. Its
-function receives only that text and never readings, so it still sees only its own data. `adaptProvidedDeclaration` in
+function receives only that text and never readings, so it still sees only its own data. `adaptProvidedVariables` in
 `instrument-binding.ts` turns it into the member above: it guards the call, checks the token with
 `foregroundCheck(theme)`, and a bad token is D13's `bad-colour` fault, yielding `undefined` — the
 branch at `instrument-binding.ts:239-259`, moved from the declaration to the variable and named in
@@ -344,7 +364,14 @@ type ProvidedDeclaration = {
   options?: readonly ("formats" | "thresholds" | "fill")[]; // the keys it opts in to; D8 checks them
 };
 
-// Spellable<Name>: true when every character is one of [A-Za-z0-9_]
+type NameCharacter = "a" | "b" | "c" | "d" | "e" | "f" | "g" | "h" | "i" | "j" | "k" | "l" | "m"
+  | "n" | "o" | "p" | "q" | "r" | "s" | "t" | "u" | "v" | "w" | "x" | "y" | "z"
+  | "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I" | "J" | "K" | "L" | "M"
+  | "N" | "O" | "P" | "Q" | "R" | "S" | "T" | "U" | "V" | "W" | "X" | "Y" | "Z"
+  | "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "_";
+type Spellable<Name> = Name extends "" ? true
+  : Name extends `${infer Head}${infer Rest}` ? Head extends NameCharacter ? Spellable<Rest> : false
+  : false;
 type SpelledExtension<Extension> = string extends Extension ? Extension
   : [Extension] extends [""] ? never : Spellable<Extension> extends true ? Extension : never;
 type Registration<Extension extends ProviderExtension<Extension>> = {
@@ -407,9 +434,9 @@ instrument blanks, as “A resolver that returns nothing” says. Both functions
 bracket access because the published fixture compiles under `noPropertyAccessFromIndexSignature`
 (measured: `r.saved` fails with TS4111).
 
-Four extension names fail `tsc`, each behind an `@ts-expect-error` in `spelling.mts` and `reserved.mts`:
-`Registration<"taiknr-pro">`, `Registration<"Taiknr Pro">`, `Registration<"jefferson">` and
-`Registration<"jefferson.custom">`.
+The compile-time check's proof is the two fixtures the Tests section names: `spelling.mts`, whose two
+unspellable names fail behind `@ts-expect-error`, and `reserved.mts`, whose name under `jefferson.` the
+packaging step requires to fail with TS2344.
 
 `R8`'s point made explicit: every member a Jefferson instrument's declaration keeps is a member a
 provided one may keep, and nothing a provider writes is a variable on its declaration.
@@ -555,8 +582,11 @@ the hook below, when it binds.
 
 **Two late binds, and the hook that answers them.** A placed instrument can bind after the read in two
 ways: a held instrument, when its namespace registers (D12), and a provided one, when its own name
-registers. Both run in `configuration.ts`'s watch callbacks, and after binding an instrument whose D8
-list holds `notice`, the callback calls `noticeNamed()`, a member `ConfigurationSource` gains.
+registers. Both run in `configuration.ts`'s watch callbacks, and after binding an instrument that at
+least one row places, one with a holder, whose D8 list holds `notice`, the callback calls
+`noticeNamed()`, a member `ConfigurationSource` gains. A name only the `instruments` block configures
+binds with no holder (`configuration.ts:656-661`), and so does a definition no row places, so neither
+opens the notice path.
 `startup.ts` supplies `noticeNamed` late-bound to the live feed's `openNotice`, as it supplies
 `repaint` and `expireAt`; the read and `feedSessionData` run in one synchronous `session_start` handler
 (`startup.ts:130-145`), so no watch fires between them and no call can be dropped. `openNotice()`
@@ -584,12 +614,25 @@ Three facts make the piece work, and each has one home:
    - **What the instant is.** A reading's instant is when the store first held its current value, an
      unknown value included. A value already there when the store is created is stamped at creation, the
      same unknown-to-known change a notice's arrival is.
+   - **How `Readings` carries them.** `Readings` carries them as
+     `readonly instants: Readonly<Record<InstantName, number>>`, where `InstantName` is
+     `provider | model | thinkingLevel | cwd | home | branch | sessionName | statuses | contextTokens |
+     contextWindow | contextPercent | inputTokens | outputTokens | cacheReadTokens | cacheWriteTokens |
+     cost | notice`; every key holds a number in every sample, because a value already there at creation
+     is stamped then. A disposed store's sample carries every instant as 0, beside its `sampledAt`
+     `undefined`, because a released store holds no reading.
    - **How each kind is stamped.** A pushed reading is stamped by its push handler when the value
      differs. A pulled reading — the context usage, the statuses (key and text), and the totals once
      rescanned — is compared by value each time `sample()` reads it, never by object identity, and
      stamped with that sample's `sampledAt` when it differs, so the change is seen at the first sample
-     that reads it. The notice is stamped on every arrival, an identical text included. No timer reads
-     anything, so stamping is not polling.
+     that reads it. The previous value a pulled reading is compared against is the store's own copy,
+     taken at the sample that read it, and never a host object. For the statuses it is the
+     `[key, text]` pairs in key order, copied out of the host's map, because pi hands out one live
+     `Map` and changes it in place (`footer-data-provider.js:118-137`), so a map held as the previous
+     value always equals the current one. For the context usage and the totals it is their numbers.
+     The sample itself still holds the host's map raw (`session-data-store.ts:162-163`), because a
+     render reads it synchronously. The notice is stamped on every arrival, an identical text
+     included. No timer reads anything, so stamping is not polling.
    - **What each variable reads.** Every Jefferson variable's `changedAt` reads the instant of the reading
      it shows; `$totalTokens` reads the latest of its four counts, and `$path` the later of its two
      directories. A provider's variable carries none (S10).
@@ -604,8 +647,11 @@ Three facts make the piece work, and each has one home:
    `expiresAt` is the one place the hide instant is computed.
 3. **The repaint.** Rendering is the only thing that schedules, and no path polls. Two calls carry it,
    because the binding is created before the store exists.
-   - **Collect.** While resolving a timed piece that is still showing, `instrument-binding.ts` calls
-     `expireAt(instant)`, the instant `expiresAt(changedAt, seconds)` returns.
+   - **Collect.** `format.ts`'s resolution returns `{ text, expiries }`. `expiries` holds, for each timed
+     piece it showed (one for which `timed()` handed out text), the instant `expiresAt(changedAt, seconds)`
+     returns, and is empty whenever `text` is `""`. The binding passes each instant to `expireAt` and
+     compares nothing, so `timed()` is the one place a piece is judged showing, and `expiresAt` the one
+     place its instant is computed.
      `ConfigurationSource` gains `expireAt`, and `startup.ts` supplies it late-bound to the live store,
      as it supplies `repaint` (`startup.ts:29-36`), because the read runs before the store is created
      (`startup.ts:130-145`); `configuration.ts` hands it to both `instrumentBindings` calls (`:637`,
@@ -643,16 +689,20 @@ out of the two rules below.
 - **(a) Edge whitespace.** Whitespace a hidden piece leaves at the start or end of the format's content
   does not render, as a written format's outer whitespace does not (ADR 0006). Whitespace a hidden piece
   leaves between two pieces that render stays as written.
-- **(b) Nothing left.** When the format's content had at least one piece and nothing of it renders once
-  the hidden pieces and that edge whitespace drop, the resolution returns `""`, so the label and its gap
-  go too: `$timed(notice, 10)` alone renders `""`, with no label, before any notice, after a session is
-  replaced, and past its instant alike. A format written empty keeps its label.
+- **(b) Only hidden pieces.** When the format's content holds a timed piece, and every piece of it that
+  is not whitespace is a timed piece that hid this render, the resolution returns `""`. The label and
+  its gap go too: `$timed(notice, 10)` alone renders `""`, with no label, before any notice, after a
+  session is replaced, and past its instant alike. Any other format keeps its label whatever its pieces
+  render, because the binding decides the gap from the segments (`instrument-binding.ts:356-359`). So a
+  known empty variable, or a bar drawn at no width, leaves the label as today: `path` at working
+  directory `/` renders `Path: ` (measured). A format written empty keeps its label.
 - **Today's wrap goes.** The whole-text `timed()` wrap (`instrument-binding.ts:452-454`) is removed.
 - **The tests.** The `notice` default renders `""`, not `Notice: `, at its tenth second, and `llm` with
   the label `LLM:` and the format `$model $timed(notice, 8)` renders exactly `LLM: claude-opus-4` past
   the instant. Two more: `notice`'s default renders `""` before any notice arrives, and `llm`, with the
   label `LLM:` and the format `$model $timed(notice, 8)`, renders exactly `LLM: claude-opus-4` before
-  any notice arrives.
+  any notice arrives. A third: `path` at working directory `/` renders `Path: `, its label and gap, as
+  today.
 
 *Alternatives.* A timer per piece multiplies what the store holds for a behaviour nobody asked for
 (c). Re-deriving the instant in the instrument is what `notice.ts`'s `shownUntil` did, and it is why
@@ -750,6 +800,7 @@ neither renames nor merges one.
 | A variable or form name a format cannot spell | the extension, the name | `unspellable-name` | `<extension>`'s `<what>` `<name>` cannot be written in a format | ledger, recorded when the registration is vetted | once per session, by scope and kind |
 | A retired declaration member (the list in `instrument-registration`, “Jefferson reads both messages tolerantly”) | the instrument | `retired-member` | `<instrument>` carries `<member>`, which a declaration no longer has | ledger, recorded when the registration is vetted | once per session, by scope and kind |
 | A second registration that carries variables | the extension | `variables-after-first` | `<extension>`'s variables come only with its first registration this session | ledger, recorded when the registration is vetted | once per session, by scope and kind |
+| A registration's `variables` that is present and is not a map | the extension | `member-unusable` | registration from "<extension>" carries variables Jefferson cannot use | ledger, recorded when the registration is vetted | once per session, by scope and kind |
 | A provider's default format naming another extension's variable (D5) | the instrument | `foreign-namespace` | `<instrument>`'s default format names `$<other>.<name>`; a default format names only `<ext>`'s variables and Jefferson's | ledger, recorded when the registration is vetted | once per session, by scope and kind |
 | A variable member Jefferson cannot use: a `text`, `number`, `select`, form, value or `foreground` that is not a function; `forms` or `values` that is not a map of functions; `formats` that is not a map of strings; or a variable that carries both `text` and `composed`, neither, or `composed` beside `forms` or `number` | `variable:<ext>.<name>` | `variable-member-unusable` | `<ext>`'s variable `<name>` carries `<member>` Jefferson cannot use; for the last three, `<ext>`'s variable `<name>` must carry exactly one of text and composed, and a composed variable carries no forms or number | ledger, recorded when the registration is vetted | once per session, by scope and kind |
 | A composed variable's kind text that does not parse as a plain format against its set's `values` | `variable:<ext>.<name>` | `unparseable-composed-format` | `<ext>`'s variable `<name>` carries a kind text `"<kind>"` Jefferson cannot parse | ledger, recorded when the registration is vetted | once per session, by scope and kind |
@@ -763,6 +814,16 @@ neither renames nor merges one.
 | A custom definition refused for a fault that depends on a provider | the instrument's full name | the fault's own kind | the sentence above, naming the instrument | ledger, plus `reading.refused` | once per session, by scope and kind |
 | A render that throws past a provider variable's guard (a returned object whose `then` getter throws), caught by the outer boundary | each extension whose variables the instrument's D8 list names | `render-threw` | `an instrument naming <ext>'s variables failed to render` | ledger, recorded by `containProvided` in `render` and in `fills` | once per session, by scope and kind |
 
+The base's declaration refusals that survive keep their kinds and sentences
+(`registration-listener.ts:197-199`, `:209-218`, `:234-243`): `no-default-format`; `member-unusable`
+for `fills` and `options`; `option-unimplemented`, `seconds` included (D8); `unparseable-default-format`;
+and `label-not-string`.
+
+These retire: `no-resolvers`; `option-without-bar` and `formats-without-composed`; `member-unusable`
+for `bar`, `variableForms`, `variableFg` and `composed`, which `retired-member` replaces; and
+`resolver-not-function` and the declaration's `unparseable-composed-format`, which the variable rows
+replace.
+
 The `settings-formats-kind` row replaces both of today's sentences (`configuration.ts:219`, `:339`),
 which say the instrument carries the kinds, because the set now belongs to the variable (M5). Each path
 keeps its own subject prefix, as today.
@@ -771,6 +832,11 @@ keeps its own subject prefix, as today.
 `:157` included). A form's fault inserts “'s form `<form>`” after the variable's name and keeps the
 variable's scope. A composed variable's `select` inserts “'s select”, and a value inserts “'s value
 `<value>`”, the same way, and both keep the variable's scope.
+
+A `number`'s fault inserts “'s number” and a `foreground`'s inserts “'s foreground”, the same way, and
+both keep the variable's scope. `<declared>` is `text` for a text, a form, a select and a value
+(`instrument-binding.ts:167`), `a finite number or null` for a number (`:236`), and `a theme colour`
+for a foreground (`:249`, `:255`).
 
 The `foreign-namespace` refusal applies whether or not `<other>` has registered: it is a rule the vet
 applies, not a parse fault, so it cannot ride on `unparseable-default-format`, whose parse would accept
@@ -936,7 +1002,7 @@ governs a provider's own instrument, not its variables, so a user's instrument m
 | Rebase drift: a MODIFIED block copied from PR #26's text silently reverts anything Joel's live check of #26 changes (CR-9) | The Migration Plan's re-diff gate, run against the archived `openspec/specs/` text after #26 archives. |
 | A user's settings file is refused for one stale name per restart, one fault at a time (RDY-5) | Accepted and stated: the only file with the old names is Joel's own, rewritten once during the live check; the docs carry the rename table (M23). |
 | A name a user defines today ships as a Jefferson instrument later, so their definition starts configuring the shipped one and its default label appears (T15) | Accepted in the model ADR and the migration notes; no scenario can test a future name (M35). |
-| Two places try to decide when a piece hides — the store and the visual — and they disagree by a sample | The store holds the instant and no longer hides anything; `timed.ts` is the one place that compares, and the store's test asserts it still holds an expired notice (D11). |
+| Two places try to decide when a piece hides — the store and the visual — and they disagree by a sample | The store holds the instant and no longer hides anything; `timed.ts` is the one place that compares, and the binding forwards the instants the resolution returns, so it never compares (D11); the store's test asserts it still holds an expired notice. |
 | A render that places no showing piece leaves a stale pending repaint and the footer repaints once too often | Every footer render commits what it collected, and a render that collected nothing cancels the pending repaint (D11). |
 | A shared provider variable resolved by three instruments costs three resolver calls per render | Accepted, not memoised (M34); faults stay once per variable so the three calls cannot multiply a warning. |
 
@@ -993,6 +1059,7 @@ No alias, no rename table in code, and a file that keeps an old spelling is refu
 | `$bar` | `$bar(name)` | every format that draws a bar, a threshold's own included |
 | `"seconds": 8` on `notice` | the format `$timed(notice, 8)`, keeping any chain written after `$notice` (`$notice|accent` becomes `$timed(notice, 8)|accent`); the shipped default is `$timed(notice, 10)` | the `notice` instrument's settings |
 | a `notice` format naming `$notice` and relying on the ten-second default | `$timed(notice, 10)` in its place | the `notice` instrument's settings |
+| a `notice` format with literal text beside `$notice`, such as `⚠ $notice` | the format `$timed(notice, 10)`. Text written before `$notice` moves into the label (`"label": "Notice: ⚠"`); text written after it moves into each kind's text through `formats` | the `notice` instrument's settings |
 | a declaration's retired members (listed in `instrument-registration`, “Jefferson reads both messages tolerantly”) | the registration's `variables`, once for the extension | every extension's registration |
 | an extension named `sample-provider` | `sample_provider` | the guide's sample and the published fixture |
 | thresholds on an instrument with no bar | thresholds on any instrument whose formats draw one | a document that writes them without a bar |
@@ -1014,6 +1081,11 @@ A second is accepted for the same reason: a format that names a bare `$notice` s
 newer one replaces it, because only a timed piece has a time. Joel's 2026-11-30 answer, which supersedes
 M3's “No instrument shows a notice past its time”, decides it, and the docs pass says so beside the
 rename table.
+
+A third is accepted for the same reason: text written outside a timed piece stays when the piece hides,
+and shows before any notice arrives, because only that piece hides (Joel's 2026-11-30 #2). So
+`⚠ $timed(notice, 10)` renders `Notice: ⚠` whenever no notice shows. The table's row gives the spelling
+that keeps today's footer, and the docs pass carries both beside the rename table.
 
 ### Rollback
 
