@@ -34,13 +34,15 @@ rather than to the instrument that shows them.
 - **Nine of the seventeen shared names carry a number.** The number column of the seventeen-name
   table is the one home for which names carry one, and each of the nine carries it unrounded (M19).
 - **A visual shows a piece for a number of seconds, then hides it.** `$timed(name, seconds)` acts
-  like `$bar(name)`: it names the variable it shows — any variable a format may name — and a whole
-  number of seconds from 1 to 60. When the time runs out only that piece renders nothing: the rest of
-  the format and the instrument's label stay, so `$model $timed(notice, 8)` keeps showing the model,
-  and a format whose only content is that piece renders no label either. **BREAKING —** `seconds`
-  leaves the `notice` instrument, whose default format becomes `$timed(notice, 10)` and keeps today's
-  default of 10 seconds. Joel: *"only that piece renders nothing; the rest of the format, and the
-  label, stay"* (`owner-rulings.md`, 2026-11-30).
+  like `$bar(name)`: it names the variable it shows — any of Jefferson's variables; an extension's is
+  refused until a provider's variable carries a change to count from (the 2026-11-16 follow-up) — and
+  a whole number of seconds from 1 to 60. When the time runs out, or while its variable is unknown,
+  only that piece renders nothing: the rest of the format and the instrument's label stay, so
+  `$model $timed(notice, 8)` keeps showing the model, and a format whose only content is that piece
+  renders no label either. **BREAKING —** `seconds` leaves the `notice` instrument, whose default
+  format becomes `$timed(notice, 10)` and keeps today's default of 10 seconds. Joel: *"only that
+  piece renders nothing; the rest of the format, and the label, stay"* (`owner-rulings.md`,
+  2026-11-30).
 - **Thresholds attach to a bar, not to `context`.** Any instrument whose formats draw a bar takes
   `thresholds` and `fill`, and they watch that bar's variable; writing either where no format draws
   a bar refuses the document. Joel: *"2 is 1."* This retires the 2026-11-25 sentence *"If someone
@@ -74,14 +76,16 @@ rather than to the instrument that shows them.
   that name the variable blank or degrade without a warning each. A fault table in the design gives
   each new refusal's scope, kind, sentence, channel and dedupe (M12).
 - **An instrument naming a provider's variable is held, not refused, while the provider is
-  absent.** The check runs once both the document and the provider's registration are in hand. A
+  absent.** The check runs once the document and every registration it depends on are in hand. A
   fault refuses that instrument alone; its rows render `blank` with one warning. An unregistered
   provider's instrument recovers when the provider registers, before or after startup. A refused
-  registration follows the same case (M11).
+  registration follows the same case (M11). A timed piece over a provider's variable is the one
+  exception: the format language refuses it at the read, because an extension's variable carries no
+  change for the piece to count from.
 - **The registration channel stays `jefferson:registration`.** A key Jefferson never knew is still
-  ignored; a retired declaration member (`variables`, `variableForms`, `variableFg`, `composed`,
-  `bar`) is refused with one warning naming the instrument and the member. ADR 0017's new-channel
-  sentence is amended (M15).
+  ignored; a retired declaration member (one of the members `instrument-registration`'s “Jefferson
+  reads both messages tolerantly” lists) is refused with one warning naming the instrument and the
+  member. ADR 0017's new-channel sentence is amended (M15).
 - **An instrument naming a provider's variable runs inside the provider boundary**, whichever
   instrument it is and whoever registered it (S8, T4).
 - **An extension name the format language cannot spell is refused at registration** with one
@@ -90,11 +94,13 @@ rather than to the instrument that shows them.
 - **The foreground belongs to the variable.** `$thinking` takes the level's colour in any instrument,
   and a colour written in the format still wins; the same goes for `$notice`'s warning colour (M22).
 - **A notice's visible time is the format's `$timed(name, seconds)`.** A placed instrument whose
-  formats name `$notice` shows and hides the notice, label included, exactly as `notice` does; the
-  feed runs when some placed format can name `$notice` (M3).
+  formats write `$timed(notice, seconds)` shows and hides the notice as `notice`'s own default does:
+  only the piece hides, and the label goes with it only when nothing else of the format renders. A
+  format naming a bare `$notice` writes no time at all; the feed runs when some placed format can name
+  `$notice` (M3; Joel's 2026-11-30 answer).
 - **What this change deliberately does not do:** move taiknr (Q1(b)); give a provider's variable a
-  visible time of its own, which a user's own format now states instead (S10, the 2026-11-16
-  follow-up, left open); add session data (S12); build the spinner card's `$working`; revise the
+  change for `$timed` to count from, so a format may not time one (S10, the 2026-11-16 follow-up, left
+  open); add session data (S12); build the spinner card's `$working`; revise the
   2026-11-25 provider opt-in to `thresholds`/`fill` (S9); report refusals from `/jefferson` (M37);
   and memoise a shared provider variable across instruments (M34).
 
@@ -155,9 +161,7 @@ source files live. No capability has a purpose that this change cannot express i
 - **Migration**: the design's Migration Plan states the order — #26's live check, merge and archive;
   the rebase; the re-diff gate on every MODIFIED block; this change's verify; Joel's live check; the
   merge. Joel's `~/.pi/agent/pi-jefferson.json` is rewritten as a step only he observes, with a copy
-  kept first. The revert set is this change's commit before the change plus that copy. taiknr is
-  untouched, and the version-skew matrix covers a new Jefferson with an old provider and an old
-  Jefferson with a new one.
+  kept first. The revert set and the version-skew matrix are the design's Migration Plan's.
 - **Outside this repository**: taiknr's registration (a separate card, Q1(b)), and Joel's own
   `~/.pi/agent/pi-jefferson.json`, rewritten during his live check (T1).
 - **Baseline**: measured on `custom-instruments` at `76fb548` — `pnpm typecheck` clean, `pnpm test`

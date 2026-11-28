@@ -105,9 +105,9 @@ own, so any instrument MAY name any variable of the set. Source: `owner-rulings.
 ### Requirement: A variable's name carries at most one namespace
 
 A name MUST be a run of letters, digits and underscores, optionally followed by one `.` and a second
-run that begins with a letter or digit. A `.` followed by a letter or digit after that second run is a
-second level and MUST reject the document. One regex reads every name, after `$` and inside
-`$bar(`. No extension may be named `jefferson`, so `$jefferson.x` MUST be refused as unknown.
+run that begins with a letter or digit. A `.` and name after that second run is a second level and MUST
+reject the document. One regex reads every name, after `$` and inside `$bar(` and `$timed(`. No
+extension may be named `jefferson`, so `$jefferson.x` MUST be refused as unknown.
 Source: `owner-rulings.md`, 2026-11-30; `michael-orientation.md` S2; `michael-council-rulings.md`
 M18.
 
@@ -362,9 +362,11 @@ M6.
 
 ### Requirement: An instrument takes thresholds and fill only when a format draws a bar
 
-An instrument MUST take `thresholds` and `fill` exactly when one of its formats draws a bar. An
-instrument none of whose formats draws a bar MUST refuse both with a warning that says a threshold
-needs a bar. Source: `michael-council-rulings.md` M7.
+A shipped or custom instrument MUST take `thresholds` and `fill` exactly when one of its formats draws
+a bar; a provided instrument takes them as "A provided instrument takes only the options Jefferson
+implements" says. A document that writes either for an instrument none of whose formats draws a bar
+MUST be refused, with a warning that says the key it wrote needs a bar. Source:
+`michael-council-rulings.md` M7.
 
 #### Scenario: Thresholds with no bar
 
@@ -372,19 +374,13 @@ needs a bar. Source: `michael-council-rulings.md` M7.
 - **THEN** the document is rejected, the default row renders, and the warning says a threshold needs
   a bar, because no format of that instrument draws one
 
-#### Scenario: A provided instrument without a drawn bar
-
-- **WHEN** a provided instrument opts in to `thresholds` and no format of its own draws a bar
-- **THEN** that instrument alone is refused, its rows render `blank`, and one warning names it and
-  the threshold, in either load order
-
 ### Requirement: $timed names the variable it shows and for how long
 
-A format MAY write `$timed(name, seconds)`: one variable name, a comma, then a whole number of
-seconds from 1 to 60, then `)`. Every other shape MUST reject the document, naming the instrument and
-what it wrote — a bare `$timed`, a missing `)`, a space beside the comma, a second argument, a name
-that is no variable, or a modifier after the `)`. A kind's text MUST reject it, being plain
-(ADR 0012). Source: `owner-rulings.md`, 2026-11-30; ADR 0013.
+A format MAY write `$timed(name, seconds)`: one name, one comma, one space, then the seconds as one or
+two digits, no leading zero, 1 to 60. Anything else MUST reject the document, naming the instrument and
+what it wrote: a bare `$timed`, a missing `)`, a space before the comma or none after it, a second
+argument, a name no variable has, a name in an extension's namespace, a modifier after `)`. A kind's
+text MUST reject it (ADR 0012). Source: `owner-rulings.md`, 2026-11-30; ADR 0013.
 
 #### Scenario: The shape the language accepts
 
@@ -408,10 +404,16 @@ that is no variable, or a modifier after the `)`. A kind's text MUST reject it, 
 - **THEN** the document is rejected, the default row renders, and the warning names the instrument,
   because the text is never rendered with the parenthesis as literal characters
 
-#### Scenario: A space beside the comma
+#### Scenario: A space before the comma
 
 - **WHEN** a format writes `$timed(notice , 8)`
 - **THEN** the document is rejected, the default row renders, and the warning names the instrument
+
+#### Scenario: No space after the comma
+
+- **WHEN** a format writes `$timed(notice,8)`
+- **THEN** the document is rejected, the default row renders, and the warning names the instrument and
+  what it wrote
 
 #### Scenario: A second argument
 
@@ -432,10 +434,10 @@ that is no variable, or a modifier after the `)`. A kind's text MUST reject it, 
 
 #### Scenario: A provider's variable timed
 
-- **WHEN** a document defines `llm` with the format `$timed(taiknr.saved, 5)` and taiknr has not
-  registered
-- **THEN** that instrument is held rather than refused, and the check on `taiknr.saved` runs when
-  taiknr registers, because the visual names a variable a provider supplies
+- **WHEN** a document defines `llm` with the format `$timed(taiknr.saved, 5)`, whether or not taiknr
+  has registered
+- **THEN** the document is rejected, the default row renders, and the warning names the instrument and
+  what it wrote, because an extension's variable carries no change for the piece to count from
 
 #### Scenario: A modifier after it
 
@@ -451,11 +453,11 @@ that is no variable, or a modifier after the `)`. A kind's text MUST reject it, 
 
 ### Requirement: A hidden piece takes nothing with it
 
-When a piece's seconds run out, only that piece MUST render nothing: the rest of the format MUST
-render as written and the instrument's label MUST stay, because no variable is unknown and nothing is
-blanked. When the hidden piece was the format's only content, the label MUST NOT render either, so no
-row ever shows a lone label. The columns the piece held MUST return to the row. Source:
-`owner-rulings.md`, 2026-11-30 (only that piece hides); ADR 0020.
+The piece alone MUST render nothing when its seconds run out, while its variable is unknown, and while
+that variable carries no last-change instant; the rest of the format and the label render as written.
+Whitespace a hidden piece leaves at the content's edges MUST NOT render; between two pieces that render
+it MUST stay. When nothing of it renders, the label MUST NOT render either, and a format written empty
+keeps its label. Source: `owner-rulings.md`, 2026-11-30; ADR 0006; ADR 0020.
 
 #### Scenario: The rest of the format and the label stay
 
@@ -481,6 +483,20 @@ row ever shows a lone label. The columns the piece held MUST return to the row. 
 - **WHEN** a row holding a fill instrument beside `$timed(notice, 8)` loses the notice's text to the
   time running out
 - **THEN** the fill instrument takes the columns the piece held, in the render the piece hides in
+
+#### Scenario: A hidden piece at the front
+
+- **WHEN** `llm` has the label `LLM:` and the format `$timed(notice, 8) $model`, and the render's
+  instant is eight seconds past a notice
+- **THEN** the row renders `LLM: claude-opus-4`, because the space the piece left at the content's edge
+  does not render
+
+#### Scenario: A hidden piece between two that show
+
+- **WHEN** `llm` has the label `LLM:` and the format `$model $timed(notice, 8) $provider`, and the
+  render's instant is eight seconds past a notice
+- **THEN** the row renders `LLM: claude-opus-4  anthropic`, the two spaces as written, because only
+  the piece hid
 
 ### Requirement: A document defines a custom instrument
 
@@ -543,6 +559,85 @@ read. Source: `michael-council-rulings.md` M21.
 - **WHEN** one read defines `llm` and the next read's document places `llm` and defines nothing
 - **THEN** the next read renders the row's instrument as unknown and warns once, because the
   definition ended with the read that carried it
+
+### Requirement: formats belongs to the instrument whose formats name a composed variable
+
+An instrument whose formats name a composed variable MUST take `formats`, keyed by kind. An instrument
+whose formats name none MUST refuse `formats`: the document is rejected, or the instrument alone for a
+provided one. Its formats, at the top level and in every threshold, MUST name at most one composed
+variable; a second is a fault with the same scopes. A provided instrument takes `formats` by its
+opt-in. Source: `michael-council-rulings.md` M5.
+
+#### Scenario: A custom instrument words its own notice kinds
+
+- **WHEN** a document defines `llm` with the format `$timed(notice, 8)` and its own `formats` for
+  each kind
+- **THEN** each kind's text is the one `llm` wrote, and `notice`'s own wording is unaffected
+
+#### Scenario: formats on an instrument with no composed variable
+
+- **WHEN** a document gives `path` a `formats` object
+- **THEN** the document is rejected, and the warning names the instrument and `formats`
+
+#### Scenario: Two composed variables in one instrument
+
+- **WHEN** an instrument's formats name `$notice` and a second composed variable
+- **THEN** the document is rejected, and the warning names the instrument and the second variable
+
+### Requirement: A provider's variable is checked when both are in hand
+
+One rule covers every instrument, shipped, custom or provided, whose formats name `$ext.x`, a
+`|name` after it or `$bar(ext.x)`. The check that depends on `ext` MUST run once the document and every
+registration it depends on are in hand, whichever arrives last. A fault MUST refuse that instrument
+alone. Source: `michael-council-rulings.md` M11.
+
+#### Scenario: The extension registered before the read
+
+- **WHEN** taiknr is registered and a document's format names `$taiknr.nosuch`
+- **THEN** that instrument is refused, its rows render `blank`, and one warning names the instrument,
+  the extension and the name
+
+#### Scenario: The extension not yet registered
+
+- **WHEN** a document's format names `$taiknr.saved` and taiknr has not registered
+- **THEN** that instrument is held, its rows render `blank`, and its format waits for taiknr
+
+#### Scenario: The extension registers later
+
+- **WHEN** a held instrument names `$taiknr.saved` and taiknr registers after startup
+- **THEN** the check runs, the instrument binds if it passes, and one repaint shows it with no
+  restart
+
+#### Scenario: Still unregistered at startup
+
+- **WHEN** startup completes and a placed instrument names `$taiknr.saved`
+- **THEN** one warning names the instrument and the namespace, and the instrument still recovers if
+  taiknr registers later
+
+#### Scenario: The extension's registration is refused
+
+- **WHEN** taiknr's registration is refused and a placed instrument names `$taiknr.saved`
+- **THEN** the startup warning applies beside the refusal's own warning, and the instrument stays
+  `blank`
+
+#### Scenario: A fault that needs no provider
+
+- **WHEN** a document's own instrument names a bare unknown variable and no provider is involved
+- **THEN** the whole document is rejected, as it is today
+
+#### Scenario: Two extensions, in either order
+
+- **WHEN** a document defines `llm` with the format `$a.x $b.y`, and `a` and `b` register after the
+  read, in either order
+- **THEN** `llm` renders `blank` until the second registers, then renders both values with no warning
+  and no restart, and if only `a` registers, the startup warning names `llm` and `b`
+
+#### Scenario: A provided instrument's own variable's form, registered late
+
+- **WHEN** the document configures `taiknr.savings` with the format `$taiknr.saved|short`, and taiknr,
+  which declares the form `short` on `saved`, registers after the read
+- **THEN** the instrument renders the `short` form, exactly as it does when taiknr registered before
+  the read
 
 ## MODIFIED Requirements
 
@@ -857,9 +952,9 @@ session with no name, or whose name was cleared, is unknown.
 
 The extension MUST implement a `notice` instrument whose formats name the shared `$notice`, with the
 default label `Notice:` and the default format `$timed(notice, 10)`, the default this change inherits.
-Its text MUST stay on one line and MUST NOT depend on the width. It MUST declare no `seconds` option:
-a document states a notice's visible time by writing its own format. While the notice is unknown it
-MUST render nothing, label included; past its time only the timed piece hides.
+Its text MUST stay on one line and MUST NOT depend on the width. It MUST declare no `seconds` option.
+Its default renders nothing, label included, while the notice is unknown or past its time, because the
+timed piece is that format's whole content ("A hidden piece takes nothing with it").
 
 #### Scenario: The default notice cell
 
@@ -871,8 +966,8 @@ MUST render nothing, label included; past its time only the timed piece hides.
 #### Scenario: No notice to show
 
 - **WHEN** no notice has arrived, or the session was replaced
-- **THEN** the row renders nothing, with no `Notice:` label and no gap, because `$notice` is unknown
-  and an unknown datum suppresses the label
+- **THEN** the row renders nothing, with no `Notice:` label and no gap, because the timed piece hands
+  out nothing and nothing else of the format renders
 
 #### Scenario: The same text at any width
 
@@ -913,7 +1008,7 @@ MUST render nothing, label included; past its time only the timed piece hides.
 - **WHEN** a document defines `llm` with the format `$timed(notice, 8)`, a row places `llm` and no row
   places `notice`, a notice arrives, and the render's instant is eight seconds past it
 - **THEN** the row renders nothing, and one repaint showed the hide, because the feed ran for the
-  placed format that named `$notice`
+  placed format that named `$notice`, and the piece's own expiry requested the repaint
 
 #### Scenario: Two instruments hide the notice in one render
 
@@ -921,13 +1016,19 @@ MUST render nothing, label included; past its time only the timed piece hides.
   instant both pass
 - **THEN** both rows render nothing in the same render, because the instant belongs to the datum
 
+#### Scenario: A notice format with no timed piece
+
+- **WHEN** the document configures `notice` with the format `$notice`, a notice arrives, and ten
+  seconds pass
+- **THEN** the row still renders the notice, because only a timed piece has a visible time
+
 ### Requirement: A timed visual shows and hides a datum
 
-A visual under `components/visuals/` MUST show a datum's text while the render's instant is before
-that datum's last-change instant plus the seconds the format writes, and MUST hand out nothing —
-`undefined`, not an empty string — at or after it, or when the datum or an instant is missing. It MUST
-import no source file of this package and MUST NOT hold time, read a clock, subscribe to an event or
-keep configuration. A format MUST place it as `$timed(name, seconds)`.
+A visual under `components/visuals/` MUST show a datum's text while the render's instant is before its
+last-change instant plus the format's seconds, and MUST hand out nothing — `undefined`, not an empty
+string — at or after it, or when the datum or an instant is missing. It MUST import no source file of
+this package and MUST NOT hold time, read a clock, subscribe to an event or keep configuration. A
+format places it as "$timed names the variable it shows and for how long" says.
 
 #### Scenario: Before the instant
 
@@ -942,7 +1043,7 @@ keep configuration. A format MUST place it as `$timed(name, seconds)`.
 #### Scenario: An instant the reading does not carry
 
 - **WHEN** the datum carries no last-change instant, or the render has no instant
-- **THEN** the visual hands out nothing, and the row renders nothing
+- **THEN** the visual hands out nothing, and the piece renders nothing
 
 #### Scenario: A value that changes restarts the count
 
@@ -1235,9 +1336,9 @@ Source: `owner-rulings.md`, 2026-11-25.
 
 An instrument MUST resolve only the variables its format names: a variable the format leaves out
 MUST NOT be resolved and MUST have no effect. A named variable that is unknown MUST render the
-instrument as nothing, label included, so a format that names no variable is never blanked; a bar
-whose variable is known and carries no number draws empty instead. Jefferson's own instruments, a
-document's own and provided ones MUST follow the same rule.
+instrument as nothing, label included, so a format that names no variable is never blanked; a known
+variable whose number is no number draws empty instead. A variable named only inside `$timed(...)`
+MUST NOT blank the instrument; "A hidden piece takes nothing with it" says what that piece does.
 
 #### Scenario: A variable the format leaves out
 
@@ -1270,10 +1371,10 @@ document's own and provided ones MUST follow the same rule.
 
 #### Scenario: A timed piece whose variable is unknown
 
-- **WHEN** a document defines `llm` with the format `$model $timed(notice, 8)` and no notice has
-  arrived
-- **THEN** the row renders nothing, label included, because the format names `$notice` and it is
-  unknown, so the instrument is blanked before any time is counted
+- **WHEN** a document defines `llm` with the label `LLM:` and the format `$model $timed(notice, 8)`,
+  and no notice has arrived
+- **THEN** the row renders `LLM: claude-opus-4`, because a timed piece whose variable is unknown
+  renders nothing on its own, as an expired one does
 
 #### Scenario: A known variable that carries no number
 
@@ -1416,7 +1517,7 @@ reach a name an extension registered.
 - **WHEN** a row's entry names `savings` and the only registered `savings` belongs to taiknr
 - **THEN** the entry renders as a name nothing provides does
 
-### Requirement: A row's key names the instrument its row renders
+### Requirement: An entry names the instrument its cell renders
 
 A row's keys are in instrument order. The `instrument` of a key MUST name the instrument its row
 renders, as the document configures that name or with its declared defaults, and the extension MUST
@@ -1446,11 +1547,11 @@ instrument may still register; the warning MUST name it. The row's other keys MU
 - **WHEN** one row carries `taiknr.savings` at two positions, and nothing else names it
 - **THEN** the document is accepted, and the name is reported once for that row
 
-#### Scenario: One configuration, two rows placing it
+#### Scenario: One configuration, two cells holding it
 
 - **WHEN** the document configures an instrument once and two rows each name it
-- **THEN** both render it as configured, because a row takes its instrument's configuration from the
-  instrument's name and not from the key that names it
+- **THEN** both render it as configured, because an instrument's configuration comes from its name and
+  not from the key that names it
 
 #### Scenario: A name that registers during the session
 
@@ -1514,71 +1615,11 @@ MUST keep pi's formatting, and Jefferson MUST ship no translations.
 - **WHEN** a kind's text carries `$idle\m` and the notice's idle is six minutes
 - **THEN** the row renders `6m` with no space between them, because the backslash escapes the `m`
 
-### Requirement: formats belongs to the instrument whose formats name a composed variable
+#### Scenario: A bar in a kind's text
 
-An instrument whose formats name a composed variable MUST take `formats`, keyed by kind. An
-instrument whose formats name no composed variable MUST be refused `formats`: the document is
-rejected for Jefferson's own and custom instruments, and the instrument alone is refused for a
-provided one. An instrument's formats, at the top level and in every threshold, MUST name at most
-one composed variable; a second, different one is a fault with the same scopes. A provided
-instrument takes `formats` by its opt-in. Source: `michael-council-rulings.md` M5.
-
-#### Scenario: A custom instrument words its own notice kinds
-
-- **WHEN** a document defines `llm` with the format `$timed(notice, 8)` and its own `formats` for
-  each kind
-- **THEN** each kind's text is the one `llm` wrote, and `notice`'s own wording is unaffected
-
-#### Scenario: formats on an instrument with no composed variable
-
-- **WHEN** a document gives `path` a `formats` object
-- **THEN** the document is rejected, and the warning names the instrument and `formats`
-
-#### Scenario: Two composed variables in one instrument
-
-- **WHEN** an instrument's formats name `$notice` and a second composed variable
-- **THEN** the document is rejected, and the warning names the instrument and the second variable
-
-### Requirement: A provider's variable is checked when both are in hand
-
-One rule covers every instrument, shipped, custom or provided, whose formats name `$ext.x`, a
-`|name` after it, or `$bar(ext.x)`. The check that depends on `ext` MUST run once both the document
-and `ext`'s registration are in hand, whichever arrives second. A fault MUST refuse that instrument
-alone. Source: `michael-council-rulings.md` M11.
-
-#### Scenario: The extension registered before the read
-
-- **WHEN** taiknr is registered and a document's format names `$taiknr.nosuch`
-- **THEN** that instrument is refused, its rows render `blank`, and one warning names the instrument,
-  the extension and the name
-
-#### Scenario: The extension not yet registered
-
-- **WHEN** a document's format names `$taiknr.saved` and taiknr has not registered
-- **THEN** that instrument is held, its rows render `blank`, and its format waits for taiknr
-
-#### Scenario: The extension registers later
-
-- **WHEN** a held instrument names `$taiknr.saved` and taiknr registers after startup
-- **THEN** the check runs, the instrument binds if it passes, and one repaint shows it with no
-  restart
-
-#### Scenario: Still unregistered at startup
-
-- **WHEN** startup completes and a placed instrument names `$taiknr.saved`
-- **THEN** one warning names the instrument and the namespace, and the instrument still recovers if
-  taiknr registers later
-
-#### Scenario: The extension's registration is refused
-
-- **WHEN** taiknr's registration is refused and a placed instrument names `$taiknr.saved`
-- **THEN** the startup warning applies beside the refusal's own warning, and the instrument stays
-  `blank`
-
-#### Scenario: A fault that needs no provider
-
-- **WHEN** a document's own instrument names a bare unknown variable and no provider is involved
-- **THEN** the whole document is rejected, as it is today
+- **WHEN** a document writes `formats.miss: "$bar(contextPercent)"`
+- **THEN** the document is rejected, the default row renders, and the warning names the instrument and
+  the kind, because a kind's text is plain
 
 ### Requirement: The default thresholds are 70 and 90
 
@@ -1669,10 +1710,10 @@ refused: the options follow the parsed formats. Source: `bar-thresholds` DEC-9;
 
 ### Requirement: A provided instrument takes only the options Jefferson implements
 
-A provided declaration MAY name `defaultLabel`, `fills`, `options` and `defaultFormat`. The options
-follow the parsed formats: `thresholds` and `fill` when a format draws a bar, `formats` when a format
-names a composed variable. `seconds` MUST stay unoffered. Source: `michael-council-rulings.md` M7,
-M13, M16.
+A provided declaration MAY name `defaultLabel`, `fills`, `options` and `defaultFormat`. A provided
+instrument takes `thresholds`, `fill` or `formats` only when its declaration names it in `options` and
+its formats support it: a drawn bar for the first two, a composed variable for `formats`. `seconds`
+MUST stay unoffered. Source: `michael-council-rulings.md` M7, M13, M16.
 
 #### Scenario: An option a provided instrument does not take
 
@@ -1694,7 +1735,7 @@ M13, M16.
 
 - **WHEN** a provided declaration names `thresholds` and its formats draw no bar
 - **THEN** the instrument alone is refused when the document writes `thresholds`, with the sentence
-  that a threshold needs a bar
+  that a threshold needs a bar, in either load order
 
 #### Scenario: seconds stays unoffered
 
@@ -1900,7 +1941,7 @@ own output, and a row holding a bar MUST still span the full width in one line. 
 - **WHEN** the instrument holding `$bar(name)` has no columns left after the rest of its format
 - **THEN** the bar draws nothing and the row is still one line spanning the full width
 
-### Requirement: A row's instrument takes the width its content needs
+### Requirement: A cell takes the width its content needs
 
 By default a row's instrument MUST take the width its content needs, except a `blank` or a
 `$bar(name)` instrument, which MUST fill and share the spare columns, the remainder to the earliest.
@@ -1908,30 +1949,82 @@ With none, they go to the last left-aligned non-empty instrument, else the first
 the first, even when empty; an empty instrument MUST otherwise take none. The joint MUST give way
 before any content does. Source: `michael-council-rulings.md` M9.
 
-#### Scenario: The default gives each instrument what its content needs
+#### Scenario: The default gives each cell what its content needs
 
-- **WHEN** a row of `path`, `model` and `thinking` renders at 132 columns
+- **WHEN** a row of `path`, `model` and `thinking` renders at 132 columns, `path` left-aligned and
+  the other two right-aligned
 - **THEN** `model` and `thinking` each occupy the width of their text, and `path` takes every other
   column except the one between `model` and `thinking`
 
-#### Scenario: A row of blanks and a bar
+#### Scenario: Joel's second row keeps its thirds
 
 - **WHEN** a row of two `blank` instruments and a right-aligned `context` holding
   `$bar(contextPercent)` renders at 100 columns
 - **THEN** the instruments occupy 34, 33 and 33 columns, and the bar fills the width its own third
   leaves
 
-#### Scenario: An empty instrument takes no column
+#### Scenario: A blank cell and a bar cell fill
+
+- **WHEN** a row of a `blank` instrument, a `model` instrument and a `$bar(contextPercent)` instrument
+  renders at 90 columns
+- **THEN** the `model` occupies only its text's width, and the `blank` and the bar instrument share
+  every other column, differing by at most one
+
+#### Scenario: An empty cell takes no column
 
 - **WHEN** a row of a left-aligned `path`, a right-aligned `model` and a last left-aligned instrument
   whose text renders nothing is rendered at 80 columns
-- **THEN** the empty instrument occupies 0 columns, and the spare columns go to the `path`
+- **THEN** the empty instrument occupies 0 columns, and the spare columns go to the `path`, so the
+  empty instrument's presence does not change where any text sits
+
+#### Scenario: A row whose cells all render nothing
+
+- **WHEN** a row of `model` and `thinking` instruments, with no fill instrument, renders at 80
+  columns before either datum is known
+- **THEN** the first instrument, though empty, takes the spare columns, and the row renders one line
+  80 columns wide
+
+#### Scenario: No joint beside an absorbing cell
+
+- **WHEN** a left-aligned `path` absorbs the spare columns beside a right-aligned `model`
+- **THEN** only those spare columns separate their texts, and the `model` occupies exactly its text's
+  width
+
+#### Scenario: No joint beside a fill cell
+
+- **WHEN** a row of a `model`, a `blank` and a `thinking` renders at a width equal to the sum of the
+  two texts' widths
+- **THEN** the two texts abut, no joint is added beside the `blank`, and neither text is shortened
+
+#### Scenario: A joint beside an absorbing cell at the margin
+
+- **WHEN** a row of a left-aligned `path`, a right-aligned `model` and a right-aligned `thinking`
+  renders at one column more than its three texts' widths
+- **THEN** the `thinking` text keeps its joint, the `path` text abuts the `model`, and no text is
+  shortened
+
+#### Scenario: The joints collapse together
+
+- **WHEN** the same row renders at exactly its three texts' widths
+- **THEN** no joint remains anywhere in it, no text is shortened, and the row is one line
 
 #### Scenario: The joint collapses before content does
 
 - **WHEN** two adjacent content-sized instruments have text that fits the row only without the one
   column between them
 - **THEN** the row is one line, the joint is gone, and neither text is shortened
+
+#### Scenario: The terminal is resized
+
+- **WHEN** the same row renders again at a different width
+- **THEN** its instruments take the widths that rule gives at the new width, and none keeps a width
+  it was given at the previous one
+
+#### Scenario: Composition and allocation are the host's
+
+- **WHEN** a row's instruments are composed into a line
+- **THEN** the composition, the child iteration and the allocation of the columns are pi-tui's, and
+  the extension pads nothing onto the composed line
 
 ## REMOVED Requirements
 

@@ -18,14 +18,22 @@ and the next render MUST try again. Source: `michael-council-rulings.md` M1, M30
 
 - **WHEN** a document defines `llm` naming `$taiknr.saved`, and taiknr's resolver returns an object
   whose `then` getter throws
-- **THEN** `llm` renders nothing, every other row renders, one fault is reported, and pi keeps running
+- **THEN** `llm` renders nothing, every other row renders, one fault naming taiknr is reported, and pi
+  keeps running
 
 #### Scenario: A then getter that throws in a shipped instrument
 
 - **WHEN** `thinking` is configured with `$thinking $taiknr.saved`, and taiknr's resolver returns an
   object whose `then` getter throws
-- **THEN** `thinking` renders nothing, every other row renders, one fault is reported, and pi keeps
-  running
+- **THEN** `thinking` renders nothing, every other row renders, one fault naming taiknr is reported,
+  and pi keeps running
+
+#### Scenario: Two instruments and one escaping variable
+
+- **WHEN** `thinking` is configured with `$thinking $taiknr.saved`, a document defines `llm` naming
+  `$taiknr.saved`, and taiknr's resolver returns an object whose `then` getter throws
+- **THEN** both render nothing, every other row renders, and one warning reads `an instrument naming
+  taiknr's variables failed to render`
 
 ## MODIFIED Requirements
 
@@ -65,6 +73,25 @@ label, `fills` and its options. A declaration MUST carry no variables. Source: `
 - **WHEN** an extension registers once with variables and later registers again carrying `variables`
 - **THEN** the later registration is refused whole with one warning naming the extension, and the
   first registration's variables and instruments keep rendering
+
+#### Scenario: Variables after a first registration without them
+
+- **WHEN** an extension first registers an instrument with no `variables`, then registers again carrying
+  `variables`
+- **THEN** the later registration is refused whole, with one warning that the extension's variables
+  come only with its first registration
+
+#### Scenario: Variables in a new session
+
+- **WHEN** a session shuts down, the next starts, and taiknr registers again carrying `variables`
+- **THEN** the registration is accepted, and `$model` and `$taiknr.saved` both render, because an
+  extension's variables are fixed per session and Jefferson's outlive every session
+
+#### Scenario: A variable with both text and composed
+
+- **WHEN** a registration declares a variable carrying both `text` and `composed`
+- **THEN** the registration is refused with one warning naming the extension, the variable and that it
+  must carry exactly one of them
 
 #### Scenario: A later registration without variables
 
@@ -112,6 +139,12 @@ label, `fills` and its options. A declaration MUST carry no variables. Source: `
   default format is `$tokensWithheld`
 - **THEN** the registration is refused, and the warning names the instrument and the variable,
   because a bare name is Jefferson's and a provider spells its own `$taiknr.tokensWithheld`
+
+#### Scenario: A default format naming another extension's variable
+
+- **WHEN** taiknr's instrument's default format is `$other.x`
+- **THEN** the registration is refused, and the warning names the instrument and `$other.x`, whether
+  or not `other` has registered
 
 ### Requirement: A registration declares the fields Jefferson keeps
 
@@ -197,6 +230,13 @@ other. A registration whose names would fall under `jefferson.` MUST be refused 
 - **WHEN** a provider types its registration with the published contract and names the extension
   `jefferson.custom`
 - **THEN** its `tsc` fails before it runs
+
+#### Scenario: An unspellable name in a provider's type check
+
+- **WHEN** a provider types its registration with the published contract and names the extension
+  `sample-provider`
+- **THEN** its `tsc` fails before it runs, and a name typed as a plain `string` compiles and is refused
+  at registration instead
 
 ### Requirement: Provider code costs one entry and no more
 
@@ -321,6 +361,13 @@ refused with one warning naming the instrument and the member, never ignored. So
 
 - **WHEN** a later registration carries a retired member
 - **THEN** that registration is refused whole, and the earlier registration keeps rendering
+
+#### Scenario: A registration in the old shape
+
+- **WHEN** a registration's declarations carry `variables`, one of them carries `bar`, and its default
+  format writes a bare `$contextInTurn` and `$bar`, as taiknr's does today
+- **THEN** the registration is refused with one warning naming the first declaration and `variables`,
+  and not its default format, because a retired member is checked before the format
 
 ### Requirement: A provider's default format is checked against the theme
 
