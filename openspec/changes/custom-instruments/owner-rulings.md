@@ -1,0 +1,37 @@
+# Owner Rulings
+
+Joel's rulings for this change, quoted and dated. They bind, and they are newer than every other artifact in this change directory.
+
+## 2026-11-07: The card
+
+*"the ability to create custom instruments from all variables and visualizations like $bar would be an added benefit"*. His example, refused at the time: an instrument named `llm` with the format `$model via|dim $provider 🤔 $thinking|capitalize`.
+
+## 2026-11-30: The Explore session
+
+- **The goal.** *"I think that the next valuable feature is to allow variable usage across instruments so folks can build custom instruments. This may actually alleviate the need for our defaults but they also may still be nice to have for folks who don't want to muck with the lower level abilities."*
+- **The model: data, rows, instruments.** *"That is a custom instrument. An instrument, defined in the config that doesn't collide with any others that uses data from anywhere. Thinking of it as jefferson provides a few things. Data, variables holding information about the current pi session, available for display and instruments. Footer rows, rows that act responsive-ish for displaying data jefferson provides. Finally, instruments, composable items that can be used to compose multiple pieces of data into an something that the foorter rows can display."*
+- **Variables are namespaced by who provides them.** *"Exactly the same way we did the instruments that taiknr is providing to jefferson. namespacing for where it's coming from."*
+- **Everything after the name stays.** *"Remember that $model can have modifiers added via `|`. `$model|dim|modelColor|capitalize`. We have built something that extensive for users thus far. Now we're just shifting it to allow `$taiknr.tokensWithheld|warning` and the like."*
+- **A dot joins the name only when a letter or digit follows it.** Offered: `$taiknr.tokensWithheld|warning` is the variable `taiknr.tokensWithheld`; `on $model.` is `model` then a full stop; `$model\.x` is `model` then the text `.x`. Joel: *"Yep. That's great!!!"*
+- **One level; no `pi` namespace.** *"Let's also say that we aren't going to have variables any deeper than 1 level for this. Also, there's no `pi` namespace. That's just the default. stick to jefferson and whatever a provider declares as their name."* **`$name` is Jefferson's own data; `$provider.name` is a provider's.**
+- **Provider namespacing, not grouping; simplest for users first.** After comparing `$taiknr.tokensWithheld` with `$context.taiknr.tokensWithheld`: *"I'd like to keep as simple as possible for users first, providers second. Based on that I think we go with provider namespacing, right?"* Confirmed.
+- **Jefferson's shared names.** Offered the list below and that a notice kind's own values (`$tokens`, `$cost`, `$idle`, `$blocks`, describing one event) stay local to the kind's formats. Joel: *"That's perfect!"*
+
+  | Instrument | Today | Shared name |
+  |---|---|---|
+  | `model` | `$provider`, `$model` | unchanged |
+  | `thinking` | `$level` | `$thinking` |
+  | `context` | `$tokens`, `$window`, `$percent` | `$contextTokens`, `$contextWindow`, `$contextPercent` |
+  | `tokens` | `$input`, `$output`, `$cacheRead`, `$cacheWrite` | `$inputTokens`, `$outputTokens`, `$cacheReadTokens`, `$cacheWriteTokens` |
+  | `tokens` | `$totalTokens` | unchanged |
+  | `cost` | `$cost` | unchanged |
+  | `session` | `$name` | `$sessionName` |
+  | `path`, `branch`, `status`, `notice` | `$path` (forms `base`, `absolute`, `relative`), `$branch`, `$status`, `$notice` | unchanged |
+
+  `$bar` is a visual, not data.
+- **A clean break.** Asked whether old names reject or keep working for a while: *"No one is using this and we're pre 1.0.0. Breaking changes allowed."*
+- **`$bar(x)` names what the bar draws.** *"How awful would it be if I said that `$bar` gets changed to `$bar(percentConsumed)` so that anyone can make a bar show any amount of "fullness" of whatever they desire?"* Then: *"should the argument to bar be required to be a number that's less than 100? Yes."*
+- **A value that isn't a number draws 0.** *"If the value isn't a number it's 0"* (typed "09", then *"err... 0"*).
+- **`$bar` of a variable that is never a number draws empty.** Asked whether `$bar(model)` rejects the settings at load or draws an empty bar: *"That's an empty bar"*. A name that does not exist at all is still an unknown variable and rejects like any other.
+- **Out of range clamps.** Asked whether a value above 100 keeps drawing full and below 0 empty: *"yeah"*. Thresholds compare against the number the bar draws.
+- **The shipped instruments stay, built like custom ones.** Asked whether they stay, written the same way a user's custom instrument would be: *"Yes. I think that's the right decision"*.
