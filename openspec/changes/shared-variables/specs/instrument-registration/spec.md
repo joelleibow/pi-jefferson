@@ -161,7 +161,7 @@ variables. Source: `owner-rulings.md`, 2026-11-30; S1; `michael-council-rulings.
 
 #### Scenario: formats without a composed variable
 
-- **WHEN** a declaration carries `formats` and no format of its names a composed variable
+- **WHEN** a declaration's `options` name `formats` and no format of its names a composed variable
 - **THEN** the registration is accepted, because the option follows the parsed formats
 
 #### Scenario: A default format that writes its own variable bare

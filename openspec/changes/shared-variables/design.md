@@ -177,18 +177,28 @@ only**, and the types of `components/variables/`, `components/instruments/` and 
   - The packaging step's `tsc -p "$tmp/provider/tsconfig.json"` (`ci.yml:106`) compiles it against the
     packed contract and is M31's proof. Removing the check leaves both directives unused (TS2578) and
     fails the step (measured). `ci.yml` is unchanged.
-- **`tests/registration.test.ts`, beside C5:** it posts a registration with
-  `variables: { saved: { text, foreground: () => "accent" } }` before `h.start`, then sets
-  `payload.variables.saved.foreground = 5` and adds `payload.variables.extra`. It asserts the posted
-  render, no notification, and that a format naming `$taiknr.extra` is refused as
-  `unknown-provider-name`, so it goes red on a by-reference copy: the vet would then see `foreground`
-  as 5 and refuse the variable.
+- **`tests/registration.test.ts`, beside C5 (S9d, 'A change made after registering'):** two halves,
+  both passing at 2.10.
+  - **Through `harness()`, as C5 is.** It posts C5's registration in the new shape, with
+    `variables: { saved: { text, foreground: () => "accent" } }` and `taiknr.savings`
+    (`Savings: $taiknr.saved`), before `h.start`. Then it sets `payload.variables.saved.foreground = 5`.
+    The row placing `model` and `taiknr.savings` renders `Model: anthropic/claude-opus-4 Savings: $4.10`,
+    and nothing is notified. A by-reference copy goes red: the vet sees `foreground` as 5 and refuses
+    the variable.
+  - **Through the listener wired directly, as 'A8 jefferson.custom.mine stays free' is
+    (`tests/registration.test.ts:777-789`).** The same registration is emitted,
+    `payload.variables.extra = { text: () => "x" }` is added, and only then is
+    `listener.receiveTheme(fakeTheme())` called. `registry.variable("taiknr.extra")` deep-equals
+    `{ kind: "unknown" }`. A by-reference copy goes red: the held message is vetted after the addition,
+    so `extra` answers `known`.
+
+  No format names `$taiknr.extra`, so nothing waits on D12's check (4.5).
 - **`tests/configuration.test.ts`:** D20's five cases, the definition-free half of the name grammar's
   cases, and the provider-dependent check's cases. The notice hook, the timed observability and the
   parsed-format gate are **part 2's**.
 - **`tests/configuration-source.ts`:** gains `variable` and `watchExtension`, and accepts Jefferson's
-  payload as `registry.accept("jefferson", SHIPPED.variables, SHIPPED.instruments)`. It keeps
-  `noticeGate`; `expired` and `notices.named` are part 2's.
+  payload, with an optional extra set of Jefferson's variables (tasks.md's `shipped.ts` Exports row). It
+  keeps `noticeGate`; `expired` and `notices.named` are part 2's.
 - **`tests/shipped-instrument.ts`:** resolves a declaration from `SHIPPED.instruments`.
 - **Not in this part:** `tests/timed.test.ts`, `tests/session-data-store.test.ts`,
   `tests/footer-setup.test.ts`, `tests/clock.ts` and `tests/hidden-edges.ts` belong to part 2.
@@ -264,7 +274,7 @@ user's wording — configuration, which the data home must not read.
 | `text: (readings) => string \| undefined` | The name's text, unrounded and already formatted | Today's resolver; `undefined` is unknown, which blanks a format that names it (ADR 0020). A composed variable carries none, so the two halves of D4's union are exclusive |
 | `forms?: Record<name, resolver>` | Named ways of showing the datum | ADR 0010's decision stands; only where the forms hang moves here from the instrument |
 | `foreground?: (value: string, theme: Theme) => ThemeColor \| undefined` | The colour the datum owns, chosen from the text the variable arrived as | M22: the foreground belongs to the variable, so `$thinking` takes the level's colour in any instrument |
-| `number?: (readings) => number \| null \| undefined` | The number a bar may draw, unrounded | M19: nine names carry one; the bar reads this and never the text (T5) |
+| `number?: (readings) => number \| null \| undefined` | The number a bar may draw, unrounded | M19: nine names carry one; the bar reads this and never the text (T5); `undefined` is unknown and `null` is no number (D7) |
 | `composed?: ComposedSet` | The kinds `$notice` composes: its `select`, its `values`, and one default `formats` text per kind. A composed variable carries no `text`, `forms` or `number` (D4's union); its value is the kind `select` chooses, composed from `values` by that kind's text | ADR 0012's two sets stay separate; the set moves to the variable (M5), and D18 keeps each kind's default text in the variable's own file. It is unknown when `select` answers no kind the set carries, or the kind's text composes to nothing (`instrument-binding.ts:430-441` today) |
 
 No member carries a boolean, and none carries a last-change instant: the spinner card, which owns
@@ -450,6 +460,32 @@ readers cannot disagree about a reading.
 Putting it in `bar.ts` is what makes one home possible: the binding may import it, the drawing stays
 where the `extension-source-layout` requirement puts it, and no reader has to reach into another
 reader's file. The spec states the rule once (M26); this is its source home.
+
+**What the bar's slot reads.** The binding reads the bar variable's `number` once per sample. Its
+answer means one of three things:
+
+- **a number:** `percentDrawn` turns it into the number both readers take;
+- **`null`, or a variable with no `number`:** there is no number, so the bar draws 0;
+- **`undefined`:** the bar is unknown. The state is chosen at `percentDrawn(undefined)`, which is 0, and
+  a state whose format draws the bar renders nothing, label included (M1).
+
+So the binding hands `resolveFormat` `bar: { number, fill }` when the state in force draws the bar and
+the reading is not `undefined`, and no `bar` when it is. `resolveFormat` renders nothing for a bar
+segment with no `bar`, as `format.ts:304-306` does today. `resolveFormat` also resolves the bar
+variable's text through the lookup, once per render, and an unknown text renders nothing, as for every
+variable a format names (`format.ts:269-281`; M2's accepted cost). A Jefferson variable's `number`
+answers `undefined` only where its text does, as the context bar does with no usage
+(`components/instruments/context.ts:12-14`).
+
+A provider's `number` reaches these meanings through `adaptProvidedVariables` (M1):
+
+- a throw records its `throw` fault and answers `undefined`;
+- a promise, a value that is not a number, or a non-finite number records its fault and answers `null`;
+- a returned `null` or `undefined` answers `null` and records nothing;
+- a finite number answers itself.
+
+A returned object whose `then` getter throws still escapes to the outer boundary
+(`instrument-binding.ts:153-154`).
 
 *Alternatives.* Clamping inside `drawBar` keeps the two clamps that disagree below zero today (measured:
 `stateAt(-5)` picks the top level while `drawBar(-5)` draws nothing). A new file for one function fails
