@@ -36,8 +36,9 @@ rather than to the instrument that shows them.
 - **A visual shows a piece for a number of seconds, then hides it.** `$timed(name, seconds)` acts
   like `$bar(name)`: it names the variable it shows — any of Jefferson's variables; an extension's is
   refused until a provider's variable carries a change to count from (the 2026-11-16 follow-up) — and
-  a whole number of seconds from 1 to 60. When the time runs out, or while its variable is unknown,
-  only that piece renders nothing: the rest of the format and the instrument's label stay, so
+  a whole number of seconds from 1 to 60. Unlike the bar, it takes the chain its variable takes, so
+  `$timed(notice, 8)|accent` colours the notice. When the time runs out, or while its variable is
+  unknown, only that piece renders nothing: the rest of the format and the instrument's label stay, so
   `$model $timed(notice, 8)` keeps showing the model, and a format whose only content is that piece
   renders no label either. **BREAKING —** `seconds` leaves the `notice` instrument, whose default
   format becomes `$timed(notice, 10)` and keeps today's default of 10 seconds. Joel: *"only that
@@ -118,9 +119,9 @@ source files live. No capability has a purpose that this change cannot express i
 
 - `statusline`: the shared variable set and its namespacing; the nine renames in each instrument's
   requirement; instruments holding no variables; a document's custom instrument; `$bar(x)` and the
-  clamped number it draws; thresholds on any instrument whose formats draw a bar; forms on the
-  variable; `$notice` nameable by any instrument; `$timed(name, seconds)`, which carries a notice's
-  visible time once `seconds` leaves the instrument.
+  clamped number it draws; thresholds on any instrument whose formats draw a bar; forms and colour on
+  the variable; `$notice` nameable by any instrument; `$timed(name, seconds)`, which carries a
+  notice's visible time once `seconds` leaves the instrument.
 - `session-data-store`: the notice path running while some placed format can name `$notice`; each
   datum carrying the instant its value last changed, in place of a stored shown-until instant; and the
   one repaint at the instant a shown piece's time runs out.
@@ -129,35 +130,35 @@ source files live. No capability has a purpose that this change cannot express i
   optional default label and `fills`; a default format's namespaced spelling; an unspellable
   extension name refused; an unspellable variable or form name refused; a second registration
   carrying variables refused; the provider's numeric-reading outcomes; the provider boundary
-  reaching any instrument that names a provider's variable; the tolerance rule amended for each
-  retired member.
+  reaching any instrument that names a provider's variable; a provider variable's fault reported once
+  for the variable; the tolerance rule amended for each retired member.
 - `extension-source-layout`: the shared set's new source home; the bar's own file re-based on
   `$bar(name)`; the timed visual's own file; and the grouping rule for any new home the design's O1
   answer adds.
 
 ## Impact
 
-- **Source**, by the homes `ARCHITECTURE.md` states: the variable declarations now beside the data
-  they read (`extensions/jefferson/data/`, `components/instruments/`); `format.ts`'s name grammar,
-  `$bar` parsing and unknown-name rejection; `configuration.ts`'s document read, custom instrument
-  definitions, bare-name resolution and the option-before-parse order; `thresholds.ts` and the bar's
-  reading; `instrument-binding.ts`'s seam and provider boundary; `registration.ts`,
-  `registration-listener.ts` and `instrument-contract.ts`'s registration shape; `shipped.ts` and one
-  file per instrument; `components/visuals/bar.ts`'s clamp; a timed visual beside it and the binding
-  that places it; and the notice path's `startup.ts`, `data/session-data-feed.ts` and
-  `data/session-data-store.ts`, which carry the gate and the instant a rendered piece counts from.
+- **Source**, by the homes `ARCHITECTURE.md` states: the shared variables in `components/variables/`
+  (design D2, O1's answer), with `components/instruments/` keeping one declaration per instrument;
+  `format.ts`'s name grammar, `$bar` parsing and unknown-name rejection; `configuration.ts`'s document
+  read, custom instrument definitions, bare-name resolution and the option-before-parse order;
+  `thresholds.ts` and the bar's reading; `instrument-binding.ts`'s seam and provider boundary;
+  `registration.ts`, `registration-listener.ts` and `instrument-contract.ts`'s registration shape;
+  `shipped.ts` and one file per instrument; `components/visuals/bar.ts`'s clamp; a timed visual beside
+  it and the binding that places it; and the notice path's `startup.ts`, `data/session-data-feed.ts`
+  and `data/session-data-store.ts`, which carry the gate and the instant a rendered piece counts from.
 - **Tests**: `format.test.ts`, `width-plan.test.ts`, `row-renderer.test.ts` and `registration.test.ts`,
   plus the instrument, configuration, threshold and notice suites, the export-surface pin and the
   sample provider fixture. Two helpers encode today's assumptions and change with the gate:
   `tests/configuration-source.ts` (a notice gate keyed by name) and `tests/shipped-instrument.ts` (a
   lookup that finds only shipped instruments).
-- **Docs**: `README.md`, `docs/notices.md`, `docs/instruments.md` (the variable table),
-  `docs/configuration.md` (the `$percent $bar` and threshold examples), `docs/formats.md`, the
-  extension-author guide and the published contract's prose; ADRs 0010, 0012, 0013, 0017, 0019, 0020,
-  0021 and 0022 need amending or superseding, and the data, variables and instruments model wants a
-  new ADR (`michael-orientation.md` O11). That ADR records the custom-name collision as accepted: a
-  name a document defines today may ship later, and the shipped name wins (M35). Documents never
-  block this feature.
+- **Docs**: `README.md`, `ARCHITECTURE.md`, `docs/notices.md`, `docs/instruments.md` (the variable
+  table), `docs/configuration.md` (the `$percent $bar` and threshold examples), `docs/formats.md`, the
+  extension-author guide (`docs/extension-authors.md`) and the published contract's prose; ADRs 0010,
+  0012, 0013, 0017, 0019, 0020, 0021 and 0022 need amending or superseding, and the data, variables
+  and instruments model wants a new ADR (`michael-orientation.md` O11). That ADR records the
+  custom-name collision as accepted: a name a document defines today may ship later, and the shipped
+  name wins (M35). Documents never block this feature.
 - **Migration**: the design's Migration Plan states the order — #26's live check, merge and archive;
   the rebase; the re-diff gate on every MODIFIED block; this change's verify; Joel's live check; the
   merge. Joel's `~/.pi/agent/pi-jefferson.json` is rewritten as a step only he observes, with a copy

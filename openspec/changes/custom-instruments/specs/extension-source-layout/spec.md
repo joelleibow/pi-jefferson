@@ -7,20 +7,24 @@
 ### Requirement: The bar has its own file
 
 Each visual under `components/visuals/` MUST live in its own file and import no file of this package.
-A visual MUST be mixed into an instrument by the format placing it, never by a declaration member.
-The bar's drawing MUST live in `bar.ts`, and `format.ts` MUST parse `$bar(name)`. The timed visual
-MUST live in `timed.ts`, and `format.ts` MUST parse `$timed(name, seconds)`. Source:
-`michael-council-rulings.md` M25; Joel's 2026-11-30 answer.
+A visual MUST be mixed into an instrument by the format placing it, never by a declaration member. Any
+component file and `format.ts` MAY import a visual. The bar's drawing MUST live in `bar.ts`, and
+`format.ts` MUST parse `$bar(name)`. The timed visual MUST live in `timed.ts`, and `format.ts` MUST
+parse `$timed(name, seconds)`. Source: `michael-council-rulings.md` M25; Joel's 2026-11-30 answer.
 
 #### Scenario: Looking for the bar
 
-- **WHEN** a reader looks for how the bar is drawn or when it turns warning or error colored
-- **THEN** `components/visuals/bar.ts` holds the drawing and the thresholds, and `format.ts` holds neither
+- **WHEN** a reader looks for how the bar is drawn or for the percentage it changes colour at
+- **THEN** `components/visuals/bar.ts` holds the drawing and the one normaliser and no threshold,
+  `format.ts` holds neither, and handed a fill style the drawing applies it unchanged at every
+  percentage, so no percentage-to-colour choice is the visual's
 
 #### Scenario: The bar renders as before
 
-- **WHEN** a format containing `$bar(name)` is resolved at any width and percent
-- **THEN** the filled columns and the `dim` track are the ones the drawing produced before this change
+- **WHEN** a format containing `$bar(name)` is resolved at any width and percentage, and the fill style
+  is the one the state in force gives it
+- **THEN** the filled columns and the `dim` track are the ones the drawing produced before this change,
+  and only the fill's style comes from the settings: its `fg`, its `bg` and its attributes
 
 #### Scenario: A user places the bar
 
@@ -51,7 +55,7 @@ Each shipped instrument MUST be declared in its own source file under `component
 registered by the extension itself. An instrument's file MUST hold that declaration only: a variable's
 text is produced in its datum group's file under `components/variables/`. Adding an instrument MUST add
 one source file and one registration, and MUST NOT edit another instrument's file. Source:
-`owner-rulings.md`, 2026-11-10; `council.md`, Joel's tree.
+`owner-rulings.md` (2026-11-10, "One file per instrument"); `council.md`, Joel's tree.
 
 #### Scenario: Looking for an instrument
 
@@ -98,10 +102,10 @@ exist. Source: `council.md`.
 ### Requirement: Imports between the homes run one way
 
 `data/` MUST import no source file outside itself. A file in `components/row/` MAY import its own
-directory, the types of `data/` and the type `instrument.ts` defines; a file in `components/variables/`
-MAY import those, the published contract's types and host packages. No instrument's file MUST import
-`shipped.ts`, `format.ts`, `components/row/`, `compact-count.ts` or another instrument's, and
-`shipped.ts` MUST import every instrument's file. Source: `owner-rulings.md`, 2026-11-06; `council.md`.
+directory, the types of `data/` and the type `instrument.ts` defines. An instrument's file ("Each
+shipped instrument has its own source file") MUST import no file of this package but `instrument.ts`
+and the types of `data/`, and `shipped.ts` MUST import every instrument's file. Source:
+`owner-rulings.md` (2026-11-06, imports).
 
 #### Scenario: An instrument file imports
 
@@ -136,4 +140,5 @@ an instrument, and the count formatter two of them share.
 #### Scenario: A file in a new grouping directory
 
 - **WHEN** the local imports of a file in that directory are listed
-- **THEN** each names its own directory, a type of `data/` or a host package
+- **THEN** each names its own directory, a type of `data/`, a type of the published contract or a host
+  package

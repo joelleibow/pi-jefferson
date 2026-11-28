@@ -35,15 +35,38 @@ and the next render MUST try again. Source: `michael-council-rulings.md` M1, M30
 - **THEN** both render nothing, every other row renders, and one warning reads `an instrument naming
   taiknr's variables failed to render`
 
+### Requirement: A provider variable's fault is reported for the variable
+
+A provider variable's fault — a throw, a wrong type, a promise or a bad colour, from its text, a form,
+its colour, its number, its select or a composed value — MUST be one warning per session for each
+extension, variable and fault kind, naming the extension and the variable however many instruments
+name it, and no warning MUST name those instruments. Source: `michael-council-rulings.md` M12;
+design D13.
+
+#### Scenario: Two instruments and one throwing variable
+
+- **WHEN** `thinking` is configured with `$thinking $taiknr.saved`, a document defines `llm` with the
+  format `$taiknr.saved`, and taiknr's variable `saved` throws on every render
+- **THEN** both render nothing, every other row renders, and exactly one warning reads
+  `taiknr's variable saved threw`
+
+#### Scenario: Two instruments and one throwing select
+
+- **WHEN** taiknr's composed variable `state` has a `select` that throws on every render, `thinking` is
+  configured with `$thinking $taiknr.state`, and a document defines `llm` with the format
+  `$taiknr.state`
+- **THEN** both render nothing, every other row renders, and exactly one warning reads
+  `taiknr's variable state's select threw`, naming no instrument
+
 ## MODIFIED Requirements
 
 ### Requirement: A registration carries one declaration per instrument
 
-A registration MUST carry the extension, its fields, and the variables it provides — once for the
-extension, each with the text it hands out and, where given, its forms, colour and numeric reading.
-It MUST carry one declaration per instrument: the name, the default format, and optionally a default
-label, `fills` and its options. A declaration MUST carry no variables. Source: `owner-rulings.md`,
-2026-11-30; S1; `michael-council-rulings.md` M13, M14, M16.
+A registration MUST carry the extension, its fields, and its variables — once for the extension,
+each carrying the text it hands out, with, where given, its forms and numeric reading, or a composed
+set, and, where given, its colour. It MUST carry one declaration per instrument: the name, the
+default format, and optionally a default label, `fills` and its options. A declaration MUST carry no
+variables. Source: `owner-rulings.md`, 2026-11-30; S1; `michael-council-rulings.md` M13, M14, M16.
 
 #### Scenario: A format naming a registered variable
 
@@ -93,6 +116,13 @@ label, `fills` and its options. A declaration MUST carry no variables. Source: `
 - **THEN** the registration is refused with one warning naming the extension, the variable and that it
   must carry exactly one of them
 
+#### Scenario: A composed variable with forms or a number
+
+- **WHEN** a registration declares a variable carrying `composed` and `forms`, or `composed` and
+  `number`
+- **THEN** the registration is refused with one warning naming the extension, the variable and that a
+  composed variable carries no forms or number
+
 #### Scenario: A later registration without variables
 
 - **WHEN** an extension registers once and later registers an instrument without `variables`
@@ -115,6 +145,12 @@ label, `fills` and its options. A declaration MUST carry no variables. Source: `
   options
 - **THEN** all five are accepted, and a row placing the instrument renders its default label and its
   `fills`
+
+#### Scenario: A composed kind text that does not parse
+
+- **WHEN** a registration declares a composed variable whose `values` holds `secs` and whose kind
+  text for `busy` is `$nosecs left`
+- **THEN** the registration is refused with one warning naming the extension, the variable and the kind
 
 #### Scenario: A member Jefferson cannot use
 
@@ -186,11 +222,11 @@ field MAY feed several variables and a variable need not be a field.
 
 ### Requirement: A provided instrument's name is namespaced to its extension
 
-Jefferson MUST register a provided instrument as `<extension>.<name>`, and an instrument's name MAY
-be any string. The extension's name MUST be one a format can spell — letters, digits and underscores,
-with no dot — and another MUST be refused with one warning saying so. Every name under `jefferson.`
-MUST belong to Jefferson alone: its own `jefferson.default.*`, a later `jefferson.custom.*`, and any
-other. A registration whose names would fall under `jefferson.` MUST be refused and reported.
+Jefferson MUST register a provided instrument as `<extension>.<name>`; the name MAY be any string, and
+an extension a format cannot spell (letters, digits and underscores) MUST be refused with one warning.
+Every name under `jefferson.` MUST be Jefferson's alone: a registration whose names would fall under
+it MUST be refused and reported, the published types MUST fail a provider's type check for it, and
+Jefferson MUST accept its own names only from the registration it emitted itself.
 
 #### Scenario: A provided name in a row
 
@@ -241,10 +277,10 @@ other. A registration whose names would fall under `jefferson.` MUST be refused 
 ### Requirement: Provider code costs one entry and no more
 
 A provider's function that throws or returns a value outside its declared type MUST cost only that
-entry: a resolver or a form blanks it, label included; a select composes nothing; a colour falls back
-to the entry's style; a numeric reading that returns no number draws 0 and keeps the text; a numeric
-reading that throws leaves the bar unknown and blanks only a format that draws it. Every row MUST
-still render and pi MUST keep running. Source: `michael-council-rulings.md` M1.
+entry: a resolver or a form blanks it, label included; a select composes nothing; a composed value
+renders nothing in its place; a colour falls back to the entry's style; a numeric reading does what "A
+faulting bar is unknown, and blanks only a drawn bar" says. Its geometry, the row and every other row
+MUST render, and pi MUST keep running. Source: `michael-council-rulings.md` M1.
 
 #### Scenario: A resolver that throws
 
@@ -300,26 +336,54 @@ still render and pi MUST keep running. Source: `michael-council-rulings.md` M1.
 
 ### Requirement: A faulting bar is unknown, and blanks only a drawn bar
 
-A provided numeric reading that throws MUST leave the bar unknown. The state MUST be chosen at 0, and
-the instrument MUST blank, label included, only when the format of the state in force draws that bar.
-A returned value that is no finite number, `null` or `undefined` draws 0 and records one fault, and a
-returned `null` or `undefined` with a known text records none. Source: `michael-council-rulings.md`
-M1.
+A provided numeric reading that throws MUST leave the bar unknown and MUST be reported once per
+session. The state MUST be chosen at 0, and the instrument MUST blank, label included, only when the
+format of the state in force draws that bar. A returned value that is no finite number, `null` or
+`undefined` draws 0, keeps the instrument's text and label, and records one fault; a returned `null`
+or `undefined` with a known text records none. Source: `michael-council-rulings.md` M1.
 
 #### Scenario: A throwing bar under a drawn bar
 
 - **WHEN** a provided numeric reading throws and the format of the state in force draws that bar
 - **THEN** the instrument renders nothing, label included, and one fault is reported
 
-#### Scenario: A throwing bar under a state without the bar
+#### Scenario: A throwing bar counts as 0
 
-- **WHEN** a provided numeric reading throws and the format of the state in force draws no bar
-- **THEN** the instrument renders its text and label, and one fault is reported
+- **WHEN** a provided numeric reading throws, the top-level format draws `$bar(taiknr.pct)`, the
+  settings carry thresholds at 0 and 50, and the state at 0 gives a format that draws no bar
+- **THEN** the state at 0 applies, the instrument renders its text and label, and one fault is reported
 
 #### Scenario: A returned non-number
 
 - **WHEN** a provided numeric reading returns `"50"` or a boolean
 - **THEN** the bar draws 0, the instrument keeps its text and label, and one fault is reported
+
+#### Scenario: A bar that faults where no bar is drawn
+
+- **WHEN** a provider that opted in, whose top-level format draws `$bar(taiknr.pct)`, has a numeric
+  reading for `pct` returning `"50"`, its settings carry a threshold whose state at 0 gives the format
+  `$taiknr.saved`, and `saved` is reported
+- **THEN** the instrument renders `$taiknr.saved`'s text, and one fault is reported
+
+### Requirement: A provider's fault is reported once per session
+
+Every provider fault MUST be a warning on the path configuration warnings take, naming the claimed
+extension, the instrument, field or variable, and the fault: a refused registration, a refused report,
+a refused setting, and a resolver fault. Each MUST fire once per scope and fault kind per session.
+None MUST be raised inside a render: one found there is queued and delivered after it, and one found
+before startup completes joins the batch that follows the unknown-name warnings.
+
+#### Scenario: A resolver that always throws
+
+- **WHEN** taiknr's variable `saved` throws on every render of a session, and a placed instrument names
+  `$taiknr.saved`
+- **THEN** exactly one warning names taiknr's variable `saved` and the fault, and no warning names the
+  instrument
+
+#### Scenario: A fault found before startup completes
+
+- **WHEN** a provider's registration is refused before startup completes
+- **THEN** its warning comes after the unknown-name warnings, in the order the fault arrived
 
 ### Requirement: A state is chosen inside a provided instrument's boundary
 
@@ -336,10 +400,11 @@ the row, every other row and pi MUST keep rendering. Which instruments the bound
 
 ### Requirement: Jefferson reads both messages tolerantly
 
-Jefferson MUST read a registration carrying a key it never knew, and ignore it. A member this change
-moves off the declaration — `variables`, `variableForms`, `variableFg`, `composed`, `bar` — MUST be
-refused with one warning naming the instrument and the member, never ignored. Source:
-`michael-council-rulings.md` M15.
+Jefferson MUST read a registration carrying a key it never knew, and ignore it. A message missing
+required content, or carrying it with the wrong type, MUST be refused and MUST change nothing a row
+renders. A member this change moves off the declaration — `variables`, `variableForms`, `variableFg`,
+`composed`, `bar` — MUST be refused with one warning naming the instrument and the member, never
+ignored. Source: `michael-council-rulings.md` M15.
 
 #### Scenario: A key this Jefferson does not know
 
@@ -371,27 +436,34 @@ refused with one warning naming the instrument and the member, never ignored. So
 
 ### Requirement: A provider's default format is checked against the theme
 
-A provider's default format MUST be checked against the theme when it registers. A name it writes
-MUST be a form the variable declares, one of Jefferson's own names, or a foreground colour of the
-live theme. A bare name MUST be Jefferson's, so a provider MUST spell its own variable with its
-namespace. Source: `michael-council-rulings.md` M9.
+A provider's default format MUST be checked as any format is (`statusline`, the modifier rule) when it
+registers. A foreground colour it names MUST register and render as a document's format would. A
+default format refused today for any reason other than a foreground colour MUST be refused still,
+whether or not a document names the instrument. The outcome MUST NOT depend on the order in which
+extensions register. A bare name MUST be Jefferson's, so a provider spells its own with its namespace.
 
 #### Scenario: A default format naming a colour
 
 - **WHEN** a provider's default format carries `$taiknr.saved|toolDiffAdded`
-- **THEN** the registration is accepted, because `toolDiffAdded` is a colour of the live theme
+- **THEN** the instrument registers, and its text renders in that colour as a document's own format
+  would, whether the provider's handler runs before or after Jefferson's, and when a row places the
+  instrument and the `instruments` block does not configure it
 
 #### Scenario: A default format naming a name the theme does not have
 
 - **WHEN** a provider's default format carries `$taiknr.saved|notacolour`
-- **THEN** the registration is refused, and the warning names the instrument and the name
+- **THEN** the registration is refused as it is today, with its sibling instruments, its fields and its
+  later reports, one warning names the instrument and `|notacolour`, the outcome is the same in both
+  load orders and with no configuration file, and a row that names the instrument renders it as an
+  unknown name, as it does for any refused registration today
+
+#### Scenario: A default format that is not a format
+
+- **WHEN** a provider's default format names a variable of its own extension that the registration does
+  not declare, or writes a modifier where none may go
+- **THEN** the refusal stands as it does today, and the warning names the instrument
 
 #### Scenario: A default format naming its own variable bare
 
 - **WHEN** a provider's default format carries `$saved`
 - **THEN** the registration is refused, because a bare name is Jefferson's
-
-#### Scenario: A default format that is not a format
-
-- **WHEN** a provider's default format is not a string
-- **THEN** the registration is refused, and the warning names the instrument and the member

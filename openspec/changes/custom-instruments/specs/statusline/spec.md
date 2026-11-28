@@ -260,11 +260,6 @@ The width rule lives in "$bar takes the width the rest of the format leaves". So
   tokens
 - **THEN** the track draws full, because the number it draws is clamped to 100
 
-#### Scenario: Two bars
-
-- **WHEN** a format names `$bar(contextPercent)` and then `$bar(contextTokens)`
-- **THEN** the document is rejected, the default row renders, and the warning names the second
-
 #### Scenario: A modifier on a bar
 
 - **WHEN** a format writes a modifier directly after `$bar(contextPercent)`
@@ -282,8 +277,8 @@ rejection. One function turns the reading into the clamped number — `NaN` and 
 #### Scenario: A bar of a value that is no number
 
 - **WHEN** a document defines `llm` with the format `$bar(model)` and the store holds `claude-opus-4`
-- **THEN** the bar draws its whole track unfilled, the instrument still renders, and no warning is
-  drawn, because a known value that is no number is an empty bar
+- **THEN** the bar draws its whole track unfilled in `dim`, the instrument's text renders, and no
+  warning is drawn, because a known value that is no number is an empty bar
 
 #### Scenario: A number the store holds
 
@@ -302,12 +297,6 @@ rejection. One function turns the reading into the clamped number — `NaN` and 
 
 - **WHEN** a bar's variable carries -5 and the instrument's settings carry a threshold at 0
 - **THEN** the track draws empty and the state at 0 applies, because the clamp has one home
-
-#### Scenario: A known variable whose text is not a number
-
-- **WHEN** a document defines `llm` with the format `$bar(model)` and the store holds
-  `claude-opus-4`
-- **THEN** the track draws its whole width in `dim`, unfilled, and the instrument's text renders
 
 #### Scenario: A NaN reading
 
@@ -377,10 +366,10 @@ MUST be refused, with a warning that says the key it wrote needs a bar. Source:
 ### Requirement: $timed names the variable it shows and for how long
 
 A format MAY write `$timed(name, seconds)`: one name, one comma, one space, then the seconds as one or
-two digits, no leading zero, 1 to 60. Anything else MUST reject the document, naming the instrument and
-what it wrote: a bare `$timed`, a missing `)`, a space before the comma or none after it, a second
-argument, a name no variable has, a name in an extension's namespace, a modifier after `)`. A kind's
-text MUST reject it (ADR 0012). Source: `owner-rulings.md`, 2026-11-30; ADR 0013.
+two digits, no leading zero, 1 to 60. Any other shape, a name no variable has, or a name in an
+extension's namespace MUST reject the document, naming the instrument and what it wrote; so MUST
+`$timed` in a kind's text (ADR 0012). A chain after `)` MUST read as one written directly after the
+variable it names. Source: `owner-rulings.md`, 2026-11-30; ADR 0013; ADR 0021.
 
 #### Scenario: The shape the language accepts
 
@@ -426,6 +415,12 @@ text MUST reject it (ADR 0012). Source: `owner-rulings.md`, 2026-11-30; ADR 0013
 - **THEN** the document is rejected, the default row renders, and the warning names the instrument and
   the number, which is the range the retired `seconds` option checked
 
+#### Scenario: A leading zero
+
+- **WHEN** a format writes `$timed(notice, 08)`
+- **THEN** the document is rejected, the default row renders, and the warning names the instrument and
+  what it wrote, because seconds are written with no leading zero
+
 #### Scenario: A name no variable has
 
 - **WHEN** a format writes `$timed(nosuch, 5)`
@@ -439,11 +434,20 @@ text MUST reject it (ADR 0012). Source: `owner-rulings.md`, 2026-11-30; ADR 0013
 - **THEN** the document is rejected, the default row renders, and the warning names the instrument and
   what it wrote, because an extension's variable carries no change for the piece to count from
 
-#### Scenario: A modifier after it
+#### Scenario: A chain after it
 
-- **WHEN** a format writes `$timed(notice, 8)|bold`
-- **THEN** the document is rejected, the default row renders, and the warning names the instrument and
-  the modifier, as a modifier after `$bar(name)` is
+- **WHEN** a document configures `notice` with the format `$timed(notice, 8)|accent` and a notice
+  arrives
+- **THEN** the row renders the notice in the theme's `accent` foreground, and renders nothing once
+  eight seconds have passed, because a chain after `)` is read as one after `$notice` and the colour
+  the format names is the strongest colour
+
+#### Scenario: A form after it
+
+- **WHEN** a document defines `llm` with the format `$timed(path, 5)|base` in a session whose working
+  directory is `/Users/joelleibow/Projects/pi-jefferson`, within five seconds of the store's creation
+- **THEN** the row renders `pi-jefferson`, because a form after `)` is the form of the variable the
+  piece names
 
 #### Scenario: In a notice kind's text
 
@@ -501,7 +505,7 @@ keeps its label. Source: `owner-rulings.md`, 2026-11-30; ADR 0006; ADR 0020.
 ### Requirement: A document defines a custom instrument
 
 A document's `instruments` block MUST define a custom instrument under a key with no dot that is not
-a shipped instrument's name, and that entry MUST write a `format`; an entry writing none MUST reject
+a shipped instrument's name, and that key MUST write a `format`; a key writing none MUST reject
 the document. A custom instrument's full name MUST be `jefferson.custom.<name>`, and a row MAY place
 either spelling. It has no default label. Source: `owner-rulings.md`, 2026-11-30;
 `michael-orientation.md` S5, T11; `michael-council-rulings.md` M21.
@@ -516,8 +520,8 @@ either spelling. It has no default label. Source: `owner-rulings.md`, 2026-11-30
 #### Scenario: A definition with no format
 
 - **WHEN** the `instruments` block carries `{"modle": {"label": ""}}` and no row places it
-- **THEN** the document is rejected, the default row renders, and the warning names the entry and its
-  missing `format`, because a bare name is a definition or a shipped instrument and neither is a
+- **THEN** the document is rejected, the default row renders, and the warning names the instrument and
+  its missing `format`, because a bare name is a definition or a shipped instrument and neither is a
   label alone
 
 #### Scenario: One definition, two rows
@@ -562,11 +566,11 @@ read. Source: `michael-council-rulings.md` M21.
 
 ### Requirement: formats belongs to the instrument whose formats name a composed variable
 
-An instrument whose formats name a composed variable MUST take `formats`, keyed by kind. An instrument
-whose formats name none MUST refuse `formats`: the document is rejected, or the instrument alone for a
-provided one. Its formats, at the top level and in every threshold, MUST name at most one composed
-variable; a second is a fault with the same scopes. A provided instrument takes `formats` by its
-opt-in. Source: `michael-council-rulings.md` M5.
+An instrument whose formats name a composed variable MUST take `formats`, keyed by kind; one naming
+none MUST refuse it: the document is rejected, or that instrument alone for a provided one or one
+naming an extension's variable ("A provider's variable is checked when both are in hand"). Its
+formats, top level and thresholds alike, MUST name at most one composed variable; a second is that
+same fault. A provided one takes `formats` by its opt-in. Source: `michael-council-rulings.md` M5.
 
 #### Scenario: A custom instrument words its own notice kinds
 
@@ -579,17 +583,26 @@ opt-in. Source: `michael-council-rulings.md` M5.
 - **WHEN** a document gives `path` a `formats` object
 - **THEN** the document is rejected, and the warning names the instrument and `formats`
 
-#### Scenario: Two composed variables in one instrument
+#### Scenario: A written format that drops the default's composed variable
 
-- **WHEN** an instrument's formats name `$notice` and a second composed variable
-- **THEN** the document is rejected, and the warning names the instrument and the second variable
+- **WHEN** the document configures `notice` with the format `!` and `formats: {"miss": ""}`
+- **THEN** the document is rejected, the default row renders, and the warning says `notice`'s formats
+  need a composed variable, because a written format replaces the default (design D8)
+
+#### Scenario: A provided instrument's formats over Jefferson's variables
+
+- **WHEN** taiknr's declaration names `formats` in `options`, the document configures `taiknr.savings`
+  with the format `$model` and a `formats` object, and taiknr registers before or after the read
+- **THEN** in both orders `taiknr.savings` alone is refused with the sentence that its formats need a
+  composed variable, its rows render `blank`, and the rest of the document renders
 
 ### Requirement: A provider's variable is checked when both are in hand
 
 One rule covers every instrument, shipped, custom or provided, whose formats name `$ext.x`, a
-`|name` after it or `$bar(ext.x)`. The check that depends on `ext` MUST run once the document and every
-registration it depends on are in hand, whichever arrives last. A fault MUST refuse that instrument
-alone. Source: `michael-council-rulings.md` M11.
+`|name` after it or `$bar(ext.x)`, and, for it, every rule that turns on whether a name is composed:
+`formats`' support, its kinds and kind texts, and a second composed variable. The check that depends
+on `ext` MUST run once the document and every registration it depends on are in hand, whichever
+arrives last. A fault MUST refuse that instrument alone. Source: `michael-council-rulings.md` M11.
 
 #### Scenario: The extension registered before the read
 
@@ -638,6 +651,77 @@ alone. Source: `michael-council-rulings.md` M11.
   which declares the form `short` on `saved`, registers after the read
 - **THEN** the instrument renders the `short` form, exactly as it does when taiknr registered before
   the read
+
+#### Scenario: A provider's composed variable, in either order
+
+- **WHEN** a document defines `llm` with the format `$taiknr.state` and
+  `formats: {"busy": "working $secs"}`, taiknr's `state` is composed with the kind `busy` and the
+  value `secs`, and taiknr registers before or after the read
+- **THEN** the document is accepted in both orders, and once `state` selects `busy` and `secs` hands
+  out `12`, `llm` renders `working 12`
+
+#### Scenario: A second composed variable from a provider
+
+- **WHEN** a document defines `llm` with the format `$notice $taiknr.state`, and taiknr, whose `state`
+  is composed, registers before or after the read
+- **THEN** in both orders `llm` alone is refused, its rows render `blank`, one warning names `llm` and
+  `$taiknr.state`, and the rest of the document renders
+
+#### Scenario: formats over a provider's variable that is not composed
+
+- **WHEN** a document defines `llm` with the format `$taiknr.saved` and a `formats` object, and taiknr
+  registers before or after the read
+- **THEN** in both orders `llm` alone is refused with the sentence that its formats need a composed
+  variable, and the rest of the document renders
+
+### Requirement: A notice kind's text is a plain format with the notice's own values
+
+Each notice kind's text MUST be a format the user can configure, and its values MUST be the notice's
+own, local to the kinds' texts and shared by no instrument. A value MUST carry the quantity and no
+English word, and a unit or a noun belongs in the kind's text. A kind's text MUST be plain: a
+`|name` in it, a colour included, MUST reject the document (ADR 0012). A value's numeral rendering
+MUST keep pi's formatting, and Jefferson MUST ship no translations.
+
+#### Scenario: A configured format
+
+- **WHEN** the document writes a notice kind's text in its own words around the values the notice
+  carries
+- **THEN** the row renders those words, with the notice's values in place of the names
+
+#### Scenario: A value keeps pi's formatting
+
+- **WHEN** a configured format shows a count for a notice of 20,000 tokens
+- **THEN** the value reads `20k`, because pi's formatting belongs to the value and not to the words
+
+#### Scenario: A value with no word in it
+
+- **WHEN** a user writes `Anthropic a supprimé $blocks` for a notice of two dropped blocks
+- **THEN** the value is `2`, and the user's own words supply the noun pi would have written
+
+#### Scenario: An empty kind text silences it
+
+- **WHEN** the document sets `formats.miss: ""`, the instrument's format names `$notice`, and the
+  store holds a miss
+- **THEN** the row renders nothing, with no `Notice:` label and no gap, because `$notice` has no text
+  while that kind would show
+
+#### Scenario: A value is not the shared name
+
+- **WHEN** the document's kind text names `$cost` and the session's total cost differs from the
+  notice's
+- **THEN** the kind's text shows the notice's cost, because a kind's values are its own and are not
+  the shared set's
+
+#### Scenario: A backslash before a letter in a kind's text
+
+- **WHEN** a kind's text carries `$idle\m` and the notice's idle is six minutes
+- **THEN** the row renders `6m` with no space between them, because the backslash escapes the `m`
+
+#### Scenario: A bar in a kind's text
+
+- **WHEN** a document writes `formats.miss: "$bar(contextPercent)"`
+- **THEN** the document is rejected, the default row renders, and the warning names the instrument and
+  the kind, because a kind's text is plain
 
 ## MODIFIED Requirements
 
@@ -1087,10 +1171,10 @@ the new instrument's own shape does not require.
 ### Requirement: An instrument's format is plain text and variables
 
 A `format` MUST be plain text: literal characters render verbatim, and `$name` substitutes the value
-that variable hands out. `$` starts a variable and `|` a modifier when a name follows it; `\` yields
-the character after it, or itself when nothing follows. Front and back whitespace MUST be trimmed,
-after control characters collapse to spaces. A bare `$name` Jefferson does not provide MUST reject
-the document, naming the instrument and the name.
+that variable hands out. It MUST NOT format a number or parse Markdown. `$` starts a variable and `|`
+a modifier when a name follows it; `\` yields the character after it, or itself when nothing follows.
+Front and back whitespace MUST be trimmed, after control characters collapse to spaces. A bare
+`$name` Jefferson does not provide MUST reject the document, naming the instrument and the name.
 
 #### Scenario: Literal text among variables
 
@@ -1281,15 +1365,138 @@ that declares it. The bar's own modifier rejection lives in "$bar names the vari
 #### Scenario: A modifier on the width-taking variable
 
 - **WHEN** an instrument's format writes a modifier directly after `$bar(contextPercent)`
-- **THEN** the document is rejected, and the warning names the instrument and the modifier
+- **THEN** the document is rejected, as “A modifier on a bar” in “$bar names the variable it draws”
+  says
+
+### Requirement: An unknown modifier rejects the document when it is read
+
+A modifier the extension does not implement MUST reject the document when it is read, naming the
+instrument and the modifier, the way a variable Jefferson does not provide does. The rejection MUST
+happen at read time, not at render time, so a misspelling never renders as literal text.
+
+#### Scenario: A modifier the extension does not implement
+
+- **WHEN** an instrument's format carries `|bd` and the extension implements no modifier by that
+  name
+- **THEN** the document is rejected, the default row renders, and the warning names the instrument
+  and the modifier
+
+#### Scenario: Nothing renders before the rejection
+
+- **WHEN** a document whose format carries an unknown modifier is read
+- **THEN** the rejection happens there, so that instrument never renders those characters as literal
+  text
+
+### Requirement: A foreground colour of the theme is a modifier
+
+A `|name` MAY be a foreground colour of the theme. The colour MUST set the piece's foreground and
+nothing the extension chooses; a theme that renders that colour faint renders it faint. A name after
+`|` is read in one order: a form, directly after its variable and once (ADR 0010), then Jefferson's
+own names, then a foreground colour of the theme; anything else is refused. A name Jefferson already
+gives meaning keeps it on a variable that declares no form by that name.
+
+#### Scenario: A colour on a variable
+
+- **WHEN** `model` is configured with `label: ""` and the format `$model|toolDiffRemoved`, and the
+  store holds `claude-opus-4`
+- **THEN** that value renders in the theme's `toolDiffRemoved` foreground, and nothing else in the
+  format changes
+
+#### Scenario: A colour on literal text
+
+- **WHEN** `model` is configured with `label: ""` and the format `$model via|muted $provider`, and the
+  store holds `anthropic` and `claude-opus-4`
+- **THEN** the word `via` renders in the theme's `muted` foreground, and the two values render as they
+  do with no colour
+
+#### Scenario: A colour after a form
+
+- **WHEN** `path` is configured with the format `$path|relative|accent` and no label
+- **THEN** the relative form renders in the theme's `accent` foreground, because the form is read
+  first and the colour comes after it
+
+#### Scenario: A form named like a colour
+
+- **WHEN** taiknr declares the form `accent` on its variable `price` and a format carries
+  `$taiknr.price|accent`
+- **THEN** the form renders, because a form is read first, directly after the variable that declares it
+
+#### Scenario: That name after another modifier
+
+- **WHEN** taiknr declares the form `accent` on its variable `price` and a format carries
+  `$taiknr.price|bold|accent`
+- **THEN** the value renders bold in the theme's `accent` foreground, because a form is read only
+  directly after its own variable
+
+#### Scenario: A colour and an attribute on one piece
+
+- **WHEN** one format carries `$provider|accent|bold` and another `$provider|bold|accent`
+- **THEN** both render the value in `accent` and bold
+
+#### Scenario: A background colour
+
+- **WHEN** a format carries `$model|selectedBg`
+- **THEN** the document is rejected when it is read, the default row renders, and the warning names
+  the instrument and the modifier, because only a foreground colour is a modifier
+
+#### Scenario: A name the theme does not have
+
+- **WHEN** a format carries `$model|acccent`
+- **THEN** the document is rejected when it is read, the default row renders, and the warning names
+  the instrument and the modifier, as for any name the extension does not implement
+
+#### Scenario: A provided instrument's format names a colour the theme does not have
+
+- **WHEN** a document configures a provided instrument with the format `$taiknr.saved|acccent`
+- **THEN** that instrument alone is refused, one warning names the instrument and `|acccent`, and the
+  rest of the document renders
+
+#### Scenario: dim is the attribute
+
+- **WHEN** a format carries `$model|dim` and the theme carries a `dim` colour too
+- **THEN** the text renders faint, and the theme's `dim` colour is reached through the instrument's
+  `style` foreground
+
+### Requirement: The colour a format names is the strongest colour
+
+A piece's foreground MUST be the first of these that applies: the last colour its chain names; then
+the variable's own colour, consulted only when the chain names no colour; then the instrument's
+`style`. With no colour in the format the other two apply as they do today. A label has no format, so
+only the `style` colours it. Two colours on one piece apply in the order written, so the later one
+wins.
+
+#### Scenario: Two colours on one piece
+
+- **WHEN** a format carries `$provider|accent|warning`
+- **THEN** the value renders in `warning`, the colour written later, because the chain applies in the
+  order written
+
+#### Scenario: A colour over the style
+
+- **WHEN** an instrument is configured with the style `{"fg": "accent"}` and the format
+  `$model|warning via`
+- **THEN** the value renders in `warning`, the colour written in the format, and the word `via`
+  renders in `accent`, the `style`'s foreground
+
+#### Scenario: A label keeps the style
+
+- **WHEN** `model` is configured with the label `Model:` and the format `$model|accent`
+- **THEN** the value renders in `accent`, and the label keeps the instrument's style
+
+#### Scenario: A colour function the format covers
+
+- **WHEN** taiknr's variable `saved` has a colour function that throws, and an instrument's format is
+  `$taiknr.saved|accent`
+- **THEN** the value renders in `accent` and no warning is drawn, because the variable's own colour is
+  consulted only for a piece the format does not colour
 
 ### Requirement: $bar takes the width the rest of the format leaves
 
 A format MAY place `$bar(name)`. It MUST take the columns the rest of the format leaves, MUST shrink
-to nothing when nothing is left, and a format MUST carry at most one width-taking variable — a
-second MUST reject the document, naming it. The bar MUST be drawn from block characters in theme
-colours, and a bar whose variable carries no number MUST draw its whole track unfilled in `dim`.
-Source: `owner-rulings.md`, 2026-11-25.
+to nothing when nothing is left, and a format MUST carry at most one `$bar(...)`, counted by call
+whatever variable it names; a second MUST reject the document, naming it. The bar MUST be drawn from
+block characters in theme colours, with no dependency the package does not already declare. Source:
+`owner-rulings.md`, 2026-11-25.
 
 #### Scenario: A bar in a cell with room
 
@@ -1310,7 +1517,8 @@ Source: `owner-rulings.md`, 2026-11-25.
 
 #### Scenario: Two width-taking variables
 
-- **WHEN** a format names two width-taking variables
+- **WHEN** a format writes `$bar(contextPercent) $bar(contextTokens)` or
+  `$bar(contextPercent) $bar(contextPercent)`
 - **THEN** the document is rejected, the default row renders, and the warning names the second
 
 #### Scenario: The pressure a bar shows
@@ -1334,11 +1542,11 @@ Source: `owner-rulings.md`, 2026-11-25.
 
 ### Requirement: Only a variable the format names can blank an instrument
 
-An instrument MUST resolve only the variables its format names: a variable the format leaves out
-MUST NOT be resolved and MUST have no effect. A named variable that is unknown MUST render the
-instrument as nothing, label included, so a format that names no variable is never blanked; a known
-variable whose number is no number draws empty instead. A variable named only inside `$timed(...)`
-MUST NOT blank the instrument; "A hidden piece takes nothing with it" says what that piece does.
+An instrument MUST resolve only the variables its format names: a variable the format leaves out MUST
+NOT be resolved and MUST have no effect. A named variable that is unknown MUST render the instrument
+as nothing, label included, so a format that names no variable is never blanked. A variable named only
+inside `$timed(...)` MUST NOT blank the instrument; "A hidden piece takes nothing with it" says what
+that piece does. Every instrument, shipped, custom or provided, MUST follow this rule.
 
 #### Scenario: A variable the format leaves out
 
@@ -1566,91 +1774,65 @@ instrument may still register; the warning MUST name it. The row's other keys MU
 - **THEN** that entry renders the definition and no warning names it, because the document provides
   that name
 
-### Requirement: A notice's text is a format with declared variables
-
-Each notice kind's text MUST be a format the user can configure, and its values MUST be the notice's
-own, local to the kinds' texts and shared by no instrument. A value MUST carry the quantity and no
-English word, and a unit or a noun belongs in the kind's text. A kind's text MUST be plain: a
-`|name` in it, a colour included, MUST reject the document (ADR 0012). A value's numeral rendering
-MUST keep pi's formatting, and Jefferson MUST ship no translations.
-
-#### Scenario: A configured format
-
-- **WHEN** the document writes a notice kind's text in its own words around the values the notice
-  carries
-- **THEN** the row renders those words, with the notice's values in place of the names
-
-#### Scenario: A value keeps pi's formatting
-
-- **WHEN** a configured format shows a count for a notice of 20,000 tokens
-- **THEN** the value reads `20k`, because pi's formatting belongs to the value and not to the words
-
-#### Scenario: A value with no word in it
-
-- **WHEN** a user writes `Anthropic a supprimé $blocks` for a notice of two dropped blocks
-- **THEN** the value is `2`, and the user's own words supply the noun pi would have written
-
-#### Scenario: An empty kind text silences it
-
-- **WHEN** the document sets `formats.miss: ""`, the instrument's format names `$notice`, and the
-  store holds a miss
-- **THEN** the row renders nothing, with no `Notice:` label and no gap, because `$notice` has no text
-  while that kind would show
-
-#### Scenario: An empty kind text under a format that leaves out `$notice`
-
-- **WHEN** the document sets `formats.miss: ""`, the instrument's format is `!`, and the store holds
-  a miss
-- **THEN** the row renders `Notice: !`, because a variable the format does not name has no effect
-
-#### Scenario: A value is not the shared name
-
-- **WHEN** the document's kind text names `$cost` and the session's total cost differs from the
-  notice's
-- **THEN** the kind's text shows the notice's cost, because a kind's values are its own and are not
-  the shared set's
-
-#### Scenario: A backslash before a letter in a kind's text
-
-- **WHEN** a kind's text carries `$idle\m` and the notice's idle is six minutes
-- **THEN** the row renders `6m` with no space between them, because the backslash escapes the `m`
-
-#### Scenario: A bar in a kind's text
-
-- **WHEN** a document writes `formats.miss: "$bar(contextPercent)"`
-- **THEN** the document is rejected, the default row renders, and the warning names the instrument and
-  the kind, because a kind's text is plain
-
 ### Requirement: The default thresholds are 70 and 90
 
 Settings with no thresholds MUST use 70 and 90. At 70 the fill takes the theme's `warning` colour; at
-90 it takes `error`. The defaults are the list in force for every bar, whether the instrument draws a
-bar or a provider's does, and whether or not the provider opted in. Source: `bar-thresholds` DEC-3;
-`michael-council-rulings.md` M8.
+90 it takes `error`. Each is a threshold like any other, so it layers on the top-level `fill`, changes
+no other key, never colours text, and reaches every bar, Jefferson's own or a provider's, opted in or
+not. Source: `bar-thresholds` DEC-3; `michael-council-rulings.md` M8.
 
-#### Scenario: A bar draws its default colours
+#### Scenario: Exactly 70
 
-- **WHEN** a row renders an instrument whose format draws a bar and the settings carry no thresholds
-- **THEN** the fill takes `warning` at 70 and `error` at 90
+- **WHEN** a bar renders with no threshold configured and the bar's reading is 70
+- **THEN** its filled portion takes the theme's `warning` colour
 
-#### Scenario: A provider's bar draws its default colours
+#### Scenario: Exactly 90
 
-- **WHEN** a provided instrument's format draws a bar and the settings carry no thresholds
-- **THEN** the fill takes `warning` at 70 and `error` at 90
+- **WHEN** a bar renders with no threshold configured and the bar's reading is 90
+- **THEN** its filled portion takes the theme's `error` colour
 
-#### Scenario: A provided instrument that did not opt in
+#### Scenario: Below the first default
 
-- **WHEN** a provided instrument's format draws a bar and it does not name `thresholds` in its
-  `options`
-- **THEN** the defaults still colour its fill, because the defaults are the list in force for every
-  bar
+- **WHEN** a bar renders with no threshold configured and the bar's reading is 69.9
+- **THEN** its fill takes neither colour, and only the top-level `fill` or `style` colours it
+
+#### Scenario: A default colours the fill and no text
+
+- **WHEN** a bar renders past 90 with no threshold configured, in an instrument whose format places
+  text beside the bar
+- **THEN** the filled portion is `error` coloured and the text keeps the instrument's style
+
+#### Scenario: A default over a top-level fill colour
+
+- **WHEN** an instrument's settings give `"fill": {"fg": "muted"}` and no `thresholds`, and its bar
+  reads 75
+- **THEN** the fill is the theme's `warning`, and below 70 that same fill is muted
+
+#### Scenario: A default keeps another fill key
+
+- **WHEN** an instrument's settings give `"fill": {"bold": true}` and no `thresholds`, and its bar
+  reads 75
+- **THEN** the fill is the theme's `warning` and still bold
+
+#### Scenario: A default reaches a provider's bar that did not opt in
+
+- **WHEN** a provided instrument's format draws `$bar(taiknr.pct)`, its declaration names no
+  `options`, its settings carry no new key, and its bar reads 70
+- **THEN** its fill is the theme's `warning`, because the defaults are the list in force for every bar
+
+#### Scenario: A default fills a provider's bar with no list written
+
+- **WHEN** a provided instrument's format draws `$bar(taiknr.pct)`, its declaration names
+  `options: ["thresholds"]`, and the `instruments` block gives it no list
+- **THEN** its fill takes the default colours, because the defaults are the list in force
 
 ### Requirement: A threshold's format decides whether the instrument fills
 
 A declaration's `fills` MUST make the instrument fill at every reading. Otherwise the format of the
-state in force MUST decide: a `$bar(name)` in it fills, and a format without one does not. A
-threshold's own format MAY draw the bar. Source: `bar-thresholds` DEC-7; `michael-council-rulings.md`
-M8.
+state in force MUST decide: a `$bar(name)` in it fills, and one that drops it MUST end the fill. The
+state MUST NOT depend on the width, and MUST be chosen once per instrument per sample, from one
+reading. A threshold's own format MAY draw the bar. Source: `bar-thresholds` DEC-7;
+`owner-rulings.md`, 2026-11-25; `michael-council-rulings.md` M8.
 
 #### Scenario: A declared fill
 
@@ -1663,32 +1845,73 @@ M8.
   `fills`
 - **THEN** the instrument takes only the width its text needs
 
-#### Scenario: A threshold's format draws the bar
+#### Scenario: A declared fill outlasts the state
 
-- **WHEN** the top-level format names no bar and a threshold reached names `$bar(contextPercent)`
-- **THEN** the instrument fills from that threshold's percentage on
+- **WHEN** a provided instrument declares `fills: true`, its top-level format is
+  `$taiknr.pct $bar(taiknr.pct)`, and a threshold at 90 gives `$taiknr.pct`
+- **THEN** it still fills at 90 and above
+
+#### Scenario: A threshold that shows the bar
+
+- **WHEN** an instrument's top-level format is `$contextPercent` and a threshold at 70 gives
+  `$contextPercent $bar(contextPercent)`
+- **THEN** below 70 the instrument takes the width its text needs, and at 70 or above it fills the
+  row's spare columns
+
+#### Scenario: A threshold that hides the bar
+
+- **WHEN** an instrument's top-level format is `$contextPercent $bar(contextPercent)` and a threshold
+  at 90 gives `$contextPercent`
+- **THEN** below 90 the instrument fills, and at 90 or above it stops filling and the row reflows
+
+#### Scenario: The state at two widths
+
+- **WHEN** an instrument renders at width 0 and again at width 200 with the same reading
+- **THEN** the same threshold's state is in force both times, because the state comes from the
+  reading and never from the width
+
+#### Scenario: One reading a sample
+
+- **WHEN** one sample renders an instrument placed twice in one row and once in another, for each
+  placement's `fills`, at width 0 and at its own width
+- **THEN** the bar is read once, and every placement renders the state that reading chose
 
 ### Requirement: The bar is read only when its reading can change what renders
 
 An instrument's one bar variable MUST be read once per sample, and only when its number can change
 what renders: a format in force names `$bar(name)`, or an honoured threshold changes a key other than
-`fill`. A format in force that names no bar MUST NOT read it. Source: `bar-thresholds` DEC-8;
-`michael-council-rulings.md` M6, M8.
+`fill`. An instrument none of whose formats draws a bar has no bar variable and reads no number, so a
+numeric reading that would throw is never called. The defaults and a user's list follow that rule
+alike. Source: `bar-thresholds` DEC-8; `michael-council-rulings.md` M6, M8.
 
-#### Scenario: A format that leaves the bar out
+#### Scenario: A bar never read for a format without one
 
-- **WHEN** a document's top-level format names no bar and its thresholds change only `fill`
-- **THEN** the bar's variable is not read, because its number cannot change what renders
+- **WHEN** no thresholds are written, no format of the instrument draws a bar, and its format names
+  `$taiknr.pct`, whose numeric reading would throw
+- **THEN** the instrument renders the text, and no fault is reported, because no number is read
 
 #### Scenario: A threshold changes a key other than fill
 
-- **WHEN** an honoured threshold changes the format or the label
+- **WHEN** the top-level format names no bar and an honoured threshold's own format draws
+  `$bar(contextPercent)`
 - **THEN** the bar's variable is read, because its number chooses the state
 
 #### Scenario: A format that draws the bar
 
 - **WHEN** a format in force names `$bar(contextPercent)`
 - **THEN** the bar's variable is read once for that sample
+
+#### Scenario: A format that leaves the bar out
+
+- **WHEN** an instrument's top-level format is `$contextPercent`, a threshold sets a label, and no
+  format of the instrument draws a bar
+- **THEN** the document is rejected, as "Thresholds with no bar" says, so no bar is read
+
+#### Scenario: A list that changes only the fill
+
+- **WHEN** the format names no `$bar(...)` and every threshold the settings carry sets only a `fill`
+- **THEN** the document is rejected, as "Thresholds with no bar" says, because a threshold that sets
+  only a fill keeps a format that draws no bar
 
 ### Requirement: A registration naming an option Jefferson cannot honour is refused
 
@@ -1697,14 +1920,15 @@ for a provided instrument. Naming `thresholds` or `fill` without a format that d
 refused: the options follow the parsed formats. Source: `bar-thresholds` DEC-9;
 `michael-council-rulings.md` M7, M8.
 
-#### Scenario: An option Jefferson does not implement
+#### Scenario: An option outside the accepted set
 
-- **WHEN** a registration names an option Jefferson does not implement
-- **THEN** the registration is refused with one warning naming the instrument and the option
+- **WHEN** a registration declares `seconds`
+- **THEN** the registration is refused, and the warning says Jefferson does not implement that option,
+  because the notice's visible time is a format's `$timed(...)`
 
-#### Scenario: Thresholds without a bar
+#### Scenario: An option named without a bar
 
-- **WHEN** a provided declaration names `thresholds` and its formats draw no bar
+- **WHEN** a registration declares `options: ["thresholds"]` and its declaration's formats draw no bar
 - **THEN** the registration is accepted, and the instrument's settings are refused only when the
   document writes `thresholds`
 
@@ -1713,7 +1937,8 @@ refused: the options follow the parsed formats. Source: `bar-thresholds` DEC-9;
 A provided declaration MAY name `defaultLabel`, `fills`, `options` and `defaultFormat`. A provided
 instrument takes `thresholds`, `fill` or `formats` only when its declaration names it in `options` and
 its formats support it: a drawn bar for the first two, a composed variable for `formats`. `seconds`
-MUST stay unoffered. Source: `michael-council-rulings.md` M7, M13, M16.
+MUST stay unoffered, and a key it does not take, under its name in the `instruments` block, MUST
+refuse that instrument alone. Source: `michael-council-rulings.md` M7, M13, M16.
 
 #### Scenario: An option a provided instrument does not take
 
@@ -1726,27 +1951,49 @@ MUST stay unoffered. Source: `michael-council-rulings.md` M7, M13, M16.
 - **WHEN** a provided declaration names `formats` and its format names a composed variable
 - **THEN** the option is accepted and the document's kind texts apply
 
-#### Scenario: A provided instrument's options
+#### Scenario: A provided instrument's thresholds
 
-- **WHEN** a provided declaration names `thresholds` and `fill` and its format draws a bar
-- **THEN** the settings may set both, and the bar's number chooses the state
+- **WHEN** a provided instrument's format draws `$bar(taiknr.pct)`, its declaration names
+  `options: ["thresholds", "fill"]`, and the `instruments` block gives it a threshold at 50 setting a
+  fill
+- **THEN** from 50 that fill colours the bar, and the rest of the threshold rules hold as they do for
+  Jefferson's own instrument
 
-#### Scenario: An option the formats do not support
+#### Scenario: A provider that names thresholds alone
 
-- **WHEN** a provided declaration names `thresholds` and its formats draw no bar
-- **THEN** the instrument alone is refused when the document writes `thresholds`, with the sentence
-  that a threshold needs a bar, in either load order
+- **WHEN** a provided instrument whose format draws `$bar(taiknr.pct)` declares
+  `options: ["thresholds"]`, and the block gives it a threshold at 50 setting a label
+- **THEN** that label applies from 50, and no default colour reaches the fill at any reading, because
+  a configured list replaces the defaults whole whether or not the provider names `fill`; the fill
+  takes only what the state's effective `style` gives it
 
-#### Scenario: seconds stays unoffered
+#### Scenario: A provider that names fill alone
 
-- **WHEN** a provided declaration names `seconds`
-- **THEN** the registration is refused, because the notice's visible time is a format's `$timed(...)`
+- **WHEN** a provided instrument whose format draws `$bar(taiknr.pct)` declares `options: ["fill"]`,
+  and the block gives it `"fill": {"fg": "muted"}`
+- **THEN** the fill is muted below every threshold, and the defaults colour it from 70
+
+#### Scenario: A provider that names neither
+
+- **WHEN** a provided instrument's format draws `$bar(taiknr.pct)`, its declaration names no `options`,
+  and the `instruments` block gives it a `fill`
+- **THEN** only that instrument is refused: its rows render `blank`, one warning names the instrument
+  and `fill`, and every other instrument renders as configured
+
+#### Scenario: A provided instrument without a bar
+
+- **WHEN** a provided declaration names `thresholds`, its formats draw no bar, and the `instruments`
+  block gives it a `thresholds` list beside a sibling instrument
+- **THEN** only that instrument is refused, with the sentence that a threshold needs a bar, in either
+  load order; its rows render `blank`, and the sibling renders as configured
 
 ### Requirement: Each honoured state is bound as an instrument is
 
-Each honoured state MUST be bound as an instrument is: its own segments, its own label and gap, and
-its own `formats`. An instrument MUST hold at most five bound states. Source: `bar-thresholds` DEC-5;
-`michael-council-rulings.md` M8.
+Each honoured state MUST be bound once, when the instrument is bound, as a whole instrument is: its
+own segments, from its format, else the top level's, else the declaration's default; its own label and
+gap; its own composed choice and kind formats; its own `fills`; and its effective style and fill. An
+instrument MUST hold at most five bound states. Source: `owner-rulings.md`, 2026-11-25 (a state is
+anything in the settings); `bar-thresholds` DEC-5; ADR 0020.
 
 #### Scenario: A threshold's state binds its own format
 
@@ -1758,10 +2005,22 @@ its own `formats`. An instrument MUST hold at most five bound states. Source: `b
 - **WHEN** a threshold reached gives a `formats` object
 - **THEN** its `formats` merge key by key over the top level's
 
-#### Scenario: Six states
+#### Scenario: A threshold that drops the label
 
-- **WHEN** an instrument's settings carry six honoured thresholds
-- **THEN** the instrument is refused, because an instrument holds at most five bound states
+- **WHEN** a threshold reached sets `"label": ""`
+- **THEN** from that percentage on the instrument renders its text with no label and no gap
+
+#### Scenario: A threshold that adds a bar after a label
+
+- **WHEN** a threshold's format places `$bar(contextPercent)` after a label, and that threshold's
+  state is in force
+- **THEN** the label has one gap before the bar's text, and the instrument fills from that percentage
+
+#### Scenario: A threshold whose format drops the composed variable
+
+- **WHEN** a threshold's format leaves the composed variable out, and that threshold's state is in
+  force
+- **THEN** its set's `select` never runs, as ADR 0020 says for a variable the format leaves out
 
 ### Requirement: The string modifiers are capitalize, upper and lower
 
@@ -2028,6 +2287,20 @@ before any content does. Source: `michael-council-rulings.md` M9.
 
 ## REMOVED Requirements
 
+### Requirement: A notice's text is a format with declared variables
+
+**Reason**: `formats` now belongs to an instrument whose formats name a composed variable, so a
+document that gives an instrument a `formats` object while its format names none is rejected
+(`michael-council-rulings.md` M5; design D8). The retired requirement's scenario “An empty kind text
+under a format that leaves out `$notice`” stated the opposite, that the row renders `Notice: !`,
+because it was written when `notice` owned the composed set. The replacement is “A notice kind's
+text is a plain format with the notice's own values” in this delta.
+
+**Migration**: Nothing to migrate. A document that configures a kind's text keeps working,
+`formats` on an instrument whose formats name a composed variable applies as before, and a document
+that writes `formats` on one whose formats name none is now refused with a warning naming the
+instrument and the option.
+
 ### Requirement: The thinking level takes the color of the input box's thinking rules
 
 **Reason**: The requirement named the `thinking` instrument, but the colour belongs to the
@@ -2056,6 +2329,7 @@ ruling on where a notice's visible time is set). One option on one instrument ca
 every format that names `$notice`.
 
 **Migration**: write the time into the instrument's format — `format: "$timed(notice, 8)"` — in
-place of `seconds: 8`. The shipped default is `$timed(notice, 10)`, so a document that configures
+place of `seconds: 8`, keeping any chain the format wrote after `$notice`: `$notice|accent` becomes
+`$timed(notice, 8)|accent`. The shipped default is `$timed(notice, 10)`, so a document that configures
 nothing keeps today's ten seconds. A document that keeps `seconds` is refused for an option the
 instrument does not declare, and the warning names it.

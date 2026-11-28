@@ -39,6 +39,13 @@ datum's instant" holds it. Source: `michael-council-rulings.md` M3.
   after the read, and then a notice arrives
 - **THEN** the feed subscribed when `llm` bound, and `llm` shows the notice
 
+#### Scenario: A held instrument that never binds
+
+- **WHEN** a document defines `llm` with the format `$timed(notice, 8) $taiknr.saved`, no other placed
+  format names `$notice`, and taiknr's registration is refused
+- **THEN** no notice event is subscribed and no session entry is scanned for a notice, because `llm`
+  never binds
+
 ### Requirement: The store's visible time comes from the format's `$timed`
 
 The store MUST take a timed datum's visible time from the number the format writes in
@@ -54,7 +61,8 @@ M3; Joel's 2026-11-30 answer.
 #### Scenario: No `seconds` option
 
 - **WHEN** a document writes `seconds` on the `notice` instrument
-- **THEN** the document is rejected, because the instrument no longer takes the option
+- **THEN** no visible time reaches the store, because `statusline`'s “The retired option” refuses the
+  document and the data home reads no configuration
 
 ### Requirement: A timed datum carries the instant its value last changed
 
