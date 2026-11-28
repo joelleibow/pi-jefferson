@@ -1,14 +1,41 @@
 # Spec Delta
 
+## ADDED Requirements
+
+### Requirement: The boundary follows the variable
+
+Jefferson MUST wrap any instrument whose format names a provider's variable, whoever registered it,
+and the next render MUST try again. Source: `michael-council-rulings.md` M1, M30.
+
+#### Scenario: A document's own instrument naming a provider's variable
+
+- **WHEN** a document defines `llm` with the format `$taiknr.saved`, taiknr's resolver throws, and a
+  row places `llm` beside a row placing `path`
+- **THEN** `llm` renders nothing, the row placing `path` renders, and pi keeps running, because the
+  boundary follows the variable and not who registered the instrument
+
+#### Scenario: A then getter that throws in a custom instrument
+
+- **WHEN** a document defines `llm` naming `$taiknr.saved`, and taiknr's resolver returns an object
+  whose `then` getter throws
+- **THEN** `llm` renders nothing, every other row renders, one fault is reported, and pi keeps running
+
+#### Scenario: A then getter that throws in a shipped instrument
+
+- **WHEN** `thinking` is configured with `$thinking $taiknr.saved`, and taiknr's resolver returns an
+  object whose `then` getter throws
+- **THEN** `thinking` renders nothing, every other row renders, one fault is reported, and pi keeps
+  running
+
 ## MODIFIED Requirements
 
 ### Requirement: A registration carries one declaration per instrument
 
-A registration MUST carry the providing extension, its fields, and the variables it provides — once
-for the extension, each with the text it hands out and, where given, its forms, foreground colour and
-numeric reading. It MUST carry one declaration per instrument: the name, the default format and the
-options it takes. A declaration MUST carry no variables, because a variable belongs to the extension.
-Source: `owner-rulings.md`, 2026-11-30; S1.
+A registration MUST carry the extension, its fields, and the variables it provides — once for the
+extension, each with the text it hands out and, where given, its forms, colour and numeric reading.
+It MUST carry one declaration per instrument: the name, the default format, and optionally a default
+label, `fills` and its options. A declaration MUST carry no variables. Source: `owner-rulings.md`,
+2026-11-30; S1; `michael-council-rulings.md` M13, M14, M16.
 
 #### Scenario: A format naming a registered variable
 
@@ -33,17 +60,51 @@ Source: `owner-rulings.md`, 2026-11-30; S1.
 - **THEN** the registration is refused, one warning names the instrument and the member, and no row
   renders it, because variables are the extension's and are declared once
 
+#### Scenario: A second registration that carries variables
+
+- **WHEN** an extension registers once with variables and later registers again carrying `variables`
+- **THEN** the later registration is refused whole with one warning naming the extension, and the
+  first registration's variables and instruments keep rendering
+
+#### Scenario: A later registration without variables
+
+- **WHEN** an extension registers once and later registers an instrument without `variables`
+- **THEN** the later instrument is accepted under today's rules, and its default format may name the
+  earlier variables
+
+#### Scenario: A variable name a format cannot spell
+
+- **WHEN** a registration declares a variable named `tokens.withheld` or `tokens-withheld`
+- **THEN** the registration is refused with one warning naming the extension and the name
+
+#### Scenario: A form name a format cannot spell
+
+- **WHEN** a registration declares a form named `tokens.withheld`
+- **THEN** the registration is refused with one warning naming the extension and the name
+
+#### Scenario: A provided declaration's members
+
+- **WHEN** a provided declaration carries a name, a default format, a default label, `fills` and its
+  options
+- **THEN** all five are accepted, and a row placing the instrument renders its default label and its
+  `fills`
+
 #### Scenario: A member Jefferson cannot use
 
-- **WHEN** a variable's numeric reading is not a number, or an instrument's default format is not a
+- **WHEN** a variable's numeric reading is not a function, or an instrument's default format is not a
   string
 - **THEN** the registration is refused, and the warning names the instrument or the variable and the
   member
 
 #### Scenario: An option Jefferson does not implement
 
-- **WHEN** a declaration carries `seconds`, or `formats` with no composed format
+- **WHEN** a declaration carries `seconds`
 - **THEN** the registration is refused, and the warning names the instrument and the option
+
+#### Scenario: formats without a composed variable
+
+- **WHEN** a declaration carries `formats` and no format of its names a composed variable
+- **THEN** the registration is accepted, because the option follows the parsed formats
 
 #### Scenario: A default format that writes its own variable bare
 
@@ -139,11 +200,11 @@ other. A registration whose names would fall under `jefferson.` MUST be refused 
 
 ### Requirement: Provider code costs one entry and no more
 
-A function a provider supplies that throws, or returns a value outside its declared type, a promise
-included, MUST cost only that entry: a resolver, a form or a number a bar draws blanks it, label
-included, a select composes nothing and a colour falls back to the entry's style. Every row MUST
-still render and pi MUST keep running. Jefferson MUST wrap any instrument whose format names a
-provider's variable, whoever registered it, and the next render MUST try again.
+A provider's function that throws or returns a value outside its declared type MUST cost only that
+entry: a resolver or a form blanks it, label included; a select composes nothing; a colour falls back
+to the entry's style; a numeric reading that returns no number draws 0 and keeps the text; a numeric
+reading that throws leaves the bar unknown and blanks only a format that draws it. Every row MUST
+still render and pi MUST keep running. Source: `michael-council-rulings.md` M1.
 
 #### Scenario: A resolver that throws
 
@@ -169,7 +230,23 @@ provider's variable, whoever registered it, and the next render MUST try again.
 #### Scenario: A bar that returns text
 
 - **WHEN** a provider's numeric reading is `"50"` or a non-finite number
-- **THEN** the entry draws an empty track, and the fault is reported once
+- **THEN** the entry draws an empty track, its label and text render, and the fault is reported once
+
+#### Scenario: A numeric reading that throws under a drawn bar
+
+- **WHEN** a provider's numeric reading throws and the format of the state in force draws that bar
+- **THEN** the entry renders nothing, label included, and the fault is reported once
+
+#### Scenario: A numeric reading that throws under a state without the bar
+
+- **WHEN** a provider's numeric reading throws and the format of the state in force does not draw that
+  bar
+- **THEN** the entry renders its text and label, and the fault is reported once
+
+#### Scenario: A numeric reading that returns null
+
+- **WHEN** a provider's numeric reading returns `null` or `undefined` and its variable's text is known
+- **THEN** the bar draws 0 and no fault is recorded
 
 #### Scenario: A colour the theme does not have
 
@@ -181,9 +258,93 @@ provider's variable, whoever registered it, and the next render MUST try again.
 - **WHEN** a provider's numeric reading is a negative number
 - **THEN** the track draws unfilled, and no fault is reported
 
-#### Scenario: A document's own instrument naming a provider's variable
+### Requirement: A faulting bar is unknown, and blanks only a drawn bar
 
-- **WHEN** a document defines `llm` with the format `$taiknr.saved`, taiknr's resolver throws, and a
-  row places `llm` beside a row placing `path`
-- **THEN** `llm` renders nothing, the row placing `path` renders, and pi keeps running, because the
-  boundary follows the variable and not who registered the instrument
+A provided numeric reading that throws MUST leave the bar unknown. The state MUST be chosen at 0, and
+the instrument MUST blank, label included, only when the format of the state in force draws that bar.
+A returned value that is no finite number, `null` or `undefined` draws 0 and records one fault, and a
+returned `null` or `undefined` with a known text records none. Source: `michael-council-rulings.md`
+M1.
+
+#### Scenario: A throwing bar under a drawn bar
+
+- **WHEN** a provided numeric reading throws and the format of the state in force draws that bar
+- **THEN** the instrument renders nothing, label included, and one fault is reported
+
+#### Scenario: A throwing bar under a state without the bar
+
+- **WHEN** a provided numeric reading throws and the format of the state in force draws no bar
+- **THEN** the instrument renders its text and label, and one fault is reported
+
+#### Scenario: A returned non-number
+
+- **WHEN** a provided numeric reading returns `"50"` or a boolean
+- **THEN** the bar draws 0, the instrument keeps its text and label, and one fault is reported
+
+### Requirement: A state is chosen inside a provided instrument's boundary
+
+A throw that escapes a provided instrument's adapter while its state is chosen MUST cost only that
+entry: the instrument renders nothing in the top-level settings' geometry, one fault is reported, and
+the row, every other row and pi MUST keep rendering. Which instruments the boundary covers lives in
+"The boundary follows the variable". Source: `michael-council-rulings.md` M1, M30.
+
+#### Scenario: A throw that escapes while the state is chosen
+
+- **WHEN** a provided numeric reading's result has a `then` getter that throws, under thresholds
+- **THEN** every placement of that instrument renders nothing for that sample, takes the top-level
+  settings' geometry, one fault is reported, and the next sample tries again
+
+### Requirement: Jefferson reads both messages tolerantly
+
+Jefferson MUST read a registration carrying a key it never knew, and ignore it. A member this change
+moves off the declaration — `variables`, `variableForms`, `variableFg`, `composed`, `bar` — MUST be
+refused with one warning naming the instrument and the member, never ignored. Source:
+`michael-council-rulings.md` M15.
+
+#### Scenario: A key this Jefferson does not know
+
+- **WHEN** a registration carries a key Jefferson has never read
+- **THEN** the key is ignored and the registration is accepted
+
+#### Scenario: A message missing what it must carry
+
+- **WHEN** a registration omits a member Jefferson requires
+- **THEN** the registration is refused, and the warning names the member
+
+#### Scenario: A retired member
+
+- **WHEN** a registration's declaration carries `variables`, `variableForms`, `variableFg`, `composed`
+  or `bar`
+- **THEN** the registration is refused with one warning naming the instrument and the member
+
+#### Scenario: A retired member in a later registration
+
+- **WHEN** a later registration carries a retired member
+- **THEN** that registration is refused whole, and the earlier registration keeps rendering
+
+### Requirement: A provider's default format is checked against the theme
+
+A provider's default format MUST be checked against the theme when it registers. A name it writes
+MUST be a form the variable declares, one of Jefferson's own names, or a foreground colour of the
+live theme. A bare name MUST be Jefferson's, so a provider MUST spell its own variable with its
+namespace. Source: `michael-council-rulings.md` M9.
+
+#### Scenario: A default format naming a colour
+
+- **WHEN** a provider's default format carries `$taiknr.saved|toolDiffAdded`
+- **THEN** the registration is accepted, because `toolDiffAdded` is a colour of the live theme
+
+#### Scenario: A default format naming a name the theme does not have
+
+- **WHEN** a provider's default format carries `$taiknr.saved|notacolour`
+- **THEN** the registration is refused, and the warning names the instrument and the name
+
+#### Scenario: A default format naming its own variable bare
+
+- **WHEN** a provider's default format carries `$saved`
+- **THEN** the registration is refused, because a bare name is Jefferson's
+
+#### Scenario: A default format that is not a format
+
+- **WHEN** a provider's default format is not a string
+- **THEN** the registration is refused, and the warning names the instrument and the member

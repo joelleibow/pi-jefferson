@@ -3,7 +3,9 @@ created: 2026-11-27
 x-marbleization:
   working_dir_state: existing_project
   runs: {}
-  gates: {}
+  gates:
+    council_owner: approved
   progress:
     - "2026-11-30: change opened from the 2026-11-30 Explore session. Branch custom-instruments stacked on bar-thresholds (PR #26 unmerged, awaiting Joel's live check). Research + orientation launched."
     - "2026-11-30: council 8aad587a: Michael 1443026c ruled 36 of 37 settled; 1 for Joel (notice seconds). Joel: a timed visual $showAndHide(variable, seconds), only that piece hides. plan-1b: respec, then council.md."
+    - "2026-11-30: respec cce9a11d + council f82b061f: council.md, all 37 rulings carried, $timed spelling throughout, validate green (two archive INFO notes for PR #26 requirements, expected while stacked). Launched plan-2: design, DR 1-4, red/green, tasks, Stage 5."
