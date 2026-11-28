@@ -1,0 +1,782 @@
+# Tasks
+
+Every task names the behavioural test that fails before its code and the way the task is verified. A
+test's label is the check in `redgreen-derek.md` that went red at the base commit and green on the
+spike build. Where the spike built no check for a behaviour, the task says so and cites the section of
+`redgreen-derek.md` that records it as unbuilt, so the red is stated rather than assumed.
+
+Vocabulary follows ADR 0015: a row holds instruments, and an instrument names variables. No task
+introduces "cell", "entry", "module" or "widget" into a user-facing name, an option, a warning or a
+document sentence.
+
+Markdown documentation is not a task. `docs/`, `AGENTS.md`, `ARCHITECTURE.md` and the ADRs are
+Bambadjan's docs pass, which follows Implement. The Migration Plan's re-diff gate and the merge happen
+after this branch's PR and are not tasks either.
+
+This is **part 1 of two**, split from `custom-instruments` on 2026-11-30 by
+`.pi/marbleization/custom-instruments/split-plan.md`. Groups 1 and 3, and tasks 2.11, 2.12 and 4.6,
+are `custom-instruments`' (part 2). Their numbers stay unused here, and no task is renumbered, so every
+reference in this file and in the design stays valid. The deleted numbers are 2.18, 4.2, 5.2 and 5.5.
+
+A case written before the task that creates what it imports loads that module inside its body with
+`await import(...)`, as `tests/instrument.test.ts:77` does. Its file keeps loading, and only the case is
+red until then. A static import of a missing export fails every test in the file.
+
+Where a case is restated on a shipped instrument (S2, S4c), the label's recorded red was measured on a
+definition, so the task states its own red.
+
+## File Boundary
+
+### Create
+
+| Path | What it holds and why |
+|---|---|
+| `extensions/jefferson/components/variables/variable.ts` | The variable model: one variable's text, forms, colour, number and composed set, the three-way answer a lookup gives, and the one key builder. Its imports follow extension-source-layout's “A grouping directory this change adds has a stated rule”. |
+| `extensions/jefferson/components/variables/model.ts` | `$provider` and `$model`. |
+| `extensions/jefferson/components/variables/thinking.ts` | `$thinking` and the level's colour as its foreground. |
+| `extensions/jefferson/components/variables/context.ts` | `$contextTokens`, `$contextWindow`, `$contextPercent`. |
+| `extensions/jefferson/components/variables/tokens.ts` | `$inputTokens`, `$outputTokens`, `$cacheReadTokens`, `$cacheWriteTokens`, `$totalTokens`. |
+| `extensions/jefferson/components/variables/cost.ts` | `$cost`. |
+| `extensions/jefferson/components/variables/session.ts` | `$sessionName`. |
+| `extensions/jefferson/components/variables/path.ts` | `$path` and its three forms, `base` (the bare value), `absolute` and `relative`. |
+| `extensions/jefferson/components/variables/branch.ts` | `$branch`. |
+| `extensions/jefferson/components/variables/status.ts` | `$status`. |
+| `extensions/jefferson/components/variables/notice.ts` | The composed `$notice`: its `select`, its `values`, its one default text per kind, and the `warning` foreground `components/instruments/notice.ts`'s `variableFg` gave it. No instant: that is part 2's. |
+| `extensions/jefferson/components/variables/compact-count.ts` | The count formatter `context.ts` and `tokens.ts` share, moved from `components/instruments/`. |
+| `tests/lookup.ts` | The suite's two lookups. `answering(table)` answers each own key of `table` (`Object.hasOwn`) with its entry and any other name `{ kind: "unknown" }`; it is the parse's own cases' input, because their subject is how the parse reads each of the three answers (2.5). `lookupWith(jefferson = {}, providers = {})` builds `createRegistry()`, accepts `"jefferson"` with `{ ...SHIPPED.variables, ...jefferson }` and `SHIPPED.instruments`, then each provider's set with no declarations, and returns `name => registry.variable(name)`; it is the lookup every case that renders a variable reads (2.8). |
+| `tests/fixtures/sample-provider/spelling.mts` | The extension-name type check's proof: two unspellable names behind `@ts-expect-error` and one that compiles. |
+
+### Modify
+
+| Path | What changes and why |
+|---|---|
+| `extensions/jefferson/instrument-contract.ts` | The published types: `Registration`, `ProvidedDeclaration`, `VariableDeclaration`, `ContractVariable`, `ComposedSet`, `SpelledExtension`. `ContractDeclaration` and `ComposedFormat` go. Types only. |
+| `extensions/jefferson/format.ts` | The language: one name grammar, `$bar(name)`, a lookup taken as a parameter, forms and colour and composed set read from the variable, one inspector over an instrument's formats, and the three-way namespaced answer. `resolveFormat` still returns a string. |
+| `extensions/jefferson/thresholds.ts` | The bar's number into a state: `stateAt` takes the normalised number, and its own `?? 0` and negative-reading rule move to the normaliser (design D7). |
+| `extensions/jefferson/configuration.ts` | The read: parse before the key check, the derived key policy, D20's refusal, the late-bind hook, `pendingNamespaces`, and the one provider-dependent check. Its notice gate, `noticeSeconds` and `declaredSeconds` stay as they are: they are part 2's. |
+| `extensions/jefferson/registration.ts` | The registry: one variable set per extension, instruments and watches keyed by extension and full name, one lookup over every accepted set, `hasRegistration`, the commit order inside `accept`, and `watchExtension`. |
+| `extensions/jefferson/registration-listener.ts` | The boundary: the registration's new shape, the copy tables, the retired members, the unspellable names, the second registration carrying variables, and the registration's own checks. `OwnRegistration` gains `variables`, `AcceptedRegistration` (`:35`) gains `variables`, and both `accept` calls (`:356`, `:377`) pass it (2.8). |
+| `extensions/jefferson/startup.ts` | The composition root: posts Jefferson's payload, prints the namespace warning, and requests the repaint a late registration needs. It keeps `noticeGate: NOTICE_GATE` and `noticeSeconds`; its `ConfigurationSource` literal supplies `variable` (2.10) and `watchExtension` (4.5). |
+| `extensions/jefferson/shipped.ts` | Jefferson's payload: `SHIPPED`'s declarations plus the assembled shared set, exported as what startup posts. It keeps `NOTICE_GATE`. |
+| `extensions/jefferson/components/instruments/instrument.ts` | The internal declaration: a name, a default format, a default label, the keys it offers and `fills`. The retired members leave it: `variables`, `variableForms`, `variableFg` and `composed` in 2.2, `bar` in 2.17. It keeps `shownUntil?` (`:41`). `VariableForm` and `ComposedFormat` are deleted in 2.2, and `OFFERED_OPTIONS` is created in 5.3. |
+| `extensions/jefferson/components/instruments/instrument-binding.ts` | The seam: bind against the lookup, find the instrument's one bar variable from the inspector, normalise once per sample, adapt a provided declaration and a registration's variable set in two adapters, `adaptProvidedDeclaration` and `adaptProvidedVariables` (2.9), wrap the instruments whose list holds a provider's variable, tell the resolution which segment is the label, and scope `containProvided` to the instrument's namespaces. It keeps the whole-text `timed()` wrap. `formats-without-composed` (`:97`, `:211`) retires in 2.4 and `option-without-bar` (`:96`, `:206`) in 2.17. |
+| `extensions/jefferson/components/instruments/model.ts` | Declaration only; its resolvers and colour move to `components/variables/model.ts`. |
+| `extensions/jefferson/components/instruments/thinking.ts` | Declaration only; its resolver and colour move to `components/variables/thinking.ts`. |
+| `extensions/jefferson/components/instruments/context.ts` | Declaration only; its resolvers and numbers move to `components/variables/context.ts`. |
+| `extensions/jefferson/components/instruments/tokens.ts` | Declaration only; its resolvers and numbers move to `components/variables/tokens.ts`. |
+| `extensions/jefferson/components/instruments/cost.ts` | Declaration only; its resolver moves to `components/variables/cost.ts`. |
+| `extensions/jefferson/components/instruments/session.ts` | Declaration only; its resolver moves to `components/variables/session.ts`. |
+| `extensions/jefferson/components/instruments/path.ts` | Declaration only; its resolver and forms move to `components/variables/path.ts`. |
+| `extensions/jefferson/components/instruments/branch.ts` | Declaration only; its resolver moves to `components/variables/branch.ts`. |
+| `extensions/jefferson/components/instruments/status.ts` | Declaration only; its resolver moves to `components/variables/status.ts`. |
+| `extensions/jefferson/components/instruments/notice.ts` (the instrument) | Declaration only: its kind texts and value names move to `components/variables/notice.ts`, and its `variableFg` (`:38`) moves there as `$notice`'s `foreground` in 2.2. Its default format stays `$notice`, and it keeps `seconds`, `shownUntil` (`:41`) and `NOTICE_SECONDS` (`:6`). |
+| `extensions/jefferson/components/instruments/blank.ts` | Keeps its name, placeholder format and `fills`; the retired `variables` member leaves it. |
+| `extensions/jefferson/components/visuals/bar.ts` | The bar: one normaliser (`NaN` and non-numbers to 0, below 0 to 0, above 100 to 100) and the drawing, which never sees `NaN`. Imports nothing of this package. |
+| `tests/format.test.ts` | The name grammar's sentence, the `$bar` grammar, and every call the new signatures break. Every `Readings` literal needs no new member in this part. `:683-687`'s `resolvePlain` case passes the composed set (2.19). |
+| `tests/row-renderer.test.ts` | The fill answer and the bar's scenarios; every call the new signatures break is 2.19 (h). |
+| `tests/registration.test.ts` | The registry's variable sets and lookup, the arrival's copy, the retired members' sentences, and the boundary's `then`-getter escape. Its `own: { …, instruments: SHIPPED }` literals move to the payload (2.8). |
+| `tests/configuration.test.ts` | The document's read: the set's names, the key policy, D20's refusals, and the provider-dependent check. Its `registry.accept` call moves to the payload (2.8). |
+| `tests/instrument.test.ts` | The shipped declarations and the keys each offers. `shapes` (`:43-55`) and the test that pins the declarations (`:84-92`) are rewritten in 2.2, its `SHIPPED` imports read the payload's `instruments` (2.8), and every call the new signatures break is 2.19 (h). |
+| `tests/jefferson.test.ts` | The export pin follows every file and export this change adds, moves or removes, and each task that changes a file's runtime exports edits that file's row (see "Pin rows"). |
+| `tests/thresholds.test.ts` | The one normalised number into a state, and A16, A17 and A18 migrated one by one (2.16): A16 keeps its title and loses its `-0.1` line, A17 keeps its title and reads through `percentDrawn`, and A18 is renamed to the negative reading's own outcome. |
+| `tests/notice.test.ts` | Its `compactCount` import follows the move, and its kind-format tests stay green. |
+| `tests/configuration-source.ts` | The helper accepts Jefferson's payload as `registry.accept("jefferson", SHIPPED.variables, SHIPPED.instruments)` (2.8), adds `variable: name => registry.variable(name)` (2.10) and `watchExtension: registry.watchExtension` (4.5). It keeps `noticeGate` (`:32`); `expired` and `notices.named` are part 2's. |
+| `tests/shipped-instrument.ts` | `shippedInstrument(name)` returns `SHIPPED.instruments.find(declaration => declaration.name === (name.includes(".") ? name : \`jefferson.default.${name}\`))` (2.8). |
+| `tests/fixtures/sample-provider/provider.mts` | The new declaration shape, migrated in 2.3, its extension renamed `sample_provider`, the only spelling a format can write (M31, T14). |
+| `tests/fixtures/sample-provider/reserved.mts` | The new declaration shape, migrated in 2.3. The packaging step requires its TS2344, the reserved name's. |
+| `tests/fixtures/sample-provider/tsconfig.json` | `include` gains `spelling.mts` beside `provider.mts`. |
+
+### Delete
+
+| Path | Why |
+|---|---|
+| `extensions/jefferson/components/instruments/compact-count.ts` | Moved to `components/variables/compact-count.ts`, where the two datum groups that share it live. |
+
+## Exports and signatures
+
+This section is the one home for the names this change settles. Where design already pins a name, the
+row cites design instead of restating it. Every new export has a consumer named in its row.
+
+### New files
+
+- `components/variables/variable.ts`
+  - Runtime export: `variableKey(extension: string, name: string): string`. It returns the bare name
+    for `jefferson` and `<extension>.<name>` for any other extension. Readers: `registration.ts`,
+    `shipped.ts`, and D20's predicate in `configuration.ts`.
+  - Types: D3's `InternalVariable`; `Answer`
+    (`{ kind: "known"; full: string; variable: InternalVariable } | { kind: "unknown" } | { kind: "pending"; namespace: string }`);
+    and `VariableLookup` (`(name: string) => Answer`).
+- Each datum file exports one value, `<group>Variables`: `modelVariables`, `thinkingVariables`,
+  `contextVariables`, `tokensVariables`, `costVariables`, `sessionVariables`, `pathVariables`,
+  `branchVariables`, `statusVariables`, `noticeVariables`. Each is
+  `Readonly<Record<string, InternalVariable>>`, keyed by bare name. Reader: `shipped.ts`.
+- `components/variables/compact-count.ts`: `compactCount`, unchanged.
+- `tests/lookup.ts`: `answering` and `lookupWith` (their File Boundary row).
+- `tests/fixtures/sample-provider/spelling.mts`: no runtime export; a compile-time proof.
+
+### Modified files
+
+- `components/visuals/bar.ts`
+  - Exports: `drawBar` and `percentDrawn(reading: unknown): number`, which is D7's normaliser.
+  - `drawBar`'s `percent` parameter becomes `number`.
+- `format.ts`
+  - Exports: `collapse`, `foregroundCheck`, `inspectFormats`, `parseFormat`, `parsePlain`,
+    `resolveFormat`, `resolvePlain`, `validateStyle`.
+  - `parseFormat(lookup: VariableLookup, format: string, check: ForegroundCheck): Parsed`, with the
+    lookup 2.5 hands it. `Parsed` is exported as
+    `{ readonly segments: FormatSegment[]; readonly names: readonly string[]; readonly bar: string | undefined; readonly pending: readonly string[] }`.
+    `names` holds every name the format writes, by full name, in order and without repeats: each
+    `$name` and each `$bar(name)` argument. `bar` is the `$bar(...)` argument's full name. `pending`
+    holds each namespace whose answer was pending, in order and without repeats. Every key is always
+    present, `bar` included, because `layerThreshold` merges a record one level deep
+    (`thresholds.ts:54-61`), so a threshold's `Parsed` that omitted `bar` would keep the top level's.
+  - `FormatSegment`'s `{ kind: "bar" }` (`format.ts:15`) becomes `{ kind: "bar"; name: string }` in
+    2.13, where `name` is the argument's full name. No segment kind is added in this part.
+  - `resolveFormat(lookup, segments, style, readings, width, theme, { preResolved?, bar? }): string`.
+    The lookup is 2.10's, and the options are one object in place of today's trailing positionals. In
+    2.16 `bar` becomes `{ number: number; fill: ThemeStyle }`, carrying D7's normalised number.
+  - `preResolved` is keyed by a variable's full name, the `name` a variable segment carries.
+  - `parsePlain(values: readonly string[], kind: string, format: string): FormatSegment[]`, created in
+    2.5, which moves every plain-mode call to it. `parseFormat` takes no plain mode once it does.
+  - `resolvePlain(composed: ComposedSet<Readings>, segments: FormatSegment[], readings: Readings): string`
+    (the kind text resolved against the set's `values`). It stays exported, at `format.ts:244` today,
+    and `instrument-binding.ts:436` and `tests/format.test.ts:8` read it.
+  - `inspectFormats(parsed: readonly Parsed[], lookup: VariableLookup)` returns either
+    `{ names: readonly string[]; bar: string | undefined; composed: string | undefined }` or
+    `{ refused: "second-bar" | "second-composed"; second: string }` (D8). D20 reads its `composed`.
+- `components/instruments/instrument.ts`
+  - Exports: `DEFAULT_CELL_TEXT`, `FOUNDATIONAL_OPTIONS`, `OFFERED_OPTIONS`. `OFFERED_OPTIONS` is D8's
+    one constant: the foundational keys plus `thresholds`, `fill` and `formats`, and 5.3 creates it.
+  - `BAR_OPTIONS` is deleted in 5.3.
+  - `InstrumentDeclaration` loses `variables`, `variableForms`, `variableFg` and `composed` in 2.2 and
+    `bar` in 2.17; `VariableForm` and `ComposedFormat` are deleted in 2.2. `shownUntil?` stays.
+- `components/instruments/notice.ts`: `notice` and `NOTICE_SECONDS`, both unchanged in this part.
+- `shipped.ts`
+  - Exports: `FALLBACK`, `SHIPPED` and `NOTICE_GATE`. `NOTICE_GATE` stays: the notice's gate is part
+    2's to remove.
+  - `SHIPPED` becomes Jefferson's registration payload,
+    `{ extension: "jefferson", variables, instruments }`, assembled in 2.8. Its readers, and what each
+    reads: `startup.ts:47` passes `own: SHIPPED`; `tests/configuration-source.ts:23` calls
+    `registry.accept("jefferson", SHIPPED.variables, SHIPPED.instruments)`; `tests/shipped-instrument.ts:6`
+    reads `SHIPPED.instruments`; `tests/lookup.ts`'s `lookupWith` reads both members (2.8);
+    `tests/configuration.test.ts:1029` calls
+    `registry.accept("jefferson", SHIPPED.variables, [...SHIPPED.instruments, boom])`;
+    `tests/instrument.test.ts:113` and `:556` read `SHIPPED.instruments`; `tests/registration.test.ts:782`
+    and `:2120` pass `own: SHIPPED`, and `:2122` iterates `SHIPPED.instruments`.
+- `configuration.ts`
+  - Runtime exports are unchanged.
+  - `ConfigurationSource` gains `variable: VariableLookup` (2.10) and
+    `watchExtension(extension: string, apply: () => void): void` (4.5). It keeps `noticeGate`.
+  - `Configuration` gains `pendingNamespaces: readonly PendingNamespace[]`, where
+    `PendingNamespace` is `{ written: string; extension: string }`, declared beside `UnknownName`
+    (4.5). It keeps `noticeSeconds`.
+  - `acceptedWarning(path, unknownNames, pendingNamespaces)` composes D13's `namespace-unregistered`
+    sentence for each pending namespace, after the unknown-name parts, joined as today (4.5).
+  - `noticeOutside(composed: string | undefined, instrument: string): boolean` is D20's one predicate,
+    created in 5.7.
+- `data/session-data-store.ts`: **unchanged** in this part.
+- `footer-setup.ts`: **unchanged** in this part.
+- `registration.ts`
+  - `accept(extension: string, variables: Readonly<Record<string, InternalVariable>> | undefined, declarations: readonly InstrumentDeclaration[]): void`.
+    It never refuses (`registration.ts:30-31` stays true). It fixes the extension's set only when the
+    extension has none: `variables ?? {}` on its first accepted registration this session, and a later
+    registration's `undefined` keeps the held set.
+  - `variable(name: string): Answer` and `watchExtension(extension: string, apply: () => void): void`
+    are added, and `hasRegistration` is kept.
+- `registration-listener.ts`
+  - The runtime export is unchanged.
+  - `OwnRegistration` gains `variables` (2.8), and `AcceptedRegistration` (`:35`) gains `variables`
+    (2.8). The retired-member constant and its `RetiredMember` union are private to the module (2.4).
+- `components/instruments/instrument-binding.ts`
+  - The runtime export names are unchanged; these signatures change.
+  - `instrumentBindings(check: ForegroundCheck, lookup: VariableLookup, configured: ReadonlyMap<string, ConfiguredInstrument> = new Map()): (declaration: InstrumentDeclaration) => BoundInstrument`
+    (2.9). `configuration.ts:637` and `:709` pass `source.variable` (2.10).
+  - `ConfiguredInstrument`'s `segments?: FormatSegment[]` becomes `parsed?: Parsed`. The binding reads
+    it from 2.9, and `configuration.ts` writes it from 2.10.
+  - These are unchanged: `formats?: Record<string, FormatSegment[]>` (what `parsePlain` returns),
+    `style`, `label`, `fill` and `thresholds`. `InstrumentSettings` stays
+    `Omit<ConfiguredInstrument, "thresholds">`.
+  - Two adapters replace the one, both in 2.9.
+    - `adaptProvidedDeclaration(name: string, declaration: ProvidedDeclaration): InstrumentDeclaration | ProvidedRefusal`
+      keeps its name and adapts only the declaration's own members, with four checks in this order:
+      `fills` (`member-unusable`, `instrument-binding.ts:173-175`); `options` (`member-unusable`,
+      `:195-198`); each option name (`option-unimplemented`), the first offending name deciding, an
+      accepted name being a foundational key, `thresholds`, `fill` or `formats`, read from
+      `OFFERED_OPTIONS` once 5.3 creates it; and `defaultLabel` (`label-not-string`, `:296`). It
+      returns `{ name, defaultFormat, defaultLabel?, fills?, options }`, with `options` built as `:286`
+      builds it, and it parses nothing.
+    - `ProvidedRefusal` becomes
+      `{ refused: "member-unusable"; member: "fills" | "options" } | { refused: "option-unimplemented"; option: string } | { refused: "label-not-string" }`.
+    - `adaptProvidedVariables(extension: string, variables: Readonly<Record<string, VariableDeclaration>>, view: () => ReadingsView, record: (fault: Fault) => void): Readonly<Record<string, InternalVariable>>`
+      adapts a registration's set: it wraps each function in today's guard (`:136-167`), records
+      D13's provider-variable row under the scope `variable:<ext>.<name>`, and never refuses, because
+      the vet judges each variable before it runs (4.3).
+  - `BoundInstrument` gains `namespaces: readonly string[]`, and
+    `containProvided(instrument, namespaces, record)` takes them (4.4).
+
+### Pin rows
+
+`tests/jefferson.test.ts`'s pin (`:253-279`) compares exact key sets. Outside group 2, a task that adds
+or removes a shipped file's runtime export edits that file's row in the same task. Group 2 is one
+span, so its rows land together in 2.20, and 6.4 checks every row against this section.
+
+## Scenario proof map
+
+This section is the one home for which case proves which scenario. It has one row per
+`#### Scenario:` header in this change's three deltas, REMOVED blocks skipped. The rows are generated
+from the deltas, so every row's `Scenario` cell is a title a delta states.
+
+A row's `Task` names the task whose text writes the case, then the task that turns it green when that
+is a different task (`5.1, 5.3`). A task that only migrates a base case's fixture is named alone.
+`base` means no task's text names the case's test.
+
+**The file.** A requirement's header row names the one test file its rows' cases sit in. Where the
+cases sit in more than one file, every row under it carries a path prefix, for example
+`tests/row-renderer.test.ts: The columns come back`. A case proved by a CI step or by inspection names
+that step instead.
+
+**Each row is exactly one of three kinds.**
+
+- **(a) A live base test that no task's text names.** The Task cell is `base`, and the Test cell is
+  `base: <title>`: the title of the live `test(...)` that holds the proving assertion, in the row's file.
+- **(b) A live base test a task changes.** The Task cell names that task, and that task's text quotes
+  the test's title or names its file.
+- **(c) A case this change writes.** The Task cell names the writing task, then the task that turns it
+  green when that differs. The Test cell is the scenario's title, prefixed by its redgreen label only
+  where `redgreen-derek.md` records that label for that scenario.
+
+**The check.** This script, run from the repository root, must print nothing before the plan returns
+to review. It reads only this file and `tests/*.ts`.
+
+```python
+#!/usr/bin/env python3
+"""Proof-map check for openspec/changes/shared-variables/tasks.md. Run from the repository root.
+Prints one line per miss and exits 1 if any; prints nothing and exits 0 when the map is clean."""
+import re, sys, glob
+tasks = open("openspec/changes/shared-variables/tasks.md").read()
+body = {m.group(1): m.group(2) for m in re.finditer(r"^- \[ \] (\d+\.\d+) (.*)$", tasks, re.M)}
+mp = tasks.split("## Scenario proof map", 1)[1].split("\n## 1.", 1)[0]
+titles = {}
+for f in glob.glob("tests/*.ts"):
+    titles[f] = set(m.group(2) for m in re.finditer(r"\btest\(\s*([\"'`])(.*?)\1\s*,", open(f).read(), re.S))
+every = " ".join(body.values())
+gone = set(re.findall(r"[Dd]elete the test '(.+?)' \(`tests/", every)) | set(re.findall(r"[Rr]ename the test '(.+?)' to '.+?' \(`tests/", every))
+QUOTES = (("'", "'"), ("\u2018", "\u2019"), ("\u201c", "\u201d"), ('"', '"'))
+misses = []; files = []; section = None
+for line in mp.splitlines():
+    if line.startswith("### "): section = line[4:]; continue
+    if not line.startswith("| ") or line.startswith("| Scenario") or line.startswith("|---"): continue
+    scen, task, test = [c.strip() for c in line.strip().strip("|").split("|")][:3]
+    if scen.startswith("**"):
+        files = re.findall(r"`(tests/[^`]+\.ts)`", test); continue
+    where = f"{section} / {scen}"
+    if test.startswith("the CI ") or test.startswith("`tests/fixtures/"): continue   # CI step or fixture compile
+    m = re.match(r"(?:base: )?`?(tests/[\w.-]+\.ts)`?: (.*)$", test.removeprefix("base: "))
+    based = test.startswith("base: ")
+    title = test.removeprefix("base: ")
+    if m: f, title = m.group(1), m.group(2)
+    elif len(files) == 1: f = files[0]
+    else: misses.append(f"{where}: no single file (requirement names {files}; give the cell a path prefix)"); continue
+    if any(title.startswith(q) and title.endswith(r) for q, r in QUOTES):
+        misses.append(f"{where}: a Test cell is the exact title and takes no quotes: {title!r}"); continue
+    if title in gone: misses.append(f"{where}: a task deletes or renames this test: {title!r}"); continue
+    live = title in titles.get(f, set())
+    ids = re.findall(r"\d+\.\d+", task)
+    if task == "base":
+        if not based: misses.append(f"{where}: Task is base but the Test cell has no base: prefix")
+        if not live: misses.append(f"{where}: base title is not a test( title in {f}: {title!r}")
+        continue
+    if not ids: misses.append(f"{where}: no Task"); continue
+    if based: misses.append(f"{where}: Task {task} names a task, so the Test cell takes no base: prefix")
+    text = body.get(ids[0], "")
+    quoted = lambda t: any(q + t + r in text for q, r in QUOTES)
+    if live:                                            # a base test the named task changes
+        if not (quoted(title) or f"`{f}`" in text):
+            misses.append(f"{where}: task {ids[0]} neither quotes {title!r} nor names {f}; the row is base")
+        continue
+    label = re.match(r"(S\d+[a-d]?) (.*)", title)
+    if not (quoted(title) or (label and (f"**{label.group(1)}**" in text or quoted(label.group(2))))):
+        misses.append(f"{where}: neither a test( title in {f} nor quoted in task {ids[0]}'s text: {title!r}"); continue
+    named = set(re.findall(r"`(tests/[\w.-]+\.test\.ts)", text))
+    if named and f not in named:
+        misses.append(f"{where}: task {ids[0]} writes its cases in {sorted(named)}, not the row's {f}")
+print("\n".join(misses)); sys.exit(1 if misses else 0)
+```
+
+6.2's walk stays as written: at 6.2 every Test cell must be a live title.
+
+### statusline
+
+| Scenario | Task | Test |
+|---|---|---|
+| **The thinking level's colour follows the variable** | 2.11 | `tests/configuration.test.ts` |
+| The level changes | base | base: tests/instrument.test.ts: model and thinking default formats render their declared text |
+| Every level has its color | base | base: tests/instrument.test.ts: every thinking level renders its level text in that level's own thinking foreground |
+| The theme changes | base | base: the level's token resolves against the theme passed to each render |
+| A configured foreground | base | base: a configured foreground does not beat the level's color |
+| A configured background and attributes | base | base: a configured background and boolean attributes survive on the level |
+| Text outside the level | base | base: only the level segment is recolored |
+| A level outside the seven | base | base: a level outside the seven keeps the instrument's own style |
+| A colour in the format | base | base: tests/instrument.test.ts: the thinking level's own colour holds until the format names one |
+| The level's colour in another instrument | 2.10 | The level's colour in another instrument |
+| **A variable is shared, and any instrument may name it** | 2.11 | `tests/configuration.test.ts` |
+| One datum, three instruments | 2.10 | One datum, three instruments |
+| Another provider's variable | 2.10 | Another provider's variable |
+| An instrument's own variables | 2.1, 2.2 | An instrument's own variables |
+| **A variable's name carries at most one namespace** | 2.5 | `tests/format.test.ts` |
+| A full stop after a name | 2.5 | A full stop after a name |
+| An escaped dot | 2.5 | An escaped dot |
+| A dot and a name after it | 4.1 | tests/configuration.test.ts: A dot and a name after it |
+| Two levels | 2.5 | Two levels |
+| A name under Jefferson's | 2.5 | A name under Jefferson's |
+| The name run reads past the dot | 2.5 | The name run reads past the dot |
+| **Jefferson's variables are the bare names** | 2.5 | `tests/configuration.test.ts` |
+| A retired name | 2.1 | S1a A retired name |
+| One shared name for one datum | 2.10 | One shared name for one datum |
+| A name an instrument used to own | 2.1 | A name an instrument used to own |
+| A notice kind's own values stay local | 2.1 | A notice kind's own values stay local |
+| A name with two meanings | 2.1 | A name with two meanings |
+| **Nine of Jefferson's variables carry a number** | 2.13 | `tests/configuration.test.ts` |
+| A bar of a cost | 2.13 | A bar of a cost |
+| **$bar names the variable it draws** | 2.13 | `tests/format.test.ts` |
+| A bar of a percentage | base | base: bar-only formats fill their cell with clamped and floored pressure |
+| A bare bar | 2.13 | S4a A bare bar |
+| An empty argument | 2.13 | An empty argument |
+| An unclosed argument | 2.13 | An unclosed argument |
+| A space inside the argument | 2.13 | A space inside the argument |
+| Two arguments | 2.13 | Two arguments |
+| An escaped bar | 2.13 | An escaped bar |
+| A provider's variable inside the bar | 4.1 | tests/configuration.test.ts: A provider's variable inside the bar |
+| A bar of a count | 2.13 | A bar of a count |
+| A modifier on a bar | 2.13 | A modifier on a bar |
+| **A bar of a value that is no number draws empty** | 2.14 | `tests/format.test.ts` |
+| A bar of a value that is no number | 2.13, 2.16 | tests/configuration.test.ts: A bar of a value that is no number |
+| A number the store holds | 2.14 | bar-only formats fill their cell with clamped and floored pressure |
+| A number above 100 | 2.16 | S5c A number above 100 |
+| A number below 0 | 2.16 | S5a A number below 0 |
+| A NaN reading | 2.16 | S5b A NaN reading |
+| A null reading with a known text | 2.14 | a null estimate draws an entirely dim track beside the unknown estimate |
+| **A bar's name is the one its thresholds watch** | 2.16 | `tests/format.test.ts` |
+| Thresholds on another instrument's bar | 5.1, 5.3 | tests/configuration.test.ts: Thresholds on another instrument's bar |
+| A threshold whose own format draws the bar | 2.16 | A threshold whose own format draws the bar |
+| A bar with no list written | 2.16 | the default thresholds replace only the foreground, from seventy and from ninety |
+| Two distinct bar arguments across states | 2.16 | Two distinct bar arguments across states |
+| A top level with no bar and a threshold that draws one | base | base: tests/instrument.test.ts: A48 a threshold's format decides whether the instrument fills, at any width |
+| **An instrument takes thresholds and fill only when a format draws a bar** | 5.3 | `tests/configuration.test.ts` |
+| Thresholds with no bar | 5.1, 5.3 | S7b Thresholds with no bar |
+| **formats belongs to the instrument whose formats name a composed variable** | 5.3 | `tests/configuration.test.ts` |
+| formats on an instrument with no composed variable | 5.1, 5.3 | S7a formats on an instrument with no composed variable |
+| A written format that drops the default's composed variable | 5.1, 5.3 | A written format that drops the default's composed variable |
+| A provided instrument's formats over Jefferson's variables | 5.4 | A provided instrument's formats over Jefferson's variables |
+| **A provider's variable is checked when both are in hand** | 4.5 | `tests/configuration.test.ts` |
+| The extension registered before the read | 4.5 | The extension registered before the read |
+| The extension not yet registered | 4.1 | The extension not yet registered |
+| The extension registers later | 4.1 | The extension registers later |
+| Still unregistered at startup | 4.1 | tests/registration.test.ts: Still unregistered at startup |
+| The extension's registration is refused | 4.1 | The extension's registration is refused |
+| A fault that needs no provider | base | base: tests/configuration.test.ts: A3 Jefferson's own instrument still rejects the document |
+| Two extensions, in either order | 4.1 | Two extensions, in either order |
+| A provided instrument's own variable's form, registered late | 4.1, 4.5 | A provided instrument's own variable's form, registered late |
+| A provider's composed variable, in either order | 5.4 | A provider's composed variable, in either order |
+| A second composed variable from a provider | 5.4 | A second composed variable from a provider |
+| formats over a provider's variable that is not composed | 5.4 | formats over a provider's variable that is not composed |
+| **A notice kind's text is a plain format with the notice's own values** | 2.5 | `tests/format.test.ts` |
+| A configured format | 2.19 | tests/configuration.test.ts: a notice cell takes a configured format for its kind, in the document's words |
+| A value keeps pi's formatting | 2.19 | tests/instrument.test.ts: a configured kind's format renders the user's words around the declared values |
+| A value with no word in it | 2.19 | tests/instrument.test.ts: the notice's default text is its kind's, in the warning colour, and nothing shows without a notice |
+| An empty kind text silences it | 2.19 | tests/instrument.test.ts: an empty kind text silences that kind |
+| A value is not the shared name | 2.19 | tests/format.test.ts: a plain format rejects a modifier, a form, the cell's own variable and the bar |
+| A backslash before a letter in a kind's text | 2.19 | tests/format.test.ts: a plain format takes the same escape as a cell's format |
+| A bar in a kind's text | 2.13 | A bar in a kind's text |
+| **`$notice` is shown only by the notice instrument** | 5.7 | `tests/configuration.test.ts` and `tests/registration.test.ts` |
+| Another instrument naming the notice | 5.7 | tests/configuration.test.ts: Another instrument naming the notice |
+| A threshold's own format naming the notice | 5.7 | tests/configuration.test.ts: A threshold's own format naming the notice |
+| A provided instrument's format naming the notice | 5.7 | tests/configuration.test.ts: A provided instrument's format naming the notice |
+| A provider's default format naming the notice | 5.7 | tests/registration.test.ts: A provider's default format naming the notice |
+| The notice instrument's own formats | 5.7 | tests/configuration.test.ts: The notice instrument's own formats |
+| **The model instrument** | 2.19 | `tests/instrument.test.ts` |
+| The model changes | base | base: tests/jefferson.test.ts: a model selection push changes the line and requests one repaint |
+| A session is restored | base | base: tests/jefferson.test.ts: a ${reason} session renders the model and thinking level it was seeded with |
+| A model the host has not supplied | base | base: an unknown model datum blanks the declaration only when its format names it |
+| A format that names one datum | base | base: each declaration reads only the datums its variables display |
+| **The thinking instrument** | 2.19 | `tests/instrument.test.ts` |
+| The default thinking cell | base | base: every shipped default parses and renders its declared text |
+| The thinking level changes | base | base: model and thinking default formats render their declared text |
+| A configured label | base | base: tests/configuration.test.ts: a configured label replaces the default label |
+| A session is restored | base | base: tests/jefferson.test.ts: the thinking cell follows the host through the label path |
+| A level the host has not supplied | base | base: unknown thinking renders nothing and never invents off |
+| **The path instrument** | 2.19 | `tests/instrument.test.ts` |
+| The session's directory | base | base: path renders only the basename including trailing-separator and root boundaries |
+| The base form is the bare form | base | base: path's base form is the basename a bare $path renders |
+| The absolute form | base | base: path's absolute form is the whole directory |
+| The relative form under the home directory | base | base: path's relative form is pi's rule: ~ at home, ~/ below it, the path outside it |
+| The relative form at the home directory | base | base: path's relative form is pi's rule: ~ at home, ~/ below it, the path outside it |
+| The relative form outside the home directory | base | base: path's relative form is pi's rule: ~ at home, ~/ below it, the path outside it |
+| A home directory with a trailing separator | base | base: path's relative form holds for a trailing separator on home and for a sibling that only shares its prefix |
+| A directory that only shares the home directory's prefix | base | base: path's relative form holds for a trailing separator on home and for a sibling that only shares its prefix |
+| A home directory the store does not know | base | base: an unknown home directory renders the absolute directory, and the cell is not empty |
+| A directory the host has not supplied | base | base: an unknown working directory renders nothing in every form |
+| **The context instrument** | 2.19 | `tests/instrument.test.ts` |
+| A session with a known estimate | base | base: context distinguishes known estimates, null estimates, absent usage and real zero |
+| An estimate the host has not made yet | base | base: context distinguishes known estimates, null estimates, absent usage and real zero |
+| No usage the host can report | base | base: context distinguishes known estimates, null estimates, absent usage and real zero |
+| A bar alone with no usage | base | base: a $bar-only context renders nothing with no usage, and an unfilled track for a null estimate |
+| The bar's number beside the text | 2.10 | tests/configuration.test.ts: The bar's number beside the text |
+| **The tokens instrument** | 2.19 | `tests/instrument.test.ts` |
+| A session's totals | base | base: token variables use the four totals fields and cost uses the same totals |
+| What `$totalTokens` adds | base | base: token variables use the four totals fields and cost uses the same totals |
+| The categories the host counts | base | base: tests/session-data-store.test.ts: totals scan the whole getEntries array across all four host categories, never totalTokens |
+| A fresh session | base | base: token variables use the four totals fields and cost uses the same totals |
+| A retired name | 2.1 | tests/configuration.test.ts: A retired name (tokens) |
+| **The cost instrument** | 2.19 | `tests/instrument.test.ts` |
+| A session with cost | base | base: token variables use the four totals fields and cost uses the same totals |
+| A fresh session | base | base: token variables use the four totals fields and cost uses the same totals |
+| Cost and tokens in one render | base | base: a footer's bound cost and tokens read one identical totals object from one store scan |
+| **The branch instrument** | 2.19 | `tests/instrument.test.ts` |
+| A named branch | base | base: branch reads only the branch, and renders the text the host reported |
+| A detached HEAD | base | base: branch reads only the branch, and renders the text the host reported |
+| Not a repository | base | base: branch reads only the branch, and renders the text the host reported |
+| **The status instrument** | 2.19 | `tests/instrument.test.ts` |
+| Several statuses | base | base: status orders by key, collapses whitespace, drops what is left empty and joins by one space |
+| A status with a newline | base | base: status orders by key, collapses whitespace, drops what is left empty and joins by one space |
+| No statuses | base | base: status orders by key, collapses whitespace, drops what is left empty and joins by one space |
+| A status that collapses to nothing | base | base: status orders by key, collapses whitespace, drops what is left empty and joins by one space |
+| **The session instrument** | 2.19 | `tests/instrument.test.ts` |
+| A named session | base | base: session reads only the name, and renders nothing for an unnamed session |
+| An unnamed session | base | base: session reads only the name, and renders nothing for an unnamed session |
+| A cleared name | base | base: session reads only the name, and renders nothing for an unnamed session |
+| A retired name | 2.1 | tests/configuration.test.ts: A retired name (session) |
+| **The notice instrument** | 2.2 | `tests/instrument.test.ts` |
+| The default notice cell | base | base: every shipped default parses and renders its declared text |
+| No notice to show | base | base: the notice's default text is its kind's, in the warning colour, and nothing shows without a notice |
+| The same text at any width | base | base: the notice's default text is its kind's, in the warning colour, and nothing shows without a notice |
+| A cell narrower than the notice | base | base: tests/row-renderer.test.ts: the notice cell's text sits at its alignment |
+| A notice beside a fill cell | base | base: tests/row-renderer.test.ts: a fill cell gives up the notice's columns and takes them back when its instant passes |
+| **An instrument is declared once, and every reader reads that declaration** | 2.1 | `tests/configuration.test.ts` |
+| Adding an instrument | 2.2 | tests/instrument.test.ts: the eleven shipped declarations own their names, defaults and foundational options |
+| A name carried in two places | 2.1 | tests/configuration.test.ts: A8 both spellings in one block reject the document, quoting both keys |
+| **An instrument's format is plain text and variables** | 2.5 | `tests/format.test.ts` |
+| Literal text among variables | base | base: whitespace inside a format is kept and the trim stops at a variable or at the bar |
+| A number the format does not format | base | base: tests/instrument.test.ts: percent and cost variables arrive already formatted without a subscription annotation |
+| A literal dollar sign | base | base: an escaped dollar is literal text, not a variable |
+| Brackets are text | base | base: brackets and parentheses are literal text rather than groups |
+| Markdown is text | base | base: Markdown characters in formats and values remain literal |
+| A variable the instrument does not declare | 2.5 | an unknown variable rejects naming the instrument and variable |
+| A pipe no name follows | base | base: a pipe no name follows is literal text |
+| A literal pipe beside a name | base | base: a pipe followed by a dollar, a pipe or punctuation stays literal |
+| A backslash before a letter | base | base: a backslash ends a name run, so the name is the value and the escaped character is literal |
+| A backslash before any other character | base | base: a backslash yields any character, a space included |
+| A backslash with nothing after it | base | base: the special characters keep the escape ADR 0003 gave them, and a trailing backslash stays itself |
+| Space at the front or back of a format | base | base: a format with whitespace at either edge renders as if it had none |
+| Control characters at the edge of a format | base | base: control characters collapse per character in literals and substituted values |
+| Space inside a format | base | base: whitespace inside a format is kept and the trim stops at a variable or at the bar |
+| **A variable can declare forms** | 2.2 | `tests/format.test.ts` |
+| A form with another modifier after it | base | base: tests/instrument.test.ts: a form with another modifier after it renders the form's text under that modifier |
+| A form after literal text | base | base: a form after literal text rejects naming the instrument and the name |
+| A form on a variable that does not declare it | base | base: a form on a variable that does not declare it rejects naming that variable |
+| A form after another modifier | base | base: a form after another modifier rejects naming the instrument and the form |
+| A form after a colour | base | base: a form after a colour is refused, naming the form |
+| Two forms on one variable | base | base: two forms on one variable reject on the second |
+| An extension's variable in another instrument | 2.10 | tests/configuration.test.ts: An extension's variable in another instrument |
+| **A modifier follows a variable or literal text** | 2.5 | `tests/format.test.ts` |
+| A modifier on a variable | base | base: each style modifier styles the value through one theme.style call |
+| A modifier on literal text | base | base: a modifier on literal text takes the non-whitespace run before it |
+| A chain on literal text | base | base: a chain on literal text extends the same run |
+| Chained modifiers | base | base: a chain extends the same segment rather than starting a new one |
+| A modifier on a value the store does not know | base | base: a modifier cannot resurrect an unknown value |
+| A dot after a modifier | base | base: a pipe followed by a dollar, a pipe or punctuation stays literal |
+| A name carried in two places | 2.1 | tests/configuration.test.ts: A8 both spellings in one block reject the document, quoting both keys |
+| A modifier with nothing before it | base | base: a modifier with nothing before it rejects naming the instrument and the modifier |
+| A modifier on the width-taking variable | 2.13 | a modifier on the bar rejects naming the bar and the modifier |
+| **An unknown modifier rejects the document when it is read** | 6.1 | `tests/format.test.ts` |
+| A modifier the extension does not implement | base | base: a name neither a modifier nor a colour rejects, naming the theme and the name |
+| Nothing renders before the rejection | base | base: tests/configuration.test.ts: A3 Jefferson's own instrument still rejects the document |
+| **A foreground colour of the theme is a modifier** | 2.5 | `tests/format.test.ts` |
+| A colour on a variable | base | base: a colour on a variable draws that value in the theme's colour and nothing else changes |
+| A colour on literal text | base | base: a colour on literal text takes the non-whitespace run before it |
+| A colour after a form | base | base: a colour after a form draws the form in the theme's colour |
+| A form named like a colour | base | base: a form named like a colour wins directly after its variable |
+| That name after another modifier | base | base: that name after another modifier is the colour, not the form |
+| A colour and an attribute on one piece | base | base: a colour and an attribute on one piece render alike in either order |
+| A background colour | base | base: a background colour's name is refused, naming it, because only a foreground colour is a modifier |
+| A name the theme does not have | base | base: a misspelt colour is refused, naming the misspelling |
+| A provided instrument's format names a colour the theme does not have | 2.9 | tests/registration.test.ts: C2 a default format naming a name the theme lacks is refused whole, alike in both orders |
+| dim is the attribute | base | base: dim keeps its meaning where the theme carries a dim colour too |
+| **The colour a format names is the strongest colour** | 2.2 | `tests/format.test.ts` |
+| Two colours on one piece | base | base: two colours on one piece apply in the order written, so the later wins |
+| A colour over the style | base | base: a colour beats the style's foreground while literal text keeps it |
+| A label keeps the style | base | base: tests/instrument.test.ts: a label keeps the style while the value takes the format's colour |
+| A colour function the format covers | 2.9 | tests/registration.test.ts: A colour function the format covers is never asked, so its throw warns nothing |
+| **$bar takes the width the rest of the format leaves** | 2.15 | `tests/format.test.ts` |
+| A bar in a cell with room | base | base: bar takes the fourteen columns left by six columns of prose |
+| A bar with no room | base | base: a bar with no room contributes no track or escapes and leaves prose for the cell to clip |
+| A bar among prose | base | base: bar placement styles each prose segment so trailing prose keeps its configured style |
+| Two width-taking variables | 2.15 | Two width-taking variables |
+| The pressure a bar shows | base | base: bar-only formats fill their cell with clamped and floored pressure |
+| A bar with no estimate to show | base | base: a null estimate draws an entirely dim track beside the unknown estimate |
+| No new dependency | base | base: tests/jefferson.test.ts: A60 a visual and the threshold reader import nothing of this package |
+| **Only a variable the format names can blank an instrument** | 2.10 | `tests/configuration.test.ts` |
+| A variable the format leaves out | base | base: tests/registration.test.ts: A6 a variable the active format does not name never blanks the instrument |
+| A named variable that is unknown | base | base: an unknown datum the format names suppresses the whole cell, label included |
+| A format that names no variable | base | base: an unknown datum the format names leaves no label and no lone gap, and a format naming none leaves the label alone |
+| A composed variable the format leaves out | base | base: tests/registration.test.ts: A6 a composed instrument whose format does not name its composed variable renders while select has no answer |
+| A named bar with no usage | base | base: tests/instrument.test.ts: a $bar-only context renders nothing with no usage, and an unfilled track for a null estimate |
+| A known variable that carries no number | base | base: tests/instrument.test.ts: a $bar-only context renders nothing with no usage, and an unfilled track for a null estimate |
+| **A threshold compares the bar's own reading** | 2.16 | `tests/thresholds.test.ts` |
+| An unknown percentage | 2.16 | A17 an unknown reading counts as 0, and the top level stays in force otherwise |
+| A reading between two printed values | base | base: A15 the state is the highest activeAt at or below the reading, its own number included |
+| A negative reading | 2.16 | A18 a negative reading draws as 0, so the state at 0 is in force |
+| A count of zero with nothing to fill | base | base: tests/configuration.test.ts: A34 a state at 0 decides whether the bar blanks, and a null reading draws a dim track |
+| A state at 0 that drops the bar | base | base: tests/configuration.test.ts: A34 a state at 0 decides whether the bar blanks, and a null reading draws a dim track |
+| A state at 0 that names the bar | base | base: tests/configuration.test.ts: A34 a state at 0 decides whether the bar blanks, and a null reading draws a dim track |
+| **The default thresholds are 70 and 90** | 2.19 | `tests/row-renderer.test.ts` |
+| Exactly 70 | 2.19 | tests/format.test.ts: the default thresholds replace only the foreground, from seventy and from ninety |
+| Exactly 90 | 2.19 | tests/format.test.ts: the default thresholds replace only the foreground, from seventy and from ninety |
+| Below the first default | 2.19 | tests/format.test.ts: the default thresholds replace only the foreground, from seventy and from ninety |
+| A default colours the fill and no text | 2.19 | tests/configuration.test.ts: A25 the default fill colours the bar at exactly seventy and ninety, and never the text |
+| A default over a top-level fill colour | 2.19 | tests/configuration.test.ts: A26 a top-level fill colours the bar, and a default replaces only the key it names |
+| A default keeps another fill key | 2.19 | tests/configuration.test.ts: A26 a top-level fill colours the bar, and a default replaces only the key it names |
+| A default reaches a provider's bar that did not opt in | 2.19 | tests/registration.test.ts: A53 a provided bar nobody opted in for still gets the defaults |
+| A default fills a provider's bar with no list written | 2.19 | tests/registration.test.ts: A45 a bar is never read where no state can change what renders, and the defaults reach one that is |
+| **A threshold's format decides whether the instrument fills** | 2.19 | `tests/instrument.test.ts` |
+| A declared fill | 2.19 | A48 a threshold's format decides whether the instrument fills, at any width |
+| A format without a bar does not fill | 2.19 | A48 a threshold's format decides whether the instrument fills, at any width |
+| A declared fill outlasts the state | 2.19 | A48 a threshold's format decides whether the instrument fills, at any width |
+| A threshold that shows the bar | 2.19 | A48 a threshold's format decides whether the instrument fills, at any width |
+| A threshold that hides the bar | 2.19 | A48 a threshold's format decides whether the instrument fills, at any width |
+| The state at two widths | 2.19 | A48 a threshold's format decides whether the instrument fills, at any width |
+| One reading a sample | 2.19 | A48 a threshold's format decides whether the instrument fills, at any width |
+| **The bar is read only when its reading can change what renders** | 2.16 | `tests/row-renderer.test.ts` |
+| A bar never read for a format without one | base | base: tests/instrument.test.ts: A55 the bar is never read when no state can change what the format renders |
+| A threshold changes a key other than fill | base | base: tests/instrument.test.ts: A55 the bar is never read when no state can change what the format renders |
+| A format that draws the bar | 2.16 | tests/configuration.test.ts: A23 a threshold's format and fill are in force at its percentage, and the top level's below it |
+| A format that leaves the bar out | base | base: tests/instrument.test.ts: A55 the bar is never read when no state can change what the format renders |
+| A list that changes only the fill | base | base: tests/instrument.test.ts: A55 the bar is never read when no state can change what the format renders |
+| **A registration naming an option Jefferson cannot honour is refused** | 4.3 | `tests/registration.test.ts` |
+| An option outside the accepted set | 4.3 | A2 every registration refusal part is exact |
+| An option named without a bar | 2.17 | A40 a registration naming an option without a bar is accepted |
+| **A provided instrument takes only the options Jefferson implements** | 5.1 | `tests/configuration.test.ts` |
+| An option a provided instrument does not take | base | base: tests/registration.test.ts: A46 a threshold takes only the keys its declaration lists, and a refused key names itself |
+| A provided instrument's formats | 5.4 | A provided instrument's formats |
+| A provided instrument's thresholds | base | base: tests/registration.test.ts: A37 a provided instrument's threshold fill colours its bar from that percentage |
+| A provider that names thresholds alone | base | base: tests/registration.test.ts: A38 a provider that names thresholds alone applies a label and no default colour |
+| A provider that names fill alone | base | base: tests/registration.test.ts: A39 a provider that names fill alone takes it below the defaults |
+| A provider that names neither | base | base: tests/registration.test.ts: A46 a threshold takes only the keys its declaration lists, and a refused key names itself |
+| A provided instrument without a bar | base | base: tests/registration.test.ts: A46 a provided declaration without a bar refuses a thresholds list, beside a sibling |
+| **Each honoured state is bound as an instrument is** | 2.19 | `tests/row-renderer.test.ts` |
+| A threshold's state binds its own format | 2.19 | tests/configuration.test.ts: A23 a threshold's format and fill are in force at its percentage, and the top level's below it |
+| A threshold's state binds its own formats | 2.19 | tests/configuration.test.ts: A28 a label a threshold leaves out renders, and a second threshold inherits nothing |
+| A threshold that drops the label | 2.19 | tests/configuration.test.ts: A28 a label a threshold leaves out renders, and a second threshold inherits nothing |
+| A threshold that adds a bar after a label | 2.19 | tests/instrument.test.ts: A56 a bound state carries its own label, format, composed choice and kind formats |
+| A threshold whose format drops the composed variable | 2.19 | tests/instrument.test.ts: A56 a bound state carries its own label, format, composed choice and kind formats |
+| **The string modifiers are capitalize, upper and lower** | 6.1 | `tests/format.test.ts` |
+| Capitalizing a value | base | base: capitalize upper-cases the first letter and leaves the rest |
+| Capitalizing a value whose first letter is already uppercase | base | base: capitalize upper-cases the first letter and leaves the rest |
+| Upper and lower | base | base: upper and lower change the whole value without re-tokenizing it |
+| A mutation that changes the value's width | base | base: a mutation runs before the bar measures the columns left over |
+| A value the format does not mutate | base | base: a value the format does not mutate renders character for character |
+| No mutation written here | base | base: no modifier and no configured style makes no style call |
+| The dependency pi installs | base | base: every shipped modifier name parses |
+| **An instrument's label is placed in front of its format** | 2.19 | `tests/configuration.test.ts` |
+| A label with no trailing whitespace gets a gap | base | base: a label with no trailing whitespace gets a one-column gap before its content |
+| A label in front of a configured format | base | base: a configured label is placed in front of a configured format and a default format |
+| Every instrument that has a label gets the gap | base | base: every instrument that has a label gets the gap |
+| A label that ends in a space gets one gap | base | base: a label that ends in whitespace or in a control character gets one gap, never two |
+| The default thinking label keeps its text | base | base: each of the five shipped default labels renders in front of its default format |
+| A label that ends in a control character | base | base: a label that ends in whitespace or in a control character gets one gap, never two |
+| An empty label replaces the default label | base | base: a configured label replaces the default label |
+| A whitespace-only label replaces the default label | base | base: a label that is empty after the trim shows no label and no gap |
+| A label in front of the default format | base | base: a shipped default label precedes a configured format |
+| An unknown datum suppresses the label | base | base: an unknown datum the format names suppresses the whole cell, label included |
+| An empty format leaves the label alone | base | base: an empty format on a shipped instrument leaves its default label alone |
+| A whitespace-only format counts as empty | base | base: a whitespace-only format counts as empty and leaves the label alone |
+| A dollar sign in a label | base | base: a label is literal text, never a variable and never parsed |
+| Control characters in a label | base | base: a label's control characters each become one space so the label stays on one line |
+| The label takes the instrument's style | base | base: the label takes the instrument's configured style |
+| The gap takes the label's style | base | base: the gap takes the label's style, so the background runs unbroken across it |
+| The label takes width from a bar | base | base: the label's width reduces what the bar has left |
+| A narrow cell clips the gap with the rest | base | base: a cell narrower than the label, the gap and the content clips them together |
+| The label is not a variable | base | base: a label is literal text, never a variable and never parsed |
+| A label that is not a string | base | base: a label that is not a string rejects the document naming the instrument and the option |
+| **A width-taking bar stays accounted for in a row's geometry** | 2.15 | `tests/row-renderer.test.ts` |
+| A bar in a row with other cells | base | base: tests/jefferson.test.ts: a bar takes only what its own cell leaves, and draws nothing with no room |
+| A bar with no room | base | base: tests/format.test.ts: a bar with no room contributes no track or escapes and leaves prose for the cell to clip |
+| **A cell takes the width its content needs** | 6.1 | `tests/row-renderer.test.ts` |
+| The default gives each cell what its content needs | base | base: a content cell takes the width its text needs |
+| Joel's second row keeps its thirds | base | base: blank and bar cells fill and share the rest, differing by at most one |
+| A blank cell and a bar cell fill | base | base: blank and bar cells fill and share the rest, differing by at most one |
+| An empty cell takes no column | base | base: an empty cell takes no column and does not change where any text sits |
+| A row whose cells all render nothing | base | base: an empty cell takes no column and does not change where any text sits |
+| No joint beside an absorbing cell | base | base: no joint where room already exists beside an absorbing cell |
+| No joint beside a fill cell | base | base: no joint beside a fill cell, and none for an empty cell |
+| A joint beside an absorbing cell at the margin | base | base: the joint gives way before content: both right-aligned |
+| The joints collapse together | base | base: the joints collapse together, and path abuts model at the margin |
+| The joint collapses before content does | base | base: the joint gives way before content: both right-aligned |
+| The terminal is resized | base | base: cell widths are recomputed when the width changes |
+| Composition and allocation are the host's | base | base: every column is allocated, at any width, with the composition the host's |
+
+### instrument-registration
+
+| Scenario | Task | Test |
+|---|---|---|
+| **The boundary follows the variable** | 4.4 | `tests/registration.test.ts` |
+| Another instrument naming a provider's variable | 4.4 | Another instrument naming a provider's variable |
+| A then getter that throws in a shipped instrument | 4.4 | A then getter that throws in a shipped instrument |
+| Two instruments and one escaping variable | 4.4 | Two instruments and one escaping variable |
+| **A provider variable's fault is reported for the variable** | 2.9 | `tests/registration.test.ts` |
+| Two instruments and one throwing variable | 2.9 | Two instruments and one throwing variable |
+| Two instruments and one throwing select | 2.9 | Two instruments and one throwing select |
+| **A registration carries one declaration per instrument** | | `tests/registration.test.ts` |
+| A format naming a registered variable | 2.9 | S9a A format naming a registered variable |
+| A change made after registering | 2.7 | S9d A change made after registering |
+| A provided bar, form, colour and composed format | 2.9 | A provided bar, form, colour and composed format |
+| A declaration that carries variables | 2.4 | S9b A declaration that carries variables |
+| A second registration that carries variables | 2.7 | S9c A second registration that carries variables |
+| Variables after a first registration without them | 2.7 | Variables after a first registration without them |
+| Variables in a new session | 2.7 | Variables in a new session |
+| A variable with both text and composed | 4.3 | A variable with both text and composed |
+| A composed variable with forms or a number | 4.3 | A composed variable with forms or a number |
+| A later registration without variables | base | base: A2 a second registration adds a field and an instrument |
+| A variable name a format cannot spell | 4.3 | A variable name a format cannot spell |
+| A form name a format cannot spell | 4.3 | A form name a format cannot spell |
+| A provided declaration's members | base | base: A6 every provided member fault part is exact |
+| A composed kind text that does not parse | 4.3 | A composed kind text that does not parse |
+| A member Jefferson cannot use | 4.3 | A member Jefferson cannot use |
+| An option Jefferson does not implement | base | base: A2 every registration refusal part is exact |
+| formats without a composed variable | 2.4 | formats without a composed variable |
+| A default format that writes its own variable bare | 2.9 | A default format that writes its own variable bare |
+| A default format naming another extension's variable | 4.3 | A default format naming another extension's variable |
+| **A registration declares the fields Jefferson keeps** | 2.19 | `tests/registration.test.ts` |
+| A boolean field | 2.19 | A9 a boolean field reads false as reported, and unknown before the report |
+| One field with two types | 2.19 | A2 a different-type redeclaration is refused and the first stays intact |
+| Two providers, one field name | 2.19 | A1 two providers' fields of one name are separate |
+| A field's value is not a variable's text | 2.19 | A1 a provider variable reads its view |
+| One field, two variables | 2.19 | A1 two providers' fields of one name are separate |
+| **A provided instrument's name is namespaced to its extension** | | `tests/registration.test.ts` |
+| A provided name in a row | base | base: A1 a provided name in a row renders after registration |
+| A name of any shape | base | base: A8 a provider's name may be anything outside jefferson. |
+| An extension name a format cannot spell | 4.3 | An extension name a format cannot spell |
+| A name under Jefferson's | base | base: A8 jefferson.custom.mine stays free |
+| A name that only looks like Jefferson's | base | base: A8 isProvidedName treats jeffersonfan.stats as provided |
+| A later set of names | base | base: A1 one message registers two instruments |
+| A provider's type check | 2.3 | the CI pack step's reserved-fixture check, `pnpm exec tsc -p "$tmp/provider/tsconfig.reserved.json"`, which requires `error TS2344: … a name under jefferson. belongs to Jefferson` |
+| An unspellable name in a provider's type check | 2.3 | `tests/fixtures/sample-provider/spelling.mts`, whose two `@ts-expect-error` directives are the red and whose third name compiles |
+| **Provider code costs one entry and no more** | | `tests/registration.test.ts` |
+| A resolver that throws | 2.9 | A6 a resolver that throws costs only its own entry |
+| A resolver that returns a promise | 2.9 | A6 a resolver that returns a rejected promise costs only its own entry |
+| A resolver that returns a number | 2.9 | A6 a resolver that returns a number loses only its own text |
+| A resolver that returns nothing | 2.9 | A6 a resolver that returns undefined reports no fault |
+| A bar that returns text | base | base: A6 every provided member fault part is exact |
+| A numeric reading that throws under a drawn bar | base | base: A6 every provided member fault part is exact |
+| A numeric reading that throws under a state without the bar | base | base: A6 every provided member fault part is exact |
+| A numeric reading that returns null | base | base: A6 every provided member fault part is exact |
+| A colour the theme does not have | 2.9 | A6 a provided colour the theme does not have falls back to the cell's style |
+| A bar below zero | base | base: A6 a provided bar below zero draws an unfilled track |
+| **A faulting bar is unknown, and blanks only a drawn bar** | 2.16 | `tests/registration.test.ts` |
+| A throwing bar under a drawn bar | base | base: A52 a faulting bar counts as 0, so a state at 0 renders where its format allows |
+| A throwing bar counts as 0 | base | base: A52 a faulting bar counts as 0, so a state at 0 renders where its format allows |
+| A returned non-number | base | base: A52 a faulting bar counts as 0, so a state at 0 renders where its format allows |
+| A bar that faults where no bar is drawn | base | base: A52 a faulting bar counts as 0, so a state at 0 renders where its format allows |
+| **A provider's fault is reported once per session** | 2.9 | `tests/registration.test.ts` |
+| A resolver that always throws | 2.9 | A6 a resolver that throws on every render warns once |
+| A fault found before startup completes | 2.9 | A2 a fault recorded before resources_discover waits for it |
+| **A state is chosen inside a provided instrument's boundary** | 4.4 | `tests/registration.test.ts` |
+| A throw that escapes while the state is chosen | 4.4 | A57 a throw that escapes while the state is chosen costs one entry |
+| **Jefferson reads both messages tolerantly** | | `tests/registration.test.ts` |
+| A key this Jefferson does not know | base | base: A1 a registration with an unknown key still registers |
+| A message missing what it must carry | base | base: A2 every registration refusal part is exact |
+| A retired member | 2.4 | A retired member |
+| A retired member in a later registration | 2.4 | A retired member in a later registration |
+| A registration in the old shape | 2.4 | S9b A registration in the old shape |
+| **A provider's default format is checked against the theme** | | `tests/registration.test.ts` |
+| A default format naming a colour | 2.9 | C1 a provided default format naming a colour registers and renders it, in both orders |
+| A default format naming a name the theme does not have | base | base: C2 a default format naming a name the theme lacks is refused whole, alike in both orders |
+| A default format that is not a format | base | base: A1 a default format Jefferson cannot parse is refused |
+| A default format naming its own variable bare | base | base: A1 a provider variable reads its view |
+
+### extension-source-layout
+
+| Scenario | Task | Test |
+|---|---|---|
+| **The bar has its own file** | | `tests/jefferson.test.ts` |
+| Looking for the bar | 2.20 | every shipped file's exported keys are pinned, and registration is the only contribution surface |
+| The bar renders as before | 2.13 | tests/format.test.ts: A21 the drawing applies the fill it is handed unchanged, and chooses no colour |
+| A user places the bar | base | base: configured formats, styles and a width-taking bar render end to end |
+| Looking for the timed visual | base | base: every shipped file's exported keys are pinned, and registration is the only contribution surface |
+| A visual's imports | base | base: tests/jefferson.test.ts: A60 a visual and the threshold reader import nothing of this package |
+| **Each shipped instrument has its own source file** | | `tests/jefferson.test.ts` |
+| Looking for an instrument | 2.20 | every shipped file's exported keys are pinned, and registration is the only contribution surface |
+| Resolving every shipped instrument | base | base: tests/instrument.test.ts: A8 the shipped names are the set the extension shipped |
+| Adding an instrument | 2.2 | tests/instrument.test.ts: the eleven shipped declarations own their names, defaults and foundational options |
+| **The source tree has the ruled homes** | 2.1 | `tests/jefferson.test.ts` |
+| Looking for the format language or the shipped table | 2.20 | every shipped file's exported keys are pinned, and registration is the only contribution surface |
+| Looking for the row | 2.20 | every shipped file's exported keys are pinned, and registration is the only contribution surface |
+| The old directory | 2.20 | every shipped file's exported keys are pinned, and registration is the only contribution surface |
+| **Imports between the homes run one way** | 2.1 | `tests/jefferson.test.ts` |
+| An instrument file imports | 2.1 | every instrument, row and variable file imports only what its home allows |
+| A row file imports | 2.1 | every instrument, row and variable file imports only what its home allows |
+| Who names the instruments | 2.20 | every shipped file's exported keys are pinned, and registration is the only contribution surface |
+| **A grouping directory this change adds has a stated rule** | | `tests/jefferson.test.ts` |
+| A new grouping directory | 2.1 | every instrument, row and variable file imports only what its home allows |
+| A file in a new grouping directory | 2.1 | every instrument, row and variable file imports only what its home allows |
+
+## 2. The set's names, the language, the bar
+
+The largest group: the set's files, the declarations that stop holding variables, the language that
+resolves through a lookup, the registry and read that supply it, and the bar's grammar and its one
+number. Its tests are the document's own, so they go red at the base and green here. The provider's
+faults, the key policy and D20 keep their own groups and are staged out of this one.
+
+2.2–2.20 are one span. The declarations, the parse, the registry, the listener, the binding, the
+read and the export pin change shape together, so `pnpm typecheck` and the whole suite are green
+only from 2.20. Each task's Verify runs its own cases by title
+(`node --test --test-name-pattern '<title>' <file>`). A case that needs a later task's code names the
+task it passes at.
+
+- [ ] 2.1 **The document's failing tests for the set's names.** Write the failing tests in `tests/configuration.test.ts`: **S1a** (`$level` is rejected with `format names a variable Jefferson does not provide: "$level"`; its red is the base's `names a variable it does not declare`), **S1b** (`$contextPercent $contextWindow` renders `43.2% 200k`; its red is the base rejecting `$contextPercent`), the source-inspection test 'An instrument's own variables' that no shipped declaration carries a variable, and the extension-source-layout import test beside A60 in `tests/jefferson.test.ts`, titled 'every instrument, row and variable file imports only what its home allows': it reads each instrument's file under `components/instruments/` and every file under `components/variables/` and asserts their relative specifiers stay within what 'An instrument file imports', 'A row file imports', 'A file in a new grouping directory' and 'A new grouping directory' allow, and that `components/variables/` holds at least 11 files as A60 guards its own count. Add the three cases the retired names need, each asserting D13's unknown-name sentence for a document the base accepts: 'A retired name (tokens)' for `↑$input ↓$output`, 'A retired name (session)' for `$name`, and 'A name an instrument used to own' for `session` with `$name` and `tokens` with `$input`. Add the two cases with no proof today: 'A notice kind's own values stay local' and 'A name with two meanings'. Add the case readiness/RDY-4 needs: with `taiknr` registered through the helper registry with the one variable `saved`, a document configuring `thinking` with `$thinking $taiknr.nosuch` and placing `thinking` and `path` is accepted, and the row placing `path` renders `Path: pi-jefferson`. Boundary cases: a name in a registered extension's namespace, a name in an unregistered one, a bare name, and a name whose second level is a number. Verify: red at the base's absent `variables` member; the import test is red at the base because `context.ts` and `tokens.ts` import `./compact-count.ts`.
+- [ ] 2.2 **The variable model, the set's ten datum groups, and the declarations' side of the move.** Create `components/variables/variable.ts` and the ten datum files, and move `compact-count.ts` there from `components/instruments/`; update `tests/notice.test.ts`'s `compactCount` import. Its imports follow extension-source-layout's “A grouping directory this change adds has a stated rule”. The model's three-way answer is `Answer` and its lookup is `VariableLookup` (the Exports and signatures section). Then take the variables off the declarations. Every variable member leaves every shipped declaration file: `variables`, `variableForms`, `variableFg` and `composed`, notice's `variableFg` (`components/instruments/notice.ts:38`) and its composed set included. Each default format is rewritten to the name the delta states: `thinking`'s `$thinking|capitalize`, `context`'s `$contextPercent/$contextWindow` and `session`'s `$sessionName`. `InstrumentDeclaration` (`instrument.ts:30-43`) becomes its own type and no longer derives from `ContractDeclaration`: its members are `name`, `defaultFormat`, `defaultLabel?`, `fills?`, `bar?`, `shownUntil?` and `options`, with `bar` leaving in 2.17 and `shownUntil` staying for part 2. `VariableForm` and `ComposedFormat` (`instrument.ts:25`, `:28`) are deleted, and D3's `InternalVariable` and D4's `ComposedSet` replace them. Rewrite the test that pins the declarations (`tests/instrument.test.ts:84`): `shapes` (`:43-55`) becomes `[name, defaultFormat]` pairs with the new defaults, and `notice` keeps `$notice`; `:88`'s `variables` assertion goes, because 2.1's inspection test is that fact's one home; `:89` asserts the new default; and rename the test 'the eleven shipped declarations own their names, variables, defaults and foundational options' to 'the eleven shipped declarations own their names, defaults and foundational options' (`tests/instrument.test.ts:84-109`). Its red is 2.1's inspection test and the `shapes` test. Boundary cases: a name's spelling in an extension's namespace, a bare name, and a name whose second level is a number. Verify: 2.1's source-inspection test, 2.1's import test, and the `shapes` test all pass.
+- [ ] 2.3 **The published contract's shapes.** Write the failing test first: `tests/fixtures/sample-provider/spelling.mts` and its `include` entry, with two `@ts-expect-error` directives on names that are not spellable. At the base both directives are unused, which gives TS2578 twice — the red. Then add `SpelledExtension` and the `Registration` shapes to `instrument-contract.ts`, so the directives are used and the file compiles — the green. Beside `spelling.mts`, migrate `tests/fixtures/sample-provider/provider.mts` and `reserved.mts` to the new contract, renaming `provider.mts`'s extension to `sample_provider`. No test loads either fixture at runtime, so they belong with the contract change. Boundary cases: the three declarations design's Tests bullet names. `Registration<"sample-provider">` and `Registration<"Sample Provider">` each carry a `// @ts-expect-error` on the line directly above `extension:`, and `Registration<"sample_provider">` compiles. Verify: the five local commands readiness/RDY-14 measured, in this order — `pnpm pack --pack-destination "$tmp"`; `mkdir -p "$tmp/provider/node_modules/pi-jefferson"`; `cp -R tests/fixtures/sample-provider/. "$tmp/provider/"`; `tar -xzf "$tmp"/*.tgz -C "$tmp/provider/node_modules/pi-jefferson" --strip-components=1`; `pnpm exec tsc -p "$tmp/provider/tsconfig.json"`, which exits 0, and `pnpm exec tsc -p "$tmp/provider/tsconfig.reserved.json" > "$tmp/reserved.log" 2>&1`, which exits 1, with `grep -c 'error TS2344: .*a name under jefferson\. belongs to Jefferson' "$tmp/reserved.log"` printing 1. `ci.yml`'s packed-file-list step finds `extensions/jefferson/instrument-contract.ts`.
+- [ ] 2.4 **The registration's retired members.** Write the failing tests in `tests/registration.test.ts`: each of D15's five members — `variables`, `variableForms`, `variableFg`, `composed`, `bar` — on a declaration is refused with D13's `retired-member` sentence, naming the first member present in D15's order — 'A retired member', their five-member case; a later registration whose declaration carries `bar` is refused the same way while taiknr's first instrument still renders ('A retired member in a later registration'); **S9b**, which is 'A declaration that carries variables' and 'A registration in the old shape' — taiknr's shape, a declaration carrying `variables` beside the bare default format `$savings`, is refused with the `retired-member` sentence, and the sentence names no format; and a provider that writes `shownUntil` has it ignored, and the registration is accepted, a pin green at the base (C6). At the base all five are accepted — the red. Then add the private constant of the five names, in D15's order, typed as a literal union; pin the declaration copy table to `keyof ProvidedDeclaration | RetiredMember`, each retired key copied as `true` when present; and refuse at arrival in the slot readiness/RDY-12 gives it: after `name-repeated` and before the default format's type check and its parse. `formats-without-composed` (`instrument-binding.ts:97`, `:211`) retires as `composed` leaves the declaration; `option-without-bar` (`instrument-binding.ts:96`, `:206`) stays until 2.17. Add the case 'formats without a composed variable': a registration whose declaration writes a `formats` object is accepted, because `formats-without-composed` retires as `composed` leaves the declaration. Boundary cases: a declaration carrying only `variables`, only `composed`, and only `bar`; a registration carrying two retired members; and a registration carrying one beside a known member. Verify: the five members' cases and S9b pass. The `shownUntil` pin passes at 2.10.
+- [ ] 2.5 **The language's name grammar, its lookup, and plain mode's own parse.** Write the failing tests first, by title: 'A full stop after a name' (`on $model.` reads `model` and then the text `.`), 'An escaped dot' (`$model\.x` reads `model` and then the text `.x`), 'Two levels' (`$taiknr.a.b` is refused as a second level), "A name under Jefferson's" (`$jefferson.x`), and 'The name run reads past the dot' (`$taiknr.tokensWithheld|warning` reads the name and then a modifier). Also write plain mode's own case in `tests/format.test.ts`: `parsePlain(["tokens", "cost"], "miss", "$model")` and `parsePlain(["tokens", "cost"], "miss", "$notice")` each throw D13's `formats.miss names a value its composed variable does not carry: "<name>"`, and its red is that `parsePlain` is absent at the base. At the base the lookup is the declaration's, so every namespaced name is unknown — the red. Create `tests/lookup.ts`'s `answering(table)`, the table of answers these cases hand the parse. Then create `parsePlain(values, kind, format)` with the signature the Exports and signatures section gives, move plain mode out of `parseFormat`, and turn every plain-mode call into `parsePlain(<the composed set's value names>, kind, text)`: `configuration.ts:225`, `:345`; `instrument-binding.ts:303`, `:371`. Then change `parseFormat` to take a `VariableLookup` and read the grammar the statusline requirement 'A variable's name carries at most one namespace' states, and the one name grammar `format.ts` cites (the File Boundary's row). Give `resolveFormat` its options object, `{ preResolved?, bar? }`, in place of today's trailing positionals (the Exports and signatures section). A namespaced name answers known, unknown or pending, and the parse collects all three without refusing any. Only the name grammar's rows are refused at the read: a bare unknown name, `$jefferson.x` and a second level (D12, 'What the read's parse does with a pending name'). The bar's rows are 2.13's. An unknown name in a registered extension's namespace is left to D12's check (task 4.5); until that check refuses the instrument, the resolution reads it as unknown, so it blanks a format that names it (ADR 0020). Boundary cases: the five titled cases above, whose expectations are the four outcomes codebase/CB-7 measured. Verify: the grammar's five titled cases and plain mode's case pass.
+- [ ] 2.6 **The registry's one set per extension.** Write the failing tests first: after `accept("taiknr", { saved }, …)` and a later `accept("taiknr", undefined, …)`, `variable("taiknr.saved")` answers `known` with the first set's variable; `variable` answers `unknown` for an absent name in a registered namespace and `pending` for an unregistered namespace; `accept` commits the mark, the set and every declaration before any watch runs (D9), which a watch callback reading `variable(…)` and `instrument(…)` for its own registration proves; `clearProvided` drops each provider's set with its mark and keeps `jefferson`'s; and D9's own-key rule holds at the lookup itself — after `accept("jefferson", { model }, [])` and `accept("taiknr", { saved }, [])`, `variable("constructor")`, `variable("toString")`, `variable("taiknr.constructor")` and `variable("taiknr.__proto__")` answer `unknown`, while `variable("constructor.x")` answers `pending`; a lookup that indexes a plain object answers `known` for `constructor`, which is how that case is red. At the base `accept` takes no set and `variable` is absent — the red. Then change `Registry` to keep one set per extension, answered by `variable(name)` through `variableKey`, fix `variables ?? {}` only on an extension's first accepted registration this session, keep the held set for a later registration's `undefined`, and keep `hasRegistration` (`registration.ts:34`, `:61`). `accept` never refuses, so `registration.ts:30-31` stays true; `watchExtension` is task 4.5's. Boundary cases: a set for an extension with no instruments, a set for one with two, and a set whose key is a bare name. Verify: its four registry cases and the own-key case pass.
+- [ ] 2.7 **The listener's tolerance and the arrival's copy.** Write the failing tests first: 'A key this Jefferson does not know' — the key is ignored and the registration accepted; 'A message missing what it must carry'; **S9d**, 'A change made after registering', the design's Tests case beside C5 (`payload.variables.saved.foreground = 5` and `payload.variables.extra`); and **S9c**, 'A second registration that carries variables', with D13's `variables-after-first` sentence, beside 'Variables after a first registration without them', 'A later registration without variables' and 'Variables in a new session'. At the base the listener copies no registration-level `variables` and refuses a registration that carries them for having no resolvers — the red. Then add D15's `VARIABLE_COPY` and `COMPOSED_COPY`, and refuse `variables-after-first` in the listener's vet, judged by `registry.hasRegistration(extension)` (readiness/RDY2-8). Its cases are written in `tests/registration.test.ts`. Boundary cases: an unknown key beside a known one, and a registration carrying only its set. Verify: its cases pass at 2.10.
+- [ ] 2.8 **Jefferson's payload.** Write the failing test first: `startup` posts a registration whose `variables` is the assembled set and whose `instruments` is `SHIPPED`'s declarations, and a document read after the post resolves `$model` (S1b's render). At the base the post carries no `variables` — the red. Then assemble the set in `shipped.ts`, give `OwnRegistration` its `variables` (`registration-listener.ts:26`), and pass them from the identity branch (`:376-377`) to `accept(extension, variables, declarations)`. `AcceptedRegistration` (`:35`) gains `variables: Readonly<Record<string, InternalVariable>> | undefined` — the set `adaptProvidedVariables` returns, or `undefined` when the registration carries none; both `accept` calls (`:356` for a provider, `:377` for Jefferson's own) pass it, and `accept` keeps or fixes the set as the `registration.ts` Exports row states. Every reader the `shipped.ts` Exports row lists moves to the payload, as that row says. Add `lookupWith()` to `tests/lookup.ts` beside `answering`, now that `SHIPPED.variables` exists: it is the lookup every case that renders a variable reads. Boundary cases: a set whose extension is `jefferson`, and a set whose key is a bare name. Verify: the payload case and 2.1's S1b both pass.
+- [ ] 2.9 **The binding's seam and the provider's fault.** Write the failing tests first, in `tests/registration.test.ts`: **S9a** and 'A format naming a registered variable'; 'A provided bar, form, colour and composed format'; 'Two instruments and one throwing variable', where `thinking` is configured `$thinking $taiknr.saved` and `model` with the format `$taiknr.saved`, `saved` throws on every render, both render nothing, and the ledger holds exactly one `taiknr's variable saved threw`; 'Two instruments and one throwing select', with the sentence `taiknr's variable state's select threw`; a form's fault and a value's fault (`'s form <form>`, `'s value <value>`), each keeping the variable's scope; 'A default format that writes its own variable bare'; and the provider-variable sentences — a text that throws, one that returns a number, one that returns a promise, a colour token the theme lacks, a `number` that returns a string, and a `foreground` that returns a number — each asserting its D13 sentence verbatim by its kind string. At the base the instrument-scoped sentence is what `registration.test.ts:1859` asserts — the red. Then bind against the lookup, and split the one adapter in two. A state composes only the composed variable its own `Parsed.names` holds. The binding reads that name's set from the lookup's known answer (`variable.composed`). It parses the set's kind texts with `parsePlain` at bind, under the state's own `formats` where it wrote one, as `instrument-binding.ts:362-372` does today. It composes the selected kind with `resolvePlain`, and hands the text as `preResolved` under that full name. `adaptProvidedDeclaration(name, declaration)` adapts only the declaration's own members, checking `fills`, `options`, each option name and `defaultLabel` in that order (the Exports and signatures section). `adaptProvidedVariables(extension, variables, view, record)` adapts a registration's set and records D13's provider-variable row: scope `variable:<ext>.<name>`, kinds `throw`, `wrong-type`, `promise`, `bad-colour`, and D13's sentences. Delete `no-resolvers` (`registration-listener.ts:194-196`). The vet calls `adaptProvidedVariables` once the envelope and the variables pass, and its result is `AcceptedRegistration.variables`, or `undefined` when the registration carries no set. Move the default format's parse into the vet as `parseFormat(lookup, defaultFormat, check)`, where the lookup answers a name in the extension's own namespace from that set when this registration carries one and from `registry.variable` otherwise, and every other name from `registry.variable`; the parse's refusal keeps `unparseable-default-format` and the sentence at `registration-listener.ts:234-238`, and `foreign-namespace` reads the parse's `names`. Each check sits where 4.3's order puts it. Boundary cases: three instruments naming one variable, a form's fault, and a value's fault. Verify: its cases pass at 2.10.
+- [ ] 2.10 **The read's resolution.** Write the failing test first: a document whose row places an instrument whose format names a set variable renders the variable's text (S1b's render). At the base the read resolves through the declaration — the red. Then hand the read's `variable` lookup to the binding and resolve each row's instrument through it. `ConfigurationSource`'s `variable` is the member the `tests/configuration-source.ts` row pins, and `startup.ts` supplies it there. Boundary cases: a row placing two instruments, and a row placing an instrument whose format names nothing. Then write the configured-instrument cases in `tests/configuration.test.ts`, each red at the base because a shipped instrument declares no such variable: 'Another provider's variable' — the helper registry accepts `taiknr` with `tokensWithheld`, whose text is `"3"`; `thinking` is configured `$thinking $taiknr.tokensWithheld` with the level `high`, and the row's visible text is `Thinking: high 3`; "An extension's variable in another instrument" — taiknr declares the form `compact` on `tokensWithheld` and `model` is configured with the label `""` and the format `$taiknr.tokensWithheld|compact`, and the row renders that form; 'The level's colour in another instrument' — `model` is configured with `label: ""` and `$model $thinking|capitalize` at the level `high`, and the `High` text takes the level's colour; 'One datum, three instruments' — `model` is configured with `label: ""` and `$model via|dim $provider 🤔 $thinking|capitalize`, and the row renders `claude-opus-4 via anthropic 🤔 High` with `via` dim; 'One shared name for one datum' — `model` is configured with `label: ""` and `$contextPercent`, and its row and a row placing `context` show the same percentage; and 'The bar's number beside the text' — the host reports 86,400 of 200,000 tokens and `model` is configured with `label: ""` and `$bar(contextPercent)`, so the bar fills 43.2% of its columns. Verify: its own cases pass, and so do 2.1's S1a, S1b and readiness/RDY-4 case, 'A notice kind's own values stay local', 'A name with two meanings', 2.4's `shownUntil` pin, 2.7's cases, 2.8's S1b render and 2.9's cases.
+- [ ] 2.13 **The bar's failing tests.** Write the failing tests in `tests/format.test.ts` and `tests/configuration.test.ts`: **S4a**, which is written in `tests/format.test.ts` and is D13's `format writes a bar it cannot read: "$bar"; a bar is written $bar(name)` thrown by `parseFormat(lookupWith(), "$contextPercent $bar", fgCheck)`; and the scenarios of "$bar names the variable it draws" by title — 'An empty argument', 'An unclosed argument', 'A space inside the argument', 'Two arguments', 'An escaped bar', 'A modifier on a bar' and 'A bar of a count' — and 'Nine of Jefferson's variables carry a number' with `$bar(cost)`, plus its percentage sibling 'A bar of a cost', in `tests/configuration.test.ts`. Add 'A bar of a value that is no number' in `tests/configuration.test.ts`, where `model` is configured with `label: ""` and `$bar(model)` and the store holds `claude-opus-4`, so the instrument draws its whole track unfilled with no warning; its red is the base's refusal of `$bar(model)`, because `model` declares no bar. **S4c**'s recorded check is `$bar(model)` drawn as an unfilled track (`redgreen-derek.md` S4), so the case above is its restatement and carries no label. Add 'A bar in a kind's text', where `formats.miss: "$bar(contextPercent)"` is rejected with `formats.miss puts a visual in a plain format: "$bar(contextPercent)"`, red at the base because it is an undeclared value there. The rows for both carry `2.13, 2.16` and take no redgreen label. At the base the bar's text is the declaration's — the red. Then parse `$bar(name)` into the `bar` segment the Exports and signatures section gives, `name` being the argument's full name; refuse every other bar shape with D13's format-language rows; and draw the number of the variable the segment names. Delete the test 'bar is rejected when the declaration has no width-taking variable' (`tests/format.test.ts:68-71`): its subject is retired, its bare `$bar` is S4a's, and its `$anything` is 2.5's bare unknown name. Boundary cases: a bar naming a set's number, a bar naming an unknown name, and a bar whose number the row does not hold. Verify: its parse cases pass. The cases that render through the binding pass at 2.16, where the binding reads the bar variable.
+- [ ] 2.14 **The one normaliser.** Write the failing test first: `percentDrawn` in `tests/format.test.ts`, beside `drawBar`'s cases at `:701-709`, asserting `100` for `150`, and `0` for `-5`, `NaN`, `Infinity`, `-Infinity`, `"50"`, `null` and `undefined`, and its input unchanged for `0`, `43.2` and `100`. At the base `percentDrawn` is not exported — the red. Then add `percentDrawn(reading: unknown): number` to `components/visuals/bar.ts`, and make `drawBar` take the normalised number. Boundary cases: the seven listed above. Verify: the direct case passes.
+- [ ] 2.15 **The bar's second call names itself.** Write the failing test first: 'Two width-taking variables', with `$bar(contextPercent) $bar(contextTokens)` and `$bar(contextPercent) $bar(contextPercent)`, asserting D13's `format names a second width-taking variable: "$bar(contextTokens)"` — the second call, as written. At the base the sentence names `"$bar"`, not the call — the red. Then carry the call as written into the sentence. The test is the base test renamed: rename the test 'a second bar rejects naming the second width-taking variable' to 'Two width-taking variables' (`tests/format.test.ts:74-76`), with the two inputs above. The width arithmetic at `format.ts:304-309` is unchanged, and S4b (2.13) pins it. Boundary cases: a bar whose text is empty, and a bar whose text fills the row. Verify: the test passes.
+- [ ] 2.16 **The number's one reading, and the inspector.** Write the failing tests first, in `tests/format.test.ts`: `inspectFormats` returns the names, the one bar argument and the composed variable over a parsed set, or `{ refused: "second-bar" | "second-composed", second }`; **S5a**, **S5b** and **S5c**; and the `second-bar` case 'Two distinct bar arguments across states', where the document's top-level format draws `$bar(contextPercent)` and a threshold's own draws `$bar(contextTokens)` and the document is rejected with `second-bar`'s sentence, plus a provided instrument whose default and configured formats name two bar arguments, refused alone on the ledger. At the base there is no inspector and the threshold reads the declaration's number — the red. Then add `inspectFormats` to `format.ts`, have the binding find the instrument's bar variable from it at bind (D6) and read that slot once per sample through `percentDrawn`, and pass the normalised number to `stateAt` and to the bar's drawing in one sample: `stateAt` takes the normalised number (`number`), and its own `reading ?? 0`, its comment at `thresholds.ts:63-75` and the note that a negative reading sits below every threshold go, because the normaliser in `bar.ts` is the one home (design D7; codebase/CB-13). **S5a**, **S5b** and **S5c** are redgreen's clamp cases — a number below 0, a `NaN` reading, and a number above 100 — and 'A threshold whose own format draws the bar' is 2.16's own case, written here with the spec's input: `context`'s top-level format is `$contextPercent`, a threshold at 70 gives `$contextPercent $bar(contextPercent)`, and the document is accepted, filling the row's spare columns from 70. S5c's red is only a rename red, and it clears here because the binding reads the bar variable from this task onward, as 2.13's Verify states. Also have `configuration.ts` call `inspectFormats` once per configured instrument, over its formats (D8's term), after they are parsed: a `second-bar` answer rejects the document for Jefferson's own instrument and refuses a provided instrument alone through `source.report` on its path (`configuration.ts:433`, `:654`), with D13's `second-bar` sentence; and 'A format that draws the bar' is the case in `tests/configuration.test.ts` that A23 carries, since the bar is read only when a state's format draws it. Migrate `tests/thresholds.test.ts`'s base cases one at a time, because `stateAt` now takes the normalised number. 'A16 0 and 100 apply at their own numbers' keeps its title, and its `-0.1` assertion (`:180`) goes, because A18 is the negative reading's one home. 'A17 an unknown reading counts as 0, and the top level stays in force otherwise' keeps its title, and for each of `undefined` and `null`, `stateAt([{ activeAt: 0 }], percentDrawn(reading))?.activeAt` is 0 and `stateAt([{ activeAt: 70 }], percentDrawn(reading))` is undefined. Rename the test 'A18 a negative reading sits below every threshold' to 'A18 a negative reading draws as 0, so the state at 0 is in force' (`tests/thresholds.test.ts:190-192`), which asserts that `stateAt([{ activeAt: 0 }, { activeAt: 50 }], percentDrawn(-1))?.activeAt` is 0. Boundary cases: a threshold at 0, a threshold at 100, and no threshold; a set whose format names no bar, and one whose format names two. Verify: the tests pass, and S5a, S5b and S5c pass.
+- [ ] 2.17 **The declaration's `bar` leaves, and `option-without-bar` retires.** Write the failing tests first: `context`'s declaration carries no `bar`, and its options list `BAR_OPTIONS` (rewrite `tests/instrument.test.ts:93-104` to assert that); and 'An option named without a bar' — a registration naming `thresholds` with no bar is accepted. At the base `bar` is a member, and such a registration is refused with `option-without-bar` — the red. Then remove `bar` from `InstrumentDeclaration` and from every declaration that carried it, remove `option-without-bar` from `ProvidedRefusal` (`instrument-binding.ts:96`) and its check (`:206`), and keep `BAR_OPTIONS` in `context`'s options until 5.3 deletes the constant. Until then the key check still reads `declaration.options`, and a provided declaration's opt-in is its offer. Rewrite A40, in two tests. Rename the test 'A40 a registration naming an option without a bar is refused, with its own kind' to 'A40 a registration naming an option without a bar is accepted' (`tests/registration.test.ts:2600-2615`): for `["thresholds"]` and `["fill"]`, the row naming `taiknr.usage` renders the instrument's text, not the placeholder, and no warning arrives. 'A40 the first offending option decides, and each refusal names it' (`:2617-2632`) keeps its title, and its cases become `["seconds", "thresholds"]` and `["thresholds", "seconds"]`, each refused with the `seconds` sentence; its `["fill"]` case goes. Delete the test 'every shipped declaration that can draw a bar declares the two options, and none else does' (`tests/instrument.test.ts:553-561`): the requirement it proves is REMOVED in this delta, and this task's rewrite of `:93-104` holds the interim fact that only `context` offers `thresholds` and `fill`. Boundary cases: a declaration that never carried `bar`, and a declaration whose options list `BAR_OPTIONS`. Verify: the tests pass, and the deleted test is gone with nothing left reading a declaration's `bar`.
+- [ ] 2.19 **The tests the swap breaks.** With the set's files, the language and the bar in place, migrate the suite's fixtures and assertions to the new shapes: (a) every registration built through the published contract moves to registration-level `variables` and namespaced default formats, in `tests/registration.test.ts`, `tests/configuration.test.ts` and `tests/jefferson.test.ts`; (b) every `$bar(...)` use in the four files counted with `grep -c` moves to `$bar(name)` and `variables.<x>.number`; (c) each `failed to render` assertion whose fault `adaptProvidedVariables` records moves to D13's provider-variable sentence, and each one `containProvided` records stays until 4.4 moves it to `render-threw`; every `its bar …` and `its colour …` part in `tests/registration.test.ts` — a `message`, a `part` string or a table's last column — moves to the `number` and `foreground` sentences D13 states, and after (c) `rg -n "its (variable|bar|colour|form|value|select)\b[^\"']{0,20}(threw|returned)" tests/registration.test.ts` prints only the outer boundary's then-getter lines (`:1927`, `:1940` today), which 4.4 moves; (d) the whole-text-timed and `shownUntil` fixtures change only their declaration shape here — part 2 migrates them; (e) the `noticeSeconds` assertions, the name-keyed gate and `tests/configuration-source.ts`'s `noticeGate` stay as they are, because the notice's own time is part 2's; (f) no `Readings` literal gains a member in this part; (g) `tests/format.test.ts:683-687`'s `resolvePlain` case passes the composed set in place of the declaration; (h) every call the new signatures break, in `tests/format.test.ts`, `tests/instrument.test.ts` and `tests/row-renderer.test.ts` — `parseFormat(declaration, format, check)` becomes `parseFormat(lookupWith(…), format, check)` and an assertion on its result reads `.segments`; the nine plain-mode calls (`tests/format.test.ts:403`, `:655`, `:663`, `:678`, `:685`, `:687`; `tests/instrument.test.ts:528`, `:546`, `:708`) become `parsePlain(Object.keys(composed.values), kind, format)`; `resolveFormat` passes the lookup and its options object; `instrumentBindings` takes 2.9's signature, and a `ConfiguredInstrument` literal writes `parsed` where it wrote `segments`; and a fixture declaration that carried its own variables passes them to `lookupWith` as Jefferson's extra set and keeps only a declaration's members, which covers `priceFixture` (`tests/format.test.ts:334`), `noticeInstrument` and `stateful` (`tests/instrument.test.ts:708`); its check is `pnpm typecheck`, because every unswept call fails it; (i) the retired-name sweep — every format string in the suite that names a retired name moves to its 'Now' name in design's clean-break table, the retired names being `$level`, `$tokens`, `$window`, `$percent`, `$input`, `$output`, `$cacheRead`, `$cacheWrite`, `$name` and a bare `$bar`, and the sweep leaves alone a notice kind's text, where `$tokens` and `$cost` are the composed set's values, and a case that asserts a retired name is refused (S1a); its check is the suite's run, because an unswept name rejects its document or fails its parse; (j) 'A2 every registration refusal part is exact' (`tests/registration.test.ts:323`), whose table is at `:336-401` — a row whose kind survives keeps its sentence, with its fixture in the new shape; the rows for 'no resolvers', for `bar`, `variableForms`, `variableFg` and `composed`, for 'formats with no composed set', for 'resolver not a function', for 'a variables entry named __proto__', for 'a composed kind Jefferson cannot parse' and for 'a variables that is not a map' are deleted, because 2.4's five-member case, 2.4's accepted `formats` case and 4.3's variable and envelope cases replace them; and two rows change: 'unparseable default format' takes D13's unknown-name sentence, and 'a modifier on the bar' writes `$bar(taiknr.pct)|bold` over a variable `pct` that carries `number`, asserting D13's modifier sentence. Boundary cases: a registration carrying no set, a registration carrying a set and no declarations, and a fixture whose format names a set variable. Verify: `pnpm typecheck` is clean; no file fails to load on a removed export; the whole suite passes except the export pin, "every shipped file's exported keys are pinned, and registration is the only contribution surface", which passes at 2.20.
+- [ ] 2.20 **The export pin.** Add the rows the Exports and signatures section gives for `tests/jefferson.test.ts`'s pin (`:253-279`), for every new file and every changed export, and follow the pin rule that section states for every file whose runtime exports this change changes. Its cases are in `tests/jefferson.test.ts`. Boundary cases: a file whose export is a type only, and a file whose export is a constant. Verify: the pin passes with every row as the files stand at 2.21.
+- [ ] 2.21 **Verify the group.** `pnpm typecheck` and `pnpm test` are green. The suite's count grows by the cases this group adds and loses none. Boundary cases: none.
+
+## 4. The provider's boundary and its one check
+
+- [ ] 4.1 **The boundary's failing tests.** Write the failing tests first: S2 restated — `model` is configured with `label: ""` and `$taiknr.savings` and is accepted while `taiknr` is pending, and its row renders `blank` (`DEFAULT_CELL_TEXT`); once `taiknr` registers, the join swaps the holder and requests one repaint; once `taiknr` reports, the row renders `$4.10`. At the base `model` declares no such variable, so the document is rejected, and redgreen S2 records that its definition case's assertion was relaxed — the red. Add the boundary's own cases by title, in `tests/configuration.test.ts` through the helper's registry: 'A dot and a name after it', 'The extension not yet registered', 'Two extensions, in either order', 'The extension's registration is refused', 'The extension registers later', 'A provided instrument's own variable's form, registered late' — where `taiknr.savings` is configured `$taiknr.saved|short`, taiknr declares `short` and registers after the read, and the row renders the form (green at 4.5) — and 'A provider's variable inside the bar'. 'Still unregistered at startup' is written in `tests/registration.test.ts` beside `:281`, asserting `namespace-unregistered`'s sentence as `acceptedWarning(path, unknownNames, pendingNamespaces)` composes it, and it gains its other half: taiknr registers from its own `session_start` handler after Jefferson's read, the held `model` binds, and the startup warning names no namespace. Boundary cases: a namespace that registers after the read, one that never registers, and one whose registration is refused. Verify: red at the base's absent hold and join, as S2 records.
+- [ ] 4.3 **The vet's order and its checks.** Write the failing tests first, in `tests/registration.test.ts`, each asserting D13's sentence by its kind string: `unspellable-name` for the extension `Taiknr Pro` ('An extension name a format cannot spell'), a variable `tokens-withheld` ('A variable name a format cannot spell') and a form `short-form` ('A form name a format cannot spell'); `variable-member-unusable` for a `text` that is a string ('A member Jefferson cannot use'), for both `text` and `composed`, and for neither ('A variable with both text and composed'), and for `composed` with `forms` and `composed` with `number` ('A composed variable with forms or a number'); `unparseable-composed-format` for the kind text `$nosecs left` against values `{ secs }` ('A composed kind text that does not parse'); and `foreign-namespace` for a default format `$other.x`, with `other` registered and without it ('A default format naming another extension's variable'). Add the two two-fault cases: the `Taiknr Pro` extension with a declaration carrying `bar`, where `unspellable-name` wins; and a variable fault beside a declaration fault, where the variable's sentence wins. Its red is no spike check; `redgreen-derek.md` 'Not verified'. Add the case 'An option outside the accepted set': `options: ["seconds"]` is refused with `registration-listener.ts:214-218`'s sentence, a pin green since 2.9. Add the envelope case `{ extension: "taiknr", variables: "x", instruments: [] }`, refused with the `variables` row D13 gains, and the case 'a variables entry named __proto__': `variables: Object.defineProperty({ saved: { text: () => "s" } }, "__proto__", { value: { text: () => "x" }, enumerable: true })` is refused with `unspellable-name`'s sentence `taiknr's variable __proto__ cannot be written in a format`; a copy that assigns entries loses the key, and the registration is then accepted, which is the red. Then order the vet's checks, the first fault winning: the envelope (`registration-not-object`, `registration-no-extension`, `jefferson-claim`, the extension's spelling, `no-instruments`, `variables-after-first`, then a `variables` that is present and is not a plain object); then each variable, in key order; then each declaration (`declaration-not-object`, `declaration-no-name`, `name-taken`, `name-repeated`, `retired-member`, `no-default-format`, `adaptProvidedDeclaration`'s four checks in the Exports section's order, `unparseable-default-format`, then `foreign-namespace`, then `notice-outside`); then the fields. Boundary cases: a fault in the envelope beside one in a declaration, a fault in a variable beside one in a declaration, and two faults in one declaration. Verify: the cases pass.
+- [ ] 4.4 **The outer boundary's scope.** Write the failing tests first, in `tests/registration.test.ts`: the three cases 'The boundary follows the variable' lists — 'Another instrument naming a provider's variable', 'A then getter that throws in a shipped instrument' and 'Two instruments and one escaping variable' — each asserting `render-threw`'s sentence `an instrument naming taiknr's variables failed to render` (codebase/CB-14), and the pin 'A throw that escapes while the state is chosen', which is A57. At the base a shipped instrument naming `$taiknr.x` is unwrapped, so its `then` getter's throw escapes `render` (T4, measured) — the red. Then wrap the instrument by its `namespaces` rather than its name, and have `containProvided(instrument, namespaces, record)` take them. Boundary cases: a form's fault, a value's fault, and a fault in the instrument's own text. Verify: the three cases pass, each asserting `render-threw`'s sentence.
+- [ ] 4.5 **The join and the read's check.** Write the failing tests first, in `tests/configuration.test.ts` through the helper's registry: S2's three moments, and the join's own cases by title — 'Two extensions, in either order', 'The extension's registration is refused' and 'A dot and a name after it'. Then comes 'The extension registered before the read', the second half of readiness/RDY-4 — with `taiknr` registered and a document configuring `thinking` with `$thinking $taiknr.nosuch` beside a row placing `path`, `thinking` alone is refused and its rows render `blank`, the ledger holds one `unknown-provider-name` record with D13's first sentence for that row — `thinking` names `$taiknr.nosuch`, which `taiknr` does not provide — and the row placing `path` still renders; its red is group 2's behaviour, in which `thinking` merely blanks. At the base there is no join — the red. Then add the join, the `watchExtension` registration through the member the `tests/configuration-source.ts` row pins, and the one provider-dependent check, which holds D13's `unknown-provider-name` rows for `$ext.x`, a `|name` after one, and `$bar(ext.x)`; the read calls it, and so does the join. `startup.ts`'s `resources_discover` handler hands `acceptedWarning` only the pending namespaces whose extension `registry.hasRegistration` still answers false, as it filters `unknownNames` at `startup.ts:64`. Boundary cases: two namespaces, one namespace, and no namespace. Verify: the four cases pass; S2 passes — `blank` while pending, `$4.10` after the join, and exactly one repaint requested by the join — and 'A dot and a name after it' and 'The extension's registration is refused' each assert `DEFAULT_CELL_TEXT` while held (codebase/CB-1).
+- [ ] 4.7 **Verify the group.** `pnpm typecheck` and `pnpm test` are green. Boundary cases: none.
+
+## 5. The options the formats name
+
+- [ ] 5.1 **The key policy's failing tests.** Write the failing tests first, in `tests/configuration.test.ts`: **S7a**, the shipped `path` given a `formats` object, rejected with `instrument "path"'s formats need a composed variable`, and **S7b**, the shipped `context` writing `$contextPercent` and a threshold, rejected with `instrument "context"'s thresholds need a bar` — both document-channel cases, red at the base and green at 5.3 — and the provided-instrument cases as further clauses: `option-without-format`'s `fill` sentence; a provided instrument given a key its declaration does not offer, refused alone with `configuration.ts:284`'s sentence, `"<name>" is configured with "<key>", which the instrument does not declare`; 'A written format that drops the default's composed variable', where `notice` is configured with the format `!` and `formats: {"miss": ""}`, rejected because a written format replaces the default (design D8); and a provided instrument that offers `thresholds` while its formats draw no bar, refused alone with `option-without-format`, in both load orders. Write 'Thresholds on another instrument's bar' with the spec's input: `model` is configured with `label: ""`, the format `$contextPercent $bar(contextPercent)` and a threshold at 90 whose format is `$contextPercent|error $bar(contextPercent)`, so from 90 the percentage takes `error`'s foreground and below 90 the top level's; its red is `configuration.ts:452`'s unknown-option sentence for `thresholds`. At the base the key policy reads the declaration's options — the red. S7a, S7b and the rest are written in `tests/configuration.test.ts`. Boundary cases: a key the parse supports, a key the parse does not, and a key the declaration does not offer. Verify: red at the base's absent parse-driven policy, as S7a and S7b record; 'Thresholds on another instrument's bar' passes at 5.3.
+- [ ] 5.3 **The key policy.** Write the failing test first: a document's key is accepted when the parse supports it and refused when it does not. At the base the policy reads the declaration — the red. Then set the policy from the parse, using the inspector 2.16 created. Create `OFFERED_OPTIONS` beside `FOUNDATIONAL_OPTIONS`, as the Exports and signatures section defines it; point every shipped declaration's `options` and `adaptProvidedDeclaration`'s accepted option names at it; delete `BAR_OPTIONS`; and, in this same task, edit `instrument.ts`'s pin row to `DEFAULT_CELL_TEXT`, `FOUNDATIONAL_OPTIONS` and `OFFERED_OPTIONS`. Its failing tests also add the declarations test's options assertions (`tests/instrument.test.ts:90-94` and `:102`, as 2.2 and 2.17 left them), rewritten as `assert.deepEqual(declaration.options, OFFERED_OPTIONS)` for every shipped declaration; their red is that only `context` offers `thresholds` and `fill` at this task's start. Boundary cases: a key whose parse is refused, a key whose parse is accepted, and a key the declaration does not offer. Verify: the test passes, and 5.1's cases pass.
+- [ ] 5.4 **The provider's dependent check.** Write the failing tests first, each in both load orders, in `tests/configuration.test.ts`: 'A provider's composed variable, in either order'; 'A second composed variable from a provider', with `second-composed`; 'formats over a provider's variable that is not composed', with `option-without-format`'s `formats` branch; 'A provided instrument's formats over Jefferson's variables'; "A provided instrument's formats", where taiknr's `state` is composed with the kind `busy` and the value `secs`, taiknr's declaration is `{ name: "status", defaultFormat: "$taiknr.state", options: ["formats"] }`, the block gives `taiknr.status` `formats: {"busy": "working $secs"}`, the option is accepted, and once `state` selects `busy` and `secs` hands out `12` the row renders `working 12`; `settings-formats-kind` for a kind the composed variable does not carry; and `settings-formats-parse` for a kind text `$nosecs`. At the base the check judges no composed rule — the red. Then make the check depend on the provider's registration, adding the composed rules to that same function: `second-composed`, the `formats` branch of `option-without-format`, `settings-formats-kind` and `settings-formats-parse`. Boundary cases: a provider registered before the read, after the read, and never. Verify: the cases pass in both orders.
+- [ ] 5.7 **`$notice` stays with the notice instrument.** Write the failing tests first: the five cases of "`$notice` is shown only by the notice instrument", which are 'Another instrument naming the notice' (a document configures `thinking` with `$thinking $notice`; the document is rejected, the default row renders, and the warning names `thinking` and `$notice`), "A threshold's own format naming the notice" (`context`'s threshold at 70 gives `$notice $bar(contextPercent)`, and the document is rejected), "A provided instrument's format naming the notice" (the document configures `taiknr.savings` with `$notice`, and taiknr registers before or after the read; in both orders `taiknr.savings` alone is refused, its rows render `blank`, and the rest renders), 'The notice instrument's own formats' (`notice` is configured `⚠ $notice|accent`, and the document is accepted), and 'A provider's default format naming the notice' (taiknr's default format is `$taiknr.saved $notice`, and the registration is refused with one warning naming the instrument and `$notice`). Four are written in `tests/configuration.test.ts` through the helper's registry; the default-format case is written in `tests/registration.test.ts`. Each asserts D13's `notice-outside` sentence. The red: at 5.7's start the shared set answers `notice`, so the four refusal cases are accepted, and the default-format case's registration is accepted too; the pin is green at the base. Then add `noticeOutside(composed, instrument)` to `configuration.ts` as D20's one predicate — it fails when `inspectFormats(...).composed` is a bare full name and the instrument is not `source.noticeGate.name` — and its three call sites: the read, for Jefferson's own instruments, rejecting the whole document; the provided path (`configuration.ts:433`, `:654`), refusing that instrument alone on the ledger; and the vet, after `foreign-namespace`, refusing the registration on the ledger. Add the `notice-outside` row to D13's table as its one home. 4.3's order list gains `notice-outside` after `foreign-namespace`, and 4.3 stays the one home for that order (RDY-12, settled). Boundary cases: an instrument naming `$notice` beside one naming a pending namespace, and a provider whose default format names only `$taiknr.saved`. Verify: the five cases pass, and the four refusals name the instrument and `$notice`.
+- [ ] 5.6 **Verify the group.** `pnpm typecheck` and `pnpm test` are green. Boundary cases: none.
+
+## 6. The finished change's verification
+
+- [ ] 6.1 **The suite's two runs.** Run `pnpm typecheck` and `pnpm test` twice on the finished change. Verify: both runs are green and the counts match.
+- [ ] 6.2 **The proof map's walk.** Walk the Scenario proof map row by row, and run its check script from the repository root. Verify: the script prints nothing and exits 0, and every Test cell's title is a `test(...)` title in the row's file (its own path prefix, else its requirement's) that passes in 6.1's run; a miss fails this task, which never writes a proof.
+- [ ] 6.3 **The change's own validation.** Run `openspec validate shared-variables --strict` and `openspec validate --specs --strict`. Verify: both commands exit 0. Before PR #26 archives, the only "Archive would refuse this delta" lines are the two INFO lines for "A faulting bar is unknown, and blanks only a drawn bar" and "A threshold compares the bar's own reading" (settled redgreen-8). After it archives, the Migration Plan's step 4 holds: no such line.
+- [ ] 6.4 **The export pin's final run.** Run the export pin's own test. Verify: it passes and its rows match the Exports and signatures section.
+
+## 7. Joel's own observation
+
+This group changes no code. Its task is Joel's, and the writer of this file never ticks it.
+
+- [ ] 7.1 **Joel's observation.** Joel runs the finished change in his own pi, after rewriting his own `~/.pi/agent/pi-jefferson.json` with the two edits the Migration Plan names, and reports what he sees. The writer of this file records his words verbatim and ticks this task only on his report. Boundary cases: none.

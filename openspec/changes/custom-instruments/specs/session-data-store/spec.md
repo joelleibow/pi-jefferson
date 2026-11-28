@@ -1,5 +1,9 @@
 # Spec Delta
 
+<!-- Part 2 of two. **This change assumes `shared-variables` (part 1)**: the store's shape, its instants
+     and its one pending repaint are this part's whole delta, and part 1 leaves `data/` untouched, so
+     each block below is written over the living text. -->
+
 ## ADDED Requirements
 
 ### Requirement: The notice's subscriptions exist only while a placed format can name `$notice`
@@ -172,9 +176,9 @@ lost.
 ### Requirement: The store requests one repaint at a timed datum's instant
 
 The store MUST request exactly one repaint at the earliest instant at which a showing
-`$timed(name, seconds)` piece's time runs out, for any variable the piece names. It MUST re-arm for
-the time left when its callback fires early, and MUST NOT poll. It asks the host nothing to do it, so
-the repaint makes no datum fresher than the host delivered. While no piece shows it holds no pending
+`$timed(name, seconds)` piece's time runs out, for any variable the piece names. It MUST re-arm for the
+time left when its callback fires early, and MUST NOT poll. It asks the host nothing to do it, so the
+repaint makes no datum fresher than the host delivered. While no piece shows it holds no pending
 repaint: the empty set requests nothing.
 
 #### Scenario: One repaint at the instant

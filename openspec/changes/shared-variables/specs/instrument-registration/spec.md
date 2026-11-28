@@ -1,5 +1,8 @@
 # Spec Delta
 
+<!-- Part 1 of two, split from `custom-instruments` on 2026-11-30 by
+     `.pi/marbleization/custom-instruments/split-plan.md`. Part 2 has no delta in this capability. -->
+
 ## ADDED Requirements
 
 ### Requirement: The boundary follows the variable
@@ -7,19 +10,12 @@
 Jefferson MUST wrap any instrument whose format names a provider's variable, whoever registered it,
 and the next render MUST try again. Source: `michael-council-rulings.md` M1, M30.
 
-#### Scenario: A document's own instrument naming a provider's variable
+#### Scenario: Another instrument naming a provider's variable
 
-- **WHEN** a document defines `llm` with the format `$taiknr.saved`, taiknr's resolver throws, and a
-  row places `llm` beside a row placing `path`
-- **THEN** `llm` renders nothing, the row placing `path` renders, and pi keeps running, because the
+- **WHEN** `model` is configured with the format `$taiknr.saved`, taiknr's resolver throws, and a row
+  places `model` beside a row placing `path`
+- **THEN** `model` renders nothing, the row placing `path` renders, and pi keeps running, because the
   boundary follows the variable and not who registered the instrument
-
-#### Scenario: A then getter that throws in a custom instrument
-
-- **WHEN** a document defines `llm` naming `$taiknr.saved`, and taiknr's resolver returns an object
-  whose `then` getter throws
-- **THEN** `llm` renders nothing, every other row renders, one fault naming taiknr is reported, and pi
-  keeps running
 
 #### Scenario: A then getter that throws in a shipped instrument
 
@@ -30,8 +26,8 @@ and the next render MUST try again. Source: `michael-council-rulings.md` M1, M30
 
 #### Scenario: Two instruments and one escaping variable
 
-- **WHEN** `thinking` is configured with `$thinking $taiknr.saved`, a document defines `llm` naming
-  `$taiknr.saved`, and taiknr's resolver returns an object whose `then` getter throws
+- **WHEN** `thinking` is configured with `$thinking $taiknr.saved`, `model` with `$taiknr.saved`, and
+  taiknr's resolver returns an object whose `then` getter throws
 - **THEN** both render nothing, every other row renders, and one warning reads `an instrument naming
   taiknr's variables failed to render`
 
@@ -45,16 +41,15 @@ design D13.
 
 #### Scenario: Two instruments and one throwing variable
 
-- **WHEN** `thinking` is configured with `$thinking $taiknr.saved`, a document defines `llm` with the
-  format `$taiknr.saved`, and taiknr's variable `saved` throws on every render
+- **WHEN** `thinking` is configured with `$thinking $taiknr.saved`, `model` with the format
+  `$taiknr.saved`, and taiknr's variable `saved` throws on every render
 - **THEN** both render nothing, every other row renders, and exactly one warning reads
   `taiknr's variable saved threw`
 
 #### Scenario: Two instruments and one throwing select
 
-- **WHEN** taiknr's composed variable `state` has a `select` that throws on every render, `thinking` is
-  configured with `$thinking $taiknr.state`, and a document defines `llm` with the format
-  `$taiknr.state`
+- **WHEN** taiknr's composed variable `state` has a `select` that throws on every render, `thinking`
+  is configured with `$thinking $taiknr.state`, and `model` with the format `$taiknr.state`
 - **THEN** both render nothing, every other row renders, and exactly one warning reads
   `taiknr's variable state's select threw`, naming no instrument
 
