@@ -2,6 +2,6 @@
 import type { InternalVariable } from "./variable.ts";
 
 export const modelVariables: Readonly<Record<string, InternalVariable>> = {
-  provider: { text: readings => readings.provider },
-  model: { text: readings => readings.model },
+  provider: { text: readings => readings.provider, changedAt: readings => readings.instants.provider },
+  model: { text: readings => readings.model, changedAt: readings => readings.instants.model },
 };

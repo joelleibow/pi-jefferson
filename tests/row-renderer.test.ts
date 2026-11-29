@@ -9,6 +9,9 @@ import { foregroundCheck, parseFormat, resolveFormat } from "../extensions/jeffe
 import { fakeTheme } from "./fake-theme.ts";
 import { lookupWith } from "./lookup.ts";
 
+/** Every instant a store created at 0 holds: these fixtures read values, not times. */
+const zeroInstants = Object.fromEntries(INSTANT_NAMES.map(name => [name, 0])) as Instants;
+
 const fgCheck = foregroundCheck(fakeTheme());
 import { shippedInstrument } from "./shipped-instrument.ts";
 import {
@@ -16,6 +19,8 @@ import {
 } from "../extensions/jefferson/components/row/row-renderer.ts";
 import {
   createSessionDataStore,
+  INSTANT_NAMES,
+  type Instants,
   type Readings,
 } from "../extensions/jefferson/data/session-data-store.ts";
 
@@ -37,7 +42,7 @@ function visible(line: string): string {
 const readings: Readings = {
   provider: undefined, model: undefined, thinkingLevel: undefined, cwd: undefined, home: undefined,
   branch: undefined, sessionName: undefined, statuses: undefined, contextUsage: undefined, totals: undefined,
-  sampledAt: 0,
+  instants: zeroInstants, sampledAt: 0,
 };
 
 function rowOf(count: number, text = "Lorem ipsum dolor sit amet"): Row {

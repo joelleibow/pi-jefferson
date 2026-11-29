@@ -15,8 +15,11 @@ import { shippedInstrument } from "./shipped-instrument.ts";
 import { answering, lookupWith } from "./lookup.ts";
 import { createFooter } from "../extensions/jefferson/components/row/row-renderer.ts";
 import { instrumentBindings } from "../extensions/jefferson/components/instruments/instrument-binding.ts";
-import type { Readings } from "../extensions/jefferson/data/session-data-store.ts";
+import { INSTANT_NAMES, type Instants, type Readings } from "../extensions/jefferson/data/session-data-store.ts";
 import { fakeTheme } from "./fake-theme.ts";
+
+/** Every instant a store created at 0 holds: these fixtures read values, not times. */
+const zeroInstants = Object.fromEntries(INSTANT_NAMES.map(name => [name, 0])) as Instants;
 
 const seed: Readings = {
   provider: "anthropic", model: "claude-opus-4", thinkingLevel: "high",
@@ -24,6 +27,7 @@ const seed: Readings = {
   branch: "main", sessionName: "refactor footer", statuses: undefined,
   contextUsage: { tokens: 86400, percent: 43.2, contextWindow: 200000 },
   totals: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
+  instants: zeroInstants,
   sampledAt: 0,
 };
 

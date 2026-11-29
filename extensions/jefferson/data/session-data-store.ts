@@ -19,6 +19,20 @@ export interface UsageTotals {
 /** A datum that shows until an instant: the store stamps the instant once, on arrival. */
 export type Timed<T> = T & { readonly shownUntil: number };
 
+/**
+ * Every reading the store keeps a last-change instant for, in one list: the key set of
+ * `Readings.instants`, and the one home of their names (design D11 point 1).
+ */
+export const INSTANT_NAMES = [
+  "provider", "model", "thinkingLevel", "cwd", "home", "branch", "sessionName", "statuses",
+  "contextTokens", "contextWindow", "contextPercent",
+  "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "cost", "notice",
+] as const;
+export type InstantName = (typeof INSTANT_NAMES)[number];
+
+/** Each reading's last-change instant, in the clock's milliseconds; every key holds a number. */
+export type Instants = Readonly<Record<InstantName, number>>;
+
 /** One render's values, shared by all its cells. */
 export interface Readings {
   readonly provider: Reading;
@@ -33,6 +47,8 @@ export interface Readings {
   readonly totals: UsageTotals | undefined;
   /** The notice a notice instrument shows, with the instant it shows until; unknown while none is held. */
   readonly notice?: Timed<Notice>;
+  /** Each reading's last-change instant, so a timed piece counts from the change it shows. */
+  readonly instants: Instants;
   /** The instant this sample read, once per render; unknown after disposal. */
   readonly sampledAt: number | undefined;
 }
@@ -45,6 +61,10 @@ export interface SessionDataStore {
   sessionNamed(name: string | undefined): void;
   readStatusesFrom(read: () => ReadonlyMap<string, string>): void;
   turnEnded(): void;
+  /** Keep this hide instant for the render under way; the earliest collected decides the repaint. */
+  expireAt(instant: number): void;
+  /** One footer render ended: commit what it collected, arming one repaint or cancelling the last. */
+  rendered(): void;
   /** A completed message: its cache miss and its dropped thinking, the miss winning a collision. */
   messageEnded(message: MessageEndEvent["message"], readCachePerToken: number | undefined): void;
   /** A compaction's billed usage, or nothing when it carries none. */
@@ -107,6 +127,23 @@ export function createSessionDataStore(options: {
   let notice: Timed<Notice> | undefined;
   let cancelExpiry: (() => void) | undefined;
 
+  // Each reading's last-change instant, stamped as D11 point 1 states: a pushed value when it
+  // differs, a pulled one at the first sample that reads a changed value, and every instant at the
+  // store's creation, because a value seeded then is that reading's first change.
+  const createdAt = options.now();
+  const instants = Object.fromEntries(INSTANT_NAMES.map(name => [name, createdAt])) as Record<InstantName, number>;
+  /** The copy a pulled reading is compared against: the store's own, never a host object. */
+  let pulled: {
+    context: { tokens: number | null; percent: number | null; window: number } | undefined;
+    totals: UsageTotals | undefined;
+    statuses: ReadonlyArray<readonly [string, string]> | undefined;
+  } = { context: undefined, totals: undefined, statuses: undefined };
+
+  // The one pending repaint: the earliest instant a render collected, and the callback it armed.
+  // Collection belongs to the render in progress and the commit to its end (design D11 point 3).
+  let collected: number | undefined;
+  let cancelRendered: (() => void) | undefined;
+
   const cancelNotice = (): void => {
     cancelExpiry?.();
     cancelExpiry = undefined;
@@ -130,12 +167,27 @@ export function createSessionDataStore(options: {
     }, Math.max(0, at - now()));
   };
 
+  /** The one arm a committed repaint uses: early, it re-arms; at or after the instant, it repaints. */
+  const armRendered = (at: number): void => {
+    if (schedule === undefined || now === undefined) return;
+    cancelRendered = schedule(() => {
+      if (now === undefined || schedule === undefined) return;
+      if (now() < at) {
+        armRendered(at);
+        return;
+      }
+      cancelRendered = undefined;
+      requestRender?.();
+    }, Math.max(0, at - now()));
+  };
+
   const showNotice = (next: Notice): void => {
     if (noticeSeconds === undefined || now === undefined || schedule === undefined) return;
     cancelNotice();
     // The one home of the instant: stamped on arrival, from the document's seconds.
     const shownUntil = now() + noticeSeconds * 1_000;
     notice = { ...next, shownUntil };
+    instants.notice = now();
     armExpiry(shownUntil);
     // The arrival asks for its own repaint, as every push does: the living store spec has the store
     // request it and forbids leaning on the host repainting for its own reasons. The instant's is a
@@ -146,37 +198,89 @@ export function createSessionDataStore(options: {
   return {
     sample() {
       if (readUsage === undefined || readEntries === undefined) {
+        const released = Object.fromEntries(INSTANT_NAMES.map(name => [name, 0])) as Record<InstantName, number>;
         return {
           provider: undefined, model: undefined, thinkingLevel: undefined, cwd: undefined, home: undefined,
           branch: undefined, sessionName: undefined, statuses: undefined, contextUsage: undefined, totals: undefined,
+          instants: released,
           sampledAt: undefined,
         };
       }
+      // One instant per render, so two timed cells in one sample agree on when they are.
+      const sampledAt = now?.() ?? createdAt;
       const { contextUsage, sessionId, leafId } = readUsage();
       if (scanCache?.sessionId !== sessionId || scanCache?.leafId !== leafId) {
         scanCache = { sessionId, leafId, totals: scanTotals(readEntries()) };
       }
       const statuses = readStatuses?.();
+      // A pulled reading is compared by value against the store's own copy, never against the host's
+      // object, and the first sample that reads a changed value stamps it (design D11 point 1).
+      const context = contextUsage === undefined ? undefined : {
+        tokens: contextUsage.tokens, percent: contextUsage.percent, window: contextUsage.contextWindow,
+      };
+      if (context !== undefined) {
+        const previous = pulled.context;
+        if (previous === undefined || previous.tokens !== context.tokens) instants.contextTokens = sampledAt;
+        if (previous === undefined || previous.window !== context.window) instants.contextWindow = sampledAt;
+        if (previous === undefined || previous.percent !== context.percent) instants.contextPercent = sampledAt;
+        pulled.context = context;
+      }
+      const totals = scanCache.totals;
+      const previousTotals = pulled.totals;
+      if (previousTotals === undefined || previousTotals.input !== totals.input) instants.inputTokens = sampledAt;
+      if (previousTotals === undefined || previousTotals.output !== totals.output) instants.outputTokens = sampledAt;
+      if (previousTotals === undefined || previousTotals.cacheRead !== totals.cacheRead) instants.cacheReadTokens = sampledAt;
+      if (previousTotals === undefined || previousTotals.cacheWrite !== totals.cacheWrite) instants.cacheWriteTokens = sampledAt;
+      if (previousTotals === undefined || previousTotals.cost !== totals.cost) instants.cost = sampledAt;
+      pulled.totals = totals;
+      // The statuses are one reading: the pairs in key order, copied out of the host's live map.
+      const pairs: ReadonlyArray<readonly [string, string]> | undefined = statuses === undefined || statuses.size === 0
+        ? undefined
+        : [...statuses.entries()].sort(([left], [right]) => left.localeCompare(right));
+      const previousStatuses = pulled.statuses;
+      const samePairs = previousStatuses === undefined ? pairs === undefined : pairs !== undefined
+        && previousStatuses.length === pairs.length
+        && previousStatuses.every((pair, index) => pair[0] === pairs[index]![0] && pair[1] === pairs[index]![1]);
+      if (!samePairs) instants.statuses = sampledAt;
+      pulled.statuses = pairs;
       return {
         provider, model, thinkingLevel, cwd, home, branch, sessionName,
         // The host's map is held raw; a map with nothing in it means no extension set a status.
         statuses: statuses === undefined || statuses.size === 0 ? undefined : statuses,
-        contextUsage, totals: scanCache.totals,
-        // One instant per render, so two timed cells in one sample agree on when they are.
-        sampledAt: now === undefined ? undefined : now(),
+        contextUsage, totals,
+        instants: { ...instants },
+        sampledAt,
         ...(notice === undefined ? {} : { notice }),
       };
     },
+    expireAt(instant) {
+      if (now === undefined) return;
+      collected = collected === undefined ? instant : Math.min(collected, instant);
+    },
+    rendered() {
+      if (now === undefined) return;
+      const earliest = collected;
+      collected = undefined;
+      cancelRendered?.();
+      cancelRendered = undefined;
+      if (earliest === undefined) return;
+      armRendered(earliest);
+    },
     modelSelected(nextProvider, nextModel) {
       if (requestRender === undefined) return;
-      const changed = nextProvider !== provider || nextModel !== model;
+      const providerChanged = nextProvider !== provider;
+      const modelChanged = nextModel !== model;
+      const stamp = now?.() ?? createdAt;
+      if (providerChanged) instants.provider = stamp;
+      if (modelChanged) instants.model = stamp;
       provider = nextProvider;
       model = nextModel;
-      if (changed) requestRender();
+      if (providerChanged || modelChanged) requestRender();
     },
     thinkingLevelSelected(level) {
       if (requestRender === undefined) return;
       const changed = level !== thinkingLevel;
+      if (changed) instants.thinkingLevel = now?.() ?? createdAt;
       thinkingLevel = level;
       if (changed) requestRender();
     },
@@ -185,12 +289,14 @@ export function createSessionDataStore(options: {
       // The host reports no branch as `null`; the store's unknown is `undefined`, never `""`.
       const value = next ?? undefined;
       const changed = value !== branch;
+      if (changed) instants.branch = now?.() ?? createdAt;
       branch = value;
       if (changed) requestRender();
     },
     sessionNamed(name) {
       if (requestRender === undefined) return;
       const changed = name !== sessionName;
+      if (changed) instants.sessionName = now?.() ?? createdAt;
       sessionName = name;
       if (changed) requestRender();
     },
@@ -226,6 +332,9 @@ export function createSessionDataStore(options: {
     dispose() {
       // These callbacks capture the old session; the host disposes us before invalidating it.
       cancelNotice();
+      cancelRendered?.();
+      cancelRendered = undefined;
+      collected = undefined;
       requestRender = undefined;
       readUsage = undefined;
       readEntries = undefined;

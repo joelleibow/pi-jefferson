@@ -29,5 +29,8 @@ export const pathVariables: Readonly<Record<string, InternalVariable>> = {
   path: {
     text: base,
     forms: { base, absolute: readings => readings.cwd, relative: relativeToHome },
+    // The directory's own name changes when either directory does, so the piece counts from the
+    // later of the two (design D11 point 1).
+    changedAt: readings => Math.max(readings.instants.cwd, readings.instants.home),
   },
 };

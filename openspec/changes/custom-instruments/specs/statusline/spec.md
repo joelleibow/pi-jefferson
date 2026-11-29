@@ -1,8 +1,8 @@
 # Spec Delta
 
-<!-- Part 2 of two. **This change assumes `shared-variables` (part 1)**, which merges first and archives
-     before this part's readiness review begins. Five blocks below are written over part 1's text and are
-     re-diffed against part 1's archived spec text once it lands:
+<!-- Part 2 of two. **This change assumes `shared-variables` (part 1)**, which merges first. Five blocks
+     below are written over part 1's text and are re-diffed against part 1's archived spec text once it
+     lands:
        - A variable is shared, and any instrument may name it
        - The notice instrument
        - Only a variable the format names can blank an instrument

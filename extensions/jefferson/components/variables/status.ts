@@ -26,5 +26,6 @@ export const statusVariables: Readonly<Record<string, InternalVariable>> = {
         .filter(text => text !== "");
       return texts.length === 0 ? undefined : texts.join(" ");
     },
+    changedAt: readings => readings.instants.statuses,
   },
 };

@@ -249,7 +249,7 @@ test("every shipped file's exported keys are pinned, and registration is the onl
       ["CACHE_TTL_MS", "formatTokens", "messageNotice", "missNotice", "thinkingNotice", "usageNotice"]],
     ["../extensions/jefferson/data/provider-fields.ts", ["createProviderFields"]],
     ["../extensions/jefferson/data/session-data-feed.ts", ["feedSessionData"]],
-    ["../extensions/jefferson/data/session-data-store.ts", ["createSessionDataStore"]],
+    ["../extensions/jefferson/data/session-data-store.ts", ["INSTANT_NAMES", "createSessionDataStore"]],
     ["../extensions/jefferson/format.ts",
       ["collapse", "foregroundCheck", "inspectFormats", "namesJeffersonComposed", "parseFormat", "parsePlain",
         "providerNameFault", "resolveFormat", "resolvePlain", "validateStyle"]],

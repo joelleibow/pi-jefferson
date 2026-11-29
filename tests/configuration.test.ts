@@ -22,10 +22,14 @@ import {
   DEFAULT_CELL_TEXT, FOUNDATIONAL_OPTIONS, type InstrumentDeclaration,
 } from "../extensions/jefferson/components/instruments/instrument.ts";
 import { SHIPPED } from "../extensions/jefferson/shipped.ts";
-import type { Readings } from "../extensions/jefferson/data/session-data-store.ts";
+import { INSTANT_NAMES, type Instants, type Readings } from "../extensions/jefferson/data/session-data-store.ts";
 import type { InternalVariable } from "../extensions/jefferson/components/variables/variable.ts";
 import { configurationSource } from "./configuration-source.ts";
 import { fakeTheme } from "./fake-theme.ts";
+import { lookupWith } from "./lookup.ts";
+
+/** Every instant a store created at 0 holds: these fixtures read values, not times. */
+const zeroInstants = Object.fromEntries(INSTANT_NAMES.map(name => [name, 0])) as Instants;
 
 const seed: Readings = {
   provider: "anthropic", model: "claude-opus-4", thinkingLevel: "high", cwd: "/a/pi-jefferson",
@@ -33,6 +37,7 @@ const seed: Readings = {
   statuses: new Map([["b", "idle"], ["a", "3 tasks"]]),
   contextUsage: { tokens: 86400, percent: 43.2, contextWindow: 200000 },
   totals: { input: 1000, output: 2000, cacheRead: 0, cacheWrite: 0, cost: 0.123 },
+  instants: zeroInstants,
   sampledAt: 0,
 };
 
@@ -781,7 +786,7 @@ test("a shipped default label does not render over an unknown datum", () => {
   const unknown: Readings = {
     provider: undefined, model: undefined, thinkingLevel: undefined,
     cwd: undefined, home: undefined, branch: undefined, sessionName: undefined, statuses: undefined,
-    contextUsage: undefined, totals: undefined, sampledAt: undefined,
+    contextUsage: undefined, totals: undefined, instants: zeroInstants, sampledAt: undefined,
   };
   for (const name of ["path", "context", "tokens", "cost", "model"]) {
     const { rows, warning } = readDocument({ rows: [[{ instrument: name }]] });
@@ -1844,6 +1849,48 @@ test("An instrument's own variables", () => {
     for (const member of [...retired, "bar"]) {
       assert.equal(new RegExp(`\\b${member}\\s*:`).test(source), false, `${name} declares ${member}`);
     }
+  }
+});
+
+test("each of Jefferson's variables counts from the instant of the reading it shows", () => {
+  // D11 point 1: one last-change instant per reading, and every variable reads the one its datum
+  // comes from. The seventeen instants are distinct, so a variable reading the wrong one fails.
+  const instants = Object.fromEntries(INSTANT_NAMES.map((name, index) => [name, (index + 1) * 1_000])) as Instants;
+  const readings: Readings = { ...seed, instants };
+  const lookup = lookupWith();
+  const named: Array<[string, number]> = [
+    ["provider", 1_000], ["model", 2_000], ["thinking", 3_000],
+    ["contextTokens", 9_000], ["contextWindow", 10_000], ["contextPercent", 11_000],
+    ["inputTokens", 12_000], ["outputTokens", 13_000], ["cacheReadTokens", 14_000],
+    ["cacheWriteTokens", 15_000], ["totalTokens", 15_000], ["cost", 16_000],
+    ["sessionName", 7_000], ["path", 5_000], ["branch", 6_000], ["status", 8_000], ["notice", 17_000],
+  ];
+  assert.equal(named.length, 17, "every one of Jefferson's variables is named once");
+  for (const [name, instant] of named) {
+    const answer = lookup(name);
+    assert.equal(answer.kind, "known", name);
+    assert.equal(answer.kind === "known" ? answer.variable.changedAt?.(readings) : undefined, instant, name);
+  }
+
+  // `totalTokens` is the latest of its four counts, whichever of the four is the latest.
+  for (const [key, count] of [["inputTokens", 21_000], ["outputTokens", 22_000], ["cacheReadTokens", 23_000], ["cacheWriteTokens", 24_000]] as const) {
+    const later = { ...readings, instants: { ...instants, [key]: count } };
+    const variable = lookup("totalTokens");
+    assert.equal(variable.kind === "known" ? variable.variable.changedAt?.(later) : undefined, count, key);
+  }
+
+  // `path` is the later of its two directories, whichever of the two is the later.
+  for (const [key, instant] of [["cwd", 30_000], ["home", 40_000], ["cwd", 50_000]] as const) {
+    const later = { ...readings, instants: { ...instants, [key]: instant } };
+    const variable = lookup("path");
+    assert.equal(variable.kind === "known" ? variable.variable.changedAt?.(later) : undefined, instant, key);
+  }
+
+  // A variable whose instant is 0 answers 0, and so does a reading the host never supplied.
+  const never = { ...seed, instants: zeroInstants };
+  for (const [name] of named) {
+    const answer = lookup(name);
+    assert.equal(answer.kind === "known" ? answer.variable.changedAt?.(never) : undefined, 0, name);
   }
 });
 

@@ -2,5 +2,5 @@
 import type { InternalVariable } from "./variable.ts";
 
 export const branchVariables: Readonly<Record<string, InternalVariable>> = {
-  branch: { text: readings => readings.branch },
+  branch: { text: readings => readings.branch, changedAt: readings => readings.instants.branch },
 };

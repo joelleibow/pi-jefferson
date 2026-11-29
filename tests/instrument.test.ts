@@ -8,11 +8,14 @@ import { blank } from "../extensions/jefferson/components/instruments/blank.ts";
 import { SHIPPED } from "../extensions/jefferson/shipped.ts";
 import { shippedInstrument } from "./shipped-instrument.ts";
 import type { Notice } from "../extensions/jefferson/data/notice.ts";
-import type { Readings, Timed } from "../extensions/jefferson/data/session-data-store.ts";
+import { INSTANT_NAMES, type Instants, type Readings, type Timed } from "../extensions/jefferson/data/session-data-store.ts";
 import { foregroundCheck, parseFormat, parsePlain } from "../extensions/jefferson/format.ts";
 import { OFFERED_OPTIONS } from "../extensions/jefferson/components/instruments/instrument.ts";
 import { fakeTheme } from "./fake-theme.ts";
 import { lookupWith } from "./lookup.ts";
+
+/** Every instant a store created at 0 holds: these fixtures read values, not times. */
+const zeroInstants = Object.fromEntries(INSTANT_NAMES.map(name => [name, 0])) as Instants;
 
 const fgCheck = foregroundCheck(fakeTheme());
 
@@ -34,12 +37,13 @@ const seed: Readings = {
   statuses: new Map([["b", "idle"], ["a", "3 tasks"]]),
   contextUsage: { tokens: 86400, percent: 43.2, contextWindow: 200000 },
   totals: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
+  instants: zeroInstants,
   sampledAt: 0,
 };
 const unknown: Readings = {
   provider: undefined, model: undefined, thinkingLevel: undefined,
   cwd: undefined, home: undefined, branch: undefined, sessionName: undefined, statuses: undefined,
-  contextUsage: undefined, totals: undefined, sampledAt: undefined,
+  contextUsage: undefined, totals: undefined, instants: zeroInstants, sampledAt: undefined,
 };
 
 /** Any datum this declaration does not display must remain unread. */

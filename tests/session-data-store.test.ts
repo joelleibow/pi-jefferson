@@ -5,8 +5,11 @@ import type { MessageEndEvent, SessionEntry } from "@earendil-works/pi-coding-ag
 
 import type { Notice } from "../extensions/jefferson/data/notice.ts";
 
-import { createSessionDataStore } from "../extensions/jefferson/data/session-data-store.ts";
-import type { Readings, SessionDataStore, Timed } from "../extensions/jefferson/data/session-data-store.ts";
+import { createSessionDataStore, INSTANT_NAMES } from "../extensions/jefferson/data/session-data-store.ts";
+import type { Instants, Readings, SessionDataStore, Timed } from "../extensions/jefferson/data/session-data-store.ts";
+
+/** Every instant a store created at 0 holds before any of its readings changes. */
+const zeroInstants: Instants = Object.fromEntries(INSTANT_NAMES.map(name => [name, 0])) as unknown as Instants;
 
 const zeroTotals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
 const seed: Readings = {
@@ -20,6 +23,8 @@ const seed: Readings = {
   statuses: undefined,
   contextUsage: { tokens: 86400, percent: 43.2, contextWindow: 200000 },
   totals: zeroTotals,
+  // Every reading's last-change instant starts at the store's creation, which the fake clock reads 0 at.
+  instants: zeroInstants,
   // The instant the fake clock reads, so a sample taken from this seed equals it.
   sampledAt: 0,
 };
@@ -34,11 +39,15 @@ const unknown: Readings = {
   statuses: undefined,
   contextUsage: undefined,
   totals: undefined,
+  instants: zeroInstants,
   sampledAt: undefined,
 };
 
 /** Counting readers fake only the host boundary, never the store. */
-function newStore(readings: Readings) {
+function newStore(
+  readings: Readings,
+  options: { now?: () => number; schedule?: (callback: () => void, delayMs: number) => () => void } = {},
+) {
   let repaints = 0;
   const calls = { usage: 0, entries: 0 };
   const host = {
@@ -59,8 +68,8 @@ function newStore(readings: Readings) {
       return host.entries;
     },
     readBranch: () => [],
-    now: () => 0,
-    schedule: () => () => {},
+    now: options.now ?? (() => 0),
+    schedule: options.schedule ?? (() => () => {}),
   });
   return { store, host, calls, repaints: () => repaints };
 }
@@ -166,12 +175,12 @@ function newNoticeStore(options: { noticeSeconds?: number; branch?: SessionEntry
   return { store, timer, repaints: () => repaints };
 }
 
-test("the ten seeded datums and the render's instant, in order, and no notice", () => {
+test("the ten seeded datums, every instant and the render's instant, in order, and no notice", () => {
   const { store } = newStore(seed);
   const sample = store.sample();
   assert.deepEqual(Object.keys(sample), [
     "provider", "model", "thinkingLevel", "cwd", "home", "branch", "sessionName", "statuses", "contextUsage",
-    "totals", "sampledAt",
+    "totals", "instants", "sampledAt",
   ]);
   assert.equal(sample.sampledAt, 0, "the instant the store's clock read");
   assert.deepEqual(sample, seed);
@@ -636,4 +645,170 @@ test("disposal clears the pending expiry, and a message after it takes no notice
   assert.equal(store.sample().notice, undefined);
   store.messageEnded(noticeMessage(), 0);
   assert.equal(repaints(), 1, "a message after disposal takes no notice and repaints nothing");
+});
+
+// Group 1: one last-change instant per reading (design D11 point 1, spec "A timed datum carries the
+// instant its value last changed").
+
+test("S10a a status changed in place in the host's map stamps the statuses' instant", () => {
+  const statuses = new Map([["job", "running"]]);
+  const timer = clock();
+  const { store } = newStore(seed, { now: timer.now, schedule: timer.schedule });
+  store.readStatusesFrom(() => statuses);
+  assert.equal(store.sample().instants.statuses, 0, "the first value read is stamped at the sample that read it");
+
+  statuses.set("job", "done");
+  timer.move(60_000);
+  assert.equal(store.sample().instants.statuses, 60_000, "the change is seen at the first sample that reads it");
+
+  timer.move(1_000);
+  assert.equal(store.sample().instants.statuses, 60_000, "a value read again unchanged keeps its instant");
+});
+
+test("S10b one number of a reading changes and the other keeps its instant", () => {
+  const timer = clock();
+  const { store, host } = newStore(seed, { now: timer.now, schedule: timer.schedule });
+  assert.equal(store.sample().instants.contextTokens, 0);
+  assert.equal(store.sample().instants.contextWindow, 0);
+
+  timer.move(5_000);
+  host.contextUsage = { tokens: 200, percent: 43.2, contextWindow: 200_000 };
+  const changed = store.sample();
+  assert.equal(changed.instants.contextTokens, 5_000, "the token count changed");
+  assert.equal(changed.instants.contextWindow, 0, "the window did not");
+});
+
+test("S10c a model selection stamps the model's instant, and a repeat keeps it", () => {
+  const timer = clock();
+  const { store } = newStore(seed, { now: timer.now, schedule: timer.schedule });
+  store.sample();
+  timer.move(100);
+  store.modelSelected("openai", "gpt-x");
+  assert.equal(store.sample().instants.model, 100, "the selection stamps the model");
+
+  timer.move(200);
+  store.modelSelected("openai", "gpt-x");
+  assert.equal(store.sample().instants.model, 100, "an unchanged value keeps its instant");
+});
+
+test("S10d the store still holds a notice past its time, with the instant it arrived at", () => {
+  const { store, timer } = newNoticeStore({ noticeSeconds: 10, entries: [previousEntry()] });
+  store.messageEnded(noticeMessage(), 0);
+  timer.move(60_000);
+  const readings = store.sample();
+  assert.notEqual(readings.notice, undefined, "the store never hides the notice");
+  assert.equal(readings.instants.notice, 0, "the instant it arrived at");
+  assert.equal(readings.sampledAt, 60_000, "the sample's own instant");
+});
+
+test("A pulled value first read after creation stamps its first known reading", () => {
+  const timer = clock();
+  const { store } = newStore(seed, { now: timer.now, schedule: timer.schedule });
+  timer.move(3_000);
+  assert.equal(store.sample().instants.contextTokens, 3_000, "the first sample that reads a known value stamps it");
+  assert.equal(store.sample().instants.provider, 0, "a pushed value seeded at creation is stamped then");
+
+  timer.move(1_000);
+  assert.equal(store.sample().instants.contextTokens, 3_000, "a value read again unchanged keeps its instant");
+});
+
+test("a reading present at creation is stamped at creation", () => {
+  const timer = clock();
+  timer.move(2_000);
+  const { store } = newStore(seed, { now: timer.now, schedule: timer.schedule });
+  assert.equal(store.sample().instants.model, 2_000, "the seed is the value's first change");
+  assert.equal(store.sample().instants.provider, 2_000);
+});
+
+test("a push of the value the store already holds keeps its instant", () => {
+  const timer = clock();
+  const { store } = newStore(seed, { now: timer.now, schedule: timer.schedule });
+  store.sample();
+  timer.move(500);
+  store.modelSelected("anthropic", "claude-opus-4");
+  store.thinkingLevelSelected("high");
+  const sample = store.sample();
+  assert.equal(sample.instants.model, 0, "the model did not change");
+  assert.equal(sample.instants.thinkingLevel, 0, "the level did not change");
+});
+
+test("a reading the host never supplies keeps its creation instant", () => {
+  const timer = clock();
+  timer.move(7_000);
+  const { store } = newStore(seed, { now: timer.now, schedule: timer.schedule });
+  const sample = store.sample();
+  assert.equal(sample.instants.statuses, 7_000, "no status reader was ever set, so the creation instant stands");
+  assert.equal(sample.instants.branch, 7_000, "no branch was ever reported");
+});
+
+// The one pending repaint: `expireAt` collects, `rendered` commits (design D11 point 3, spec "The
+// store requests one repaint at a timed datum's instant").
+
+test("S11a one collected instant arms one callback, and firing it requests one repaint", () => {
+  const { store, timer, repaints } = newNoticeStore();
+  store.expireAt(5_000);
+  store.rendered();
+  assert.deepEqual(timer.arms, [5_000], "one callback, armed at the instant collected");
+
+  timer.advance(5_000);
+  assert.equal(repaints(), 1, "exactly one repaint at the instant");
+  assert.equal(timer.pending(), 0, "and the handle is spent");
+});
+
+test("S11b a render that collected nothing cancels the pending repaint", () => {
+  const { store, timer } = newNoticeStore();
+  store.expireAt(5_000);
+  store.rendered();
+  assert.equal(timer.pending(), 1);
+  store.rendered();
+  assert.equal(timer.pending(), 0, "nothing is showing, so nothing is pending");
+});
+
+test("S11c an early fire re-arms for the time left and requests nothing", () => {
+  const { store, timer, repaints } = newNoticeStore();
+  store.expireAt(5_000);
+  store.rendered();
+  timer.move(2_000);
+  timer.fire();
+  assert.equal(repaints(), 0, "no repaint early");
+  assert.deepEqual(timer.arms, [5_000, 3_000], "one callback re-armed for the time left");
+  assert.equal(timer.pending(), 1);
+});
+
+test("S11d the earliest of several collected instants decides the one callback", () => {
+  const { store, timer } = newNoticeStore();
+  store.expireAt(9_000);
+  store.expireAt(5_000);
+  store.rendered();
+  assert.deepEqual(timer.arms, [5_000], "the earliest instant is the one armed");
+  assert.equal(timer.pending(), 1);
+});
+
+test("A sample outside a render keeps the pending repaint", () => {
+  const { store, timer, repaints } = newNoticeStore();
+  store.expireAt(5_000);
+  store.rendered();
+  store.turnEnded();
+  assert.equal(timer.pending(), 1, "a sample commits nothing");
+  timer.advance(5_000);
+  assert.equal(repaints(), 1, "exactly one repaint was requested");
+});
+
+test("a release with a collection pending leaves nothing armed", () => {
+  const { store, timer } = newNoticeStore();
+  store.expireAt(5_000);
+  store.dispose();
+  assert.equal(timer.pending(), 0);
+  store.expireAt(9_000);
+  store.rendered();
+  assert.equal(timer.pending(), 0, "a disposed store arms nothing");
+});
+
+test("an instant already past is armed at delay 0 and its fire requests one repaint", () => {
+  const { store, timer, repaints } = newNoticeStore();
+  store.expireAt(0);
+  store.rendered();
+  assert.deepEqual(timer.arms, [0]);
+  timer.advance(0);
+  assert.equal(repaints(), 1);
 });

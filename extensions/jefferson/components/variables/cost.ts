@@ -7,5 +7,6 @@ export const costVariables: Readonly<Record<string, InternalVariable>> = {
   cost: {
     text: ({ totals }) => totals === undefined ? undefined : `$${totals.cost.toFixed(3)}`,
     number: ({ totals }) => totals?.cost,
+    changedAt: readings => readings.instants.cost,
   },
 };
