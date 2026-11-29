@@ -719,15 +719,18 @@ test("A2 a change made after registering does not reach the render or the check"
   posted.name = "renamed";
   posted.defaultFormat = "Hijacked $taiknr.saved";
   posted.defaultLabel = "Hijacked:";
-  payload.variables = { saved: { text: () => "hijacked" }, added: { text: () => "later" } };
+  // Both mutations reach inside what was posted: a variable added to the set, and the accepted
+  // variable's own resolver replaced. A by-reference copy of the set sees both (design D15).
+  (payload.variables as Record<string, unknown>).added = { text: () => "later" };
+  (payload.variables!.saved as { text: unknown }).text = () => "hijacked";
 
   assert.equal(line(await h.start()), "Savings: $4.10", "what Jefferson renders is what it accepted");
 
   // A later J1(b) check reads the accepted copy too: the variable the provider added after
-  // acceptance is not one the instrument declares, so a format naming it refuses the instrument.
+  // acceptance is not one the extension provides, so a format naming it refuses the instrument.
   const later = useTempAgentDir(t);
   writeAgentDocument(later, {
-    instruments: { "taiknr.savings": { format: "$added" } },
+    instruments: { "taiknr.savings": { format: "$taiknr.added" } },
     rows: [[{ instrument: "taiknr.savings" }]],
   });
   const checked = harness();
@@ -740,10 +743,10 @@ test("A2 a change made after registering does not reach the render or the check"
     instruments: [{ name: "savings", defaultFormat: "Savings: $taiknr.saved" }],
   };
   checked.events.emit("jefferson:registration", reposted);
-  reposted.variables = { saved: { text: () => "hijacked" }, added: { text: () => "later" } };
+  (reposted.variables as Record<string, unknown>).added = { text: () => "later" };
   const refused = await checked.start();
   assert.deepEqual(refused.notified, [{
-    message: 'pi-jefferson: "taiknr.savings"\'s format names a variable Jefferson does not provide: "$added"; it renders blank',
+    message: 'pi-jefferson: "taiknr.savings"\'s format names $taiknr.added, which taiknr does not provide; it renders blank',
     type: "warning",
   }]);
   assert.equal(line(refused), placeholder(), "and the entry renders the fallback");
@@ -2921,7 +2924,9 @@ test("A change made after registering", async (t) => {
   const h = harness();
   h.events.emit("jefferson:registration", payload);
   h.events.emit("jefferson:update", saved("$4.10"));
-  payload.variables = { saved: { text: () => "hijacked", foreground: 5 as unknown as () => string } };
+  // The mutation reaches into the variable the registration posted, where a by-reference copy of the
+  // variable would see it and record a `wrong-type` fault the accepted copy never reports.
+  (payload.variables!.saved as { foreground: unknown }).foreground = 5;
   const session = await h.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
   assert.equal(line(session), "Model: anthropic/claude-opus-4 Savings: $4.10");
   await settle();
@@ -2942,7 +2947,7 @@ test("A change made after registering", async (t) => {
     instruments: [{ name: "savings", defaultFormat: "Savings: $taiknr.saved" }],
   };
   events.emit("jefferson:registration", posted);
-  posted.variables = { ...posted.variables, extra: { text: () => "x" } };
+  (posted.variables as Record<string, unknown>).extra = { text: () => "x" };
   listener.receiveTheme(fakeTheme());
   assert.deepEqual(registry.variable("taiknr.extra"), { kind: "unknown" }, "the addition never reached the set");
   assert.equal(registry.variable("taiknr.saved").kind, "known");
