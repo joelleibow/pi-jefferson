@@ -2690,3 +2690,771 @@ test("A52 a faulting bar counts as 0, so a state at 0 renders where its format a
     assert.deepEqual(session.notified, [{ message: `pi-jefferson: ${part}`, type: "warning" }], part);
   }
 });
+
+// ---- The registration's retired members (task 2.4) -----------------------------------------------
+
+/** The five members a declaration carried before this change, in the order a refusal names them. */
+const RETIRED_MEMBERS = ["variables", "variableForms", "variableFg", "composed", "bar"] as const;
+
+test("A retired member", async () => {
+  // One member per case, and the sentence names the member and the instrument and no format: the
+  // cause is the declaration's shape, not the format it wrote (design D15).
+  for (const member of RETIRED_MEMBERS) {
+    const events = createEventBus();
+    const registry = createRegistry();
+    const ledger = createFaultLedger();
+    const seen: string[] = [];
+    ledger.open(message => seen.push(message));
+    createRegistrationListener({
+      events, registry, faults: ledger, fields: createProviderFields(() => {}), repaint: () => {}, own: SHIPPED,
+    }).receiveTheme(fakeTheme());
+    events.emit("jefferson:registration", {
+      extension: "taiknr",
+      variables: registration.variables,
+      instruments: [{ name: "savings", defaultFormat: "Savings: $taiknr.saved", [member]: {} }],
+    });
+    await settle();
+    assert.equal(registry.instrument("taiknr.savings"), undefined, `${member}: nothing registered`);
+    assert.deepEqual(seen, [
+      `pi-jefferson: "taiknr.savings" carries ${member}, which a declaration no longer has`,
+    ], `${member}: one warning, naming the member`);
+  }
+  // Two retired members at once: the first in the list decides, so the sentence is stable.
+  const events = createEventBus();
+  const registry = createRegistry();
+  const ledger = createFaultLedger();
+  const seen: string[] = [];
+  ledger.open(message => seen.push(message));
+  createRegistrationListener({
+    events, registry, faults: ledger, fields: createProviderFields(() => {}), repaint: () => {}, own: SHIPPED,
+  }).receiveTheme(fakeTheme());
+  events.emit("jefferson:registration", {
+    extension: "taiknr",
+    instruments: [{ name: "savings", defaultFormat: "Savings", bar: () => 1, composed: {} }],
+  });
+  await settle();
+  assert.deepEqual(seen, ['pi-jefferson: "taiknr.savings" carries composed, which a declaration no longer has'],
+    "the first retired member the list names decides");
+});
+
+test("A retired member in a later registration", async (t) => {
+  // taiknr's first registration is accepted, so its instrument keeps rendering; the second carries
+  // `bar` and is refused whole (design D15).
+  documentShowing(t, [["taiknr.savings"]]);
+  const h = harness();
+  h.events.emit("jefferson:registration", registration);
+  h.events.emit("jefferson:update", saved("$4.10"));
+  const session = await h.start();
+  assert.equal(line(session), "Savings: $4.10");
+
+  h.events.emit("jefferson:registration", {
+    extension: "taiknr",
+    instruments: [{ name: "later", defaultFormat: "$taiknr.saved", bar: () => 5 }],
+  });
+  await settle();
+  assert.deepEqual(session.notified, [{
+    message: 'pi-jefferson: "taiknr.later" carries bar, which a declaration no longer has',
+    type: "warning",
+  }]);
+  assert.equal(line(session), "Savings: $4.10", "the first instrument still renders");
+});
+
+test("A declaration that carries variables", async (t) => {
+  // Taiknr's own shape before its move: a declaration carrying its variables and spelling its own
+  // name bare. The sentence names the member and no format, because the member is the cause.
+  documentShowing(t, [["taiknr.savings"]]);
+  const h = harness();
+  h.events.emit("jefferson:registration", {
+    extension: "taiknr",
+    fields: { savings: "string" },
+    instruments: [{
+      name: "savings",
+      variables: { savings: (readings: ReadingsView) => String(readings.savings ?? "") },
+      defaultFormat: "$savings",
+    }],
+  });
+  const session = await h.start();
+  await settle();
+  // The row's own warning comes first, and the refusal after it.
+  assert.deepEqual(session.notified.at(-1), {
+    message: 'pi-jefferson: "taiknr.savings" carries variables, which a declaration no longer has',
+    type: "warning",
+  });
+  assert.equal(line(session), placeholder(), "the refused registration registered nothing");
+});
+
+test("A registration in the old shape", async (t) => {
+  // Two declarations, the second also carrying `bar`: one warning, naming the first declaration and
+  // `variables`, and naming no format (design D15).
+  documentShowing(t, [["taiknr.savings"], ["taiknr.other"]]);
+  const h = harness();
+  h.events.emit("jefferson:registration", {
+    extension: "taiknr",
+    fields: { contextInTurn: "number" },
+    instruments: [
+      {
+        name: "savings",
+        variables: { contextInTurn: (readings: ReadingsView) => String(readings.contextInTurn ?? "") },
+        defaultFormat: "$contextInTurn $bar",
+      },
+      {
+        name: "other",
+        variables: { contextInTurn: () => "1" },
+        defaultFormat: "$contextInTurn",
+        bar: () => 50,
+      },
+    ],
+  });
+  const session = await h.start();
+  await settle();
+  const warnings = session.notified.filter(notified => notified.message.includes("carries"));
+  assert.deepEqual(warnings, [{
+    message: 'pi-jefferson: "taiknr.savings" carries variables, which a declaration no longer has',
+    type: "warning",
+  }], "one warning, for the first declaration's first retired member");
+  assert.equal(session.notified.some(notified => notified.message.includes("default format")), false,
+    "the sentence names no format");
+});
+
+test("a provider's shownUntil is ignored and its registration accepted", async (t) => {
+  // `shownUntil` was never a member of the published contract, so it is a key Jefferson never knew:
+  // ignored, and the registration accepted (design D15; M15).
+  documentShowing(t, [["taiknr.savings"]]);
+  const h = harness();
+  h.events.emit("jefferson:registration", {
+    ...registration,
+    instruments: [{ ...registration.instruments[0]!, shownUntil: () => 0 }],
+  });
+  h.events.emit("jefferson:update", saved("$4.10"));
+  const session = await h.start();
+  assert.equal(line(session), "Savings: $4.10");
+  await settle();
+  assert.deepEqual(session.notified, []);
+});
+
+test("formats without a composed variable", async (t) => {
+  // A registration-level set leaves every declaration without a `composed` member, so `formats` is
+  // an option like any other: accepted, and the instrument renders its own variable (design D8).
+  documentShowing(t, [["taiknr.savings"]]);
+  const h = harness();
+  h.events.emit("jefferson:registration", {
+    extension: "taiknr",
+    variables: { saved: { text: () => "$4.10" } },
+    instruments: [{ name: "savings", defaultFormat: "$taiknr.saved", options: ["formats"] }],
+  });
+  const session = await h.start();
+  assert.equal(line(session), "$4.10");
+  await settle();
+  assert.deepEqual(session.notified, []);
+});
+
+// ---- The registry's one set per extension (task 2.6) ---------------------------------------------
+
+test("S9e the registry keeps one set per extension and answers every name through it", () => {
+  const registry = createRegistry();
+  registry.accept("taiknr", { saved: { text: () => "$4.10" } }, []);
+  registry.accept("taiknr", undefined, []);
+  const answer = registry.variable("taiknr.saved");
+  assert.equal(answer.kind, "known", "the first set answers after a later registration carrying none");
+  assert.equal(answer.kind === "known" ? answer.variable.text?.({} as Readings) : undefined, "$4.10");
+  assert.deepEqual(registry.variable("taiknr.nope"), { kind: "unknown" }, "an absent name in a registered namespace");
+  assert.deepEqual(registry.variable("other.saved"), { kind: "pending", namespace: "other" }, "an unregistered namespace");
+});
+
+test("the registry answers own keys only, and a bare name is Jefferson's alone", () => {
+  // Every step asks for an own key, so a name that happens to be an `Object.prototype` member is no
+  // name at all, and `jefferson.model` is no spelling of Jefferson's own (design D9).
+  const registry = createRegistry();
+  registry.accept("jefferson", { model: { text: () => "m" } }, []);
+  registry.accept("taiknr", { saved: { text: () => "s" } }, []);
+  for (const name of ["constructor", "toString", "taiknr.constructor", "taiknr.__proto__"]) {
+    assert.deepEqual(registry.variable(name), { kind: "unknown" }, name);
+  }
+  assert.deepEqual(registry.variable("constructor.x"), { kind: "pending", namespace: "constructor" });
+  assert.deepEqual(registry.variable("jefferson.model"), { kind: "unknown" }, "a bare name is the only spelling of Jefferson's own");
+  assert.equal(registry.variable("model").kind, "known");
+});
+
+test("accept commits the mark, the set and the declarations before any watch runs", () => {
+  // A watch reads the namespace and the instrument it was held for: both must already be in place,
+  // or a held instrument would check a format whose variables do not exist yet (design D9).
+  const registry = createRegistry();
+  const seen: string[] = [];
+  registry.watchExtension("taiknr", () => { seen.push(`extension:${registry.variable("taiknr.saved").kind}`); });
+  registry.watch("taiknr.savings", declaration => { seen.push(`name:${declaration.name}`); });
+  registry.accept("taiknr", { saved: { text: () => "$4.10" } }, [
+    { name: "taiknr.savings", defaultFormat: "$taiknr.saved", options: [] },
+  ]);
+  assert.deepEqual(seen, ["name:taiknr.savings", "extension:known"]);
+});
+
+test("clearProvided drops each provider's set with its mark and keeps Jefferson's", () => {
+  const registry = createRegistry();
+  registry.accept("jefferson", { model: { text: () => "m" } }, []);
+  registry.accept("taiknr", { saved: { text: () => "s" } }, []);
+  registry.clearProvided();
+  assert.equal(registry.hasRegistration("taiknr"), false);
+  assert.deepEqual(registry.variable("taiknr.saved"), { kind: "pending", namespace: "taiknr" },
+    "the set went with the mark, so a new session's registration carries its own again");
+  assert.equal(registry.variable("model").kind, "known", "Jefferson's set survives every shutdown");
+  assert.equal(registry.hasRegistration("jefferson"), true);
+});
+
+// ---- The listener's tolerance and the arrival's copy (task 2.7) ----------------------------------
+
+test("A change made after registering", async (t) => {
+  // Two halves, both about the copy made at arrival: the provider mutates what it posted, and the
+  // set the registry holds is the one it posted, unchanged (design D15; the spec's "A held message
+  // is judged as it was posted").
+  documentShowing(t, [["model", "taiknr.savings"]]);
+  const payload: Registration<"taiknr"> = {
+    extension: "taiknr",
+    fields: { saved: "string" },
+    variables: {
+      saved: {
+        text: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined,
+        foreground: () => "accent",
+      },
+    },
+    instruments: [{ name: "savings", defaultFormat: "Savings: $taiknr.saved" }],
+  };
+  const h = harness();
+  h.events.emit("jefferson:registration", payload);
+  h.events.emit("jefferson:update", saved("$4.10"));
+  payload.variables = { saved: { text: () => "hijacked", foreground: 5 as unknown as () => string } };
+  const session = await h.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
+  assert.equal(line(session), "Model: anthropic/claude-opus-4 Savings: $4.10");
+  await settle();
+  assert.deepEqual(session.notified, [], "the value it was posted with still answers");
+
+  // The listener wired directly, held until a theme arrives: a variable added after the post is not
+  // one Jefferson holds.
+  const events = createEventBus();
+  const registry = createRegistry();
+  const listener = createRegistrationListener({
+    events, registry, faults: createFaultLedger(), fields: createProviderFields(() => {}), repaint: () => {},
+    own: SHIPPED,
+  });
+  const posted: Registration<"taiknr"> = {
+    extension: "taiknr",
+    fields: { saved: "string" },
+    variables: { saved: { text: () => "$4.10" } },
+    instruments: [{ name: "savings", defaultFormat: "Savings: $taiknr.saved" }],
+  };
+  events.emit("jefferson:registration", posted);
+  posted.variables = { ...posted.variables, extra: { text: () => "x" } };
+  listener.receiveTheme(fakeTheme());
+  assert.deepEqual(registry.variable("taiknr.extra"), { kind: "unknown" }, "the addition never reached the set");
+  assert.equal(registry.variable("taiknr.saved").kind, "known");
+});
+
+test("A second registration that carries variables", async (t) => {
+  // An extension's variables come once, with its first accepted registration this session (design D9).
+  documentShowing(t, [["taiknr.savings"]]);
+  const h = harness();
+  h.events.emit("jefferson:registration", registration);
+  h.events.emit("jefferson:update", saved("$4.10"));
+  const session = await h.start();
+  assert.equal(line(session), "Savings: $4.10");
+
+  h.events.emit("jefferson:registration", {
+    extension: "taiknr",
+    variables: { saved: { text: () => "late" } },
+    instruments: [{ name: "later", defaultFormat: "$taiknr.saved" }],
+  });
+  await settle();
+  assert.deepEqual(session.notified, [{
+    message: 'pi-jefferson: "taiknr"\'s variables come only with its first registration this session',
+    type: "warning",
+  }]);
+  assert.equal(line(session), "Savings: $4.10", "and the held set still answers");
+});
+
+test("Variables after a first registration without them", async (t) => {
+  // A first registration without a set fixes an empty one, so a later one carrying variables is
+  // refused: the set an extension declares is the set it declared first (design D9).
+  documentShowing(t, [["taiknr.savings"]]);
+  const h = harness();
+  h.events.emit("jefferson:registration", { extension: "taiknr", fields: { saved: "string" }, instruments: [] });
+  h.events.emit("jefferson:registration", {
+    extension: "taiknr",
+    variables: { saved: { text: () => "$4.10" } },
+    instruments: [{ name: "savings", defaultFormat: "Savings: $taiknr.saved" }],
+  });
+  const session = await h.start();
+  await settle();
+  // The row names an instrument the refused registration never supplied, so it warns that too.
+  assert.deepEqual(session.notified.at(-1), {
+    message: 'pi-jefferson: "taiknr"\'s variables come only with its first registration this session',
+    type: "warning",
+  });
+  assert.equal(line(session), placeholder(), "the refused registration registered nothing");
+});
+
+test("Variables in a new session", async (t) => {
+  // A shutdown drops every provider's set with its mark, so the next session's registration carries
+  // its variables again and is accepted (design D9).
+  documentShowing(t, [["taiknr.savings"]]);
+  const h = harness();
+  h.events.emit("jefferson:registration", registration);
+  h.events.emit("jefferson:update", saved("$4.10"));
+  assert.equal(line(await h.start()), "Savings: $4.10");
+
+  h.dispatch({ type: "session_shutdown", reason: "reload" });
+  h.events.emit("jefferson:registration", registration);
+  h.events.emit("jefferson:update", saved("$9.99"));
+  const second = await h.start();
+  assert.equal(line(second), "Savings: $9.99", "the new session's set is the one it posted");
+  await settle();
+  assert.deepEqual(second.notified, []);
+});
+
+// ---- Jefferson's payload (task 2.8) ---------------------------------------------------------------
+
+test("A8 startup posts Jefferson's payload, the shared set beside the declarations", async (t) => {
+  useTempAgentDir(t);
+  const posted: Array<{ extension: string; variables: Record<string, InternalVariable>; instruments: readonly InstrumentDeclaration[] }> = [];
+  const h = harness({
+    beforeFactory: events => void events.on("jefferson:registration", (payload: unknown) => {
+      posted.push(payload as (typeof posted)[number]);
+    }),
+  });
+  await h.start();
+  assert.equal(posted.length, 1, "exactly one post, made by the factory");
+  const [payload] = posted;
+  assert.equal(payload?.extension, "jefferson");
+  const names = [
+    "model", "provider", "thinking",
+    "contextTokens", "contextWindow", "contextPercent",
+    "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "totalTokens",
+    "cost", "sessionName", "path", "branch", "status", "notice",
+  ];
+  assert.deepEqual(Object.keys(payload!.variables).sort(), [...names].sort(),
+    "the seventeen names of the statusline table");
+  assert.deepEqual(payload!.instruments.map(declaration => declaration.name), SHIPPED.instruments.map(one => one.name));
+  const numbered = [
+    "contextTokens", "contextWindow", "contextPercent",
+    "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "totalTokens", "cost",
+  ];
+  assert.deepEqual(
+    Object.keys(payload!.variables).filter(name => typeof payload!.variables[name]?.number === "function").sort(),
+    [...numbered].sort(),
+    "the nine names that carry a number, and no others",
+  );
+});
+
+// ---- The binding's seam and the provider's fault (task 2.9) ---------------------------------------
+
+test("S9a A format naming a registered variable", async (t) => {
+  // The declaration's default format spells its own variable in its namespace, and the registration
+  // carries that variable once: the row renders the text the variable hands out (design D4, D9).
+  const session = await registeredRow(t, registration, [{ instrument: "taiknr.savings" }], [saved("$4.10")]);
+  assert.equal(line(session), "Savings: $4.10");
+  await settle();
+  assert.deepEqual(session.notified, []);
+});
+
+test("A numeric reading that returns null", async (t) => {
+  // `null` is "no number", so the bar draws 0 and the text stays; `undefined` is unknown, and a state
+  // whose format draws the bar renders nothing at all (design D7).
+  const payload = (number: () => number | null | undefined): Registration<"taiknr"> => ({
+    extension: "taiknr",
+    fields: { saved: "string" },
+    variables: { saved: { text: () => "x", number } },
+    instruments: [{ name: "usage", defaultFormat: "Used: $taiknr.saved $bar(taiknr.saved)" }],
+  });
+  const drawn = await registeredRow(t, payload(() => null), [{ instrument: "model" }, { instrument: "taiknr.usage" }]);
+  assert.match(line(drawn), /Used: x ░+$/, line(drawn));
+  await settle();
+  assert.deepEqual(drawn.notified, []);
+
+  const unknown = await registeredRow(t, payload(() => undefined), [{ instrument: "model" }, { instrument: "taiknr.usage" }]);
+  assert.equal(line(unknown), "Model: anthropic/claude-opus-4", "an unknown number blanks the state's format");
+  await settle();
+  assert.deepEqual(unknown.notified, []);
+});
+
+// ---- The vet's order and its checks (task 4.3) ----------------------------------------------------
+
+/** The notices one payload's vetting raises, through a listener wired to its own registry. */
+async function noticesOf(payload: unknown): Promise<{ notices: string[]; registry: ReturnType<typeof createRegistry> }> {
+  const events = createEventBus();
+  const registry = createRegistry();
+  const ledger = createFaultLedger();
+  const notices: string[] = [];
+  ledger.open(message => notices.push(message));
+  createRegistrationListener({
+    events, registry, faults: ledger, fields: createProviderFields(() => {}), repaint: () => {}, own: SHIPPED,
+  }).receiveTheme(fakeTheme());
+  events.emit("jefferson:registration", payload);
+  await settle();
+  return { notices, registry };
+}
+
+test("An extension name a format cannot spell", async () => {
+  for (const extension of ["Taiknr Pro", "taiknr-pro"]) {
+    const { notices, registry } = await noticesOf({
+      extension, instruments: [{ name: "savings", defaultFormat: "Savings" }],
+    });
+    assert.deepEqual(notices, [`pi-jefferson: ${JSON.stringify(extension)} cannot be written as a namespace`], extension);
+    assert.equal(registry.hasRegistration(extension), false, extension);
+  }
+});
+
+test("A variable name a format cannot spell", async () => {
+  for (const name of ["tokens.withheld", "tokens-withheld"]) {
+    const { notices, registry } = await noticesOf({
+      extension: "taiknr",
+      variables: { [name]: { text: () => "3" } },
+      instruments: [],
+    });
+    assert.deepEqual(notices, [`pi-jefferson: taiknr's variable ${name} cannot be written in a format`], name);
+    assert.equal(registry.hasRegistration("taiknr"), false);
+  }
+});
+
+test("A form name a format cannot spell", async () => {
+  for (const form of ["tokens.withheld", "short-form"]) {
+    const { notices } = await noticesOf({
+      extension: "taiknr",
+      variables: { tokens: { text: () => "3", forms: { [form]: () => "3" } } },
+      instruments: [],
+    });
+    assert.deepEqual(notices, [`pi-jefferson: taiknr's form ${form} cannot be written in a format`], form);
+  }
+});
+
+test("A member Jefferson cannot use", async () => {
+  // A variable's members are functions, and a declaration's default format is a string: the first
+  // fault refuses the registration whole (design D4, D13).
+  const members: Array<[label: string, variable: unknown, part: string]> = [
+    ["a text that is a string", { text: "x" }, "taiknr's variable saved carries text Jefferson cannot use"],
+    ["a number that is a string", { text: () => "x", number: "50" },
+      "taiknr's variable saved carries number Jefferson cannot use"],
+    ["a foreground that is a number", { text: () => "x", foreground: 5 },
+      "taiknr's variable saved carries foreground Jefferson cannot use"],
+    ["forms that is not a map of functions", { text: () => "x", forms: { short: 5 } },
+      "taiknr's variable saved carries forms Jefferson cannot use"],
+  ];
+  for (const [label, variable, part] of members) {
+    const { notices } = await noticesOf({ extension: "taiknr", variables: { saved: variable }, instruments: [] });
+    assert.deepEqual(notices, [`pi-jefferson: ${part}`], label);
+  }
+  // A declaration whose default format is not a string keeps the sentence it has always had.
+  const { notices } = await noticesOf({
+    extension: "taiknr",
+    variables: { saved: { text: () => "x" } },
+    instruments: [{ name: "savings", defaultFormat: 5 }],
+  });
+  assert.deepEqual(notices, ['pi-jefferson: "taiknr.savings" carries no default format']);
+});
+
+test("A variable with both text and composed", async () => {
+  const exclusive = "taiknr's variable state must carry exactly one of text and composed, and a composed variable carries no forms or number";
+  const { notices } = await noticesOf({
+    extension: "taiknr",
+    variables: {
+      state: {
+        text: () => "x",
+        composed: { select: () => "busy", values: {}, formats: { busy: "Busy" } },
+      },
+    },
+    instruments: [],
+  });
+  assert.deepEqual(notices, [`pi-jefferson: ${exclusive}`]);
+  // And neither half at all takes the same sentence.
+  const empty = await noticesOf({ extension: "taiknr", variables: { state: {} }, instruments: [] });
+  assert.deepEqual(empty.notices, [`pi-jefferson: ${exclusive}`]);
+});
+
+test("A composed variable with forms or a number", async () => {
+  const exclusive = "taiknr's variable state must carry exactly one of text and composed, and a composed variable carries no forms or number";
+  for (const extra of [{ forms: { short: () => "x" } }, { number: () => 50 }]) {
+    const { notices } = await noticesOf({
+      extension: "taiknr",
+      variables: {
+        state: { composed: { select: () => "busy", values: {}, formats: { busy: "Busy" } }, ...extra },
+      },
+      instruments: [],
+    });
+    assert.deepEqual(notices, [`pi-jefferson: ${exclusive}`], JSON.stringify(Object.keys(extra)));
+  }
+});
+
+test("A composed kind text that does not parse", async () => {
+  const { notices } = await noticesOf({
+    extension: "taiknr",
+    variables: {
+      state: { composed: { select: () => "busy", values: { secs: () => "1" }, formats: { busy: "$nosecs left" } } },
+    },
+    instruments: [],
+  });
+  assert.deepEqual(notices, ["pi-jefferson: taiknr's variable state carries a kind text \"busy\" Jefferson cannot parse"]);
+});
+
+test("A default format naming another extension's variable", async () => {
+  // Whether or not `other` has registered: a default format names its own extension's variables and
+  // Jefferson's, and no third party's (design D5).
+  const payload = {
+    extension: "taiknr",
+    variables: { saved: { text: () => "$4.10" } },
+    instruments: [{ name: "savings", defaultFormat: "$other.x" }],
+  };
+  const { notices } = await noticesOf(payload);
+  assert.deepEqual(notices,
+    ["pi-jefferson: \"taiknr.savings\"'s default format names $other.x; a default format names only taiknr's variables and Jefferson's"]);
+
+  const events = createEventBus();
+  const registry = createRegistry();
+  registry.accept("other", { x: { text: () => "x" } }, []);
+  const ledger = createFaultLedger();
+  const seen: string[] = [];
+  ledger.open(message => seen.push(message));
+  createRegistrationListener({
+    events, registry, faults: ledger, fields: createProviderFields(() => {}), repaint: () => {}, own: SHIPPED,
+  }).receiveTheme(fakeTheme());
+  events.emit("jefferson:registration", payload);
+  await settle();
+  assert.deepEqual(seen, notices, "a registered third party changes nothing");
+});
+
+test("An option outside the accepted set", async () => {
+  const { notices } = await noticesOf({
+    extension: "taiknr",
+    instruments: [{ name: "savings", defaultFormat: "Savings", options: ["seconds"] }],
+  });
+  assert.deepEqual(notices, ['pi-jefferson: "taiknr.savings" declares the option "seconds", which Jefferson does not implement']);
+});
+
+test("a variables that is present and is not a map", async () => {
+  const { notices } = await noticesOf({ extension: "taiknr", variables: "x", instruments: [] });
+  assert.deepEqual(notices, ['pi-jefferson: registration from "taiknr" carries variables Jefferson cannot use']);
+});
+
+test("a variables entry named __proto__", async () => {
+  // A copy that assigns entries loses the key and the registration would be accepted; the copy
+  // defines them, so the vet sees it and refuses the name (design D15).
+  const variables = Object.defineProperty({ saved: { text: () => "s" } }, "__proto__", {
+    value: { text: () => "x" }, enumerable: true,
+  });
+  const { notices, registry } = await noticesOf({ extension: "taiknr", variables, instruments: [] });
+  assert.deepEqual(notices, ["pi-jefferson: taiknr's variable __proto__ cannot be written in a format"]);
+  assert.equal(registry.hasRegistration("taiknr"), false);
+});
+
+test("the vet's order decides which fault a message with two is refused for", async () => {
+  // The extension's spelling is judged in the envelope, before any declaration is read.
+  const envelope = await noticesOf({
+    extension: "Taiknr Pro",
+    instruments: [{ name: "savings", defaultFormat: "$taiknr.savings", bar: () => 5 }],
+  });
+  assert.deepEqual(envelope.notices, ['pi-jefferson: "Taiknr Pro" cannot be written as a namespace']);
+
+  // A variable's fault comes before any declaration's.
+  const variable = await noticesOf({
+    extension: "taiknr",
+    variables: { saved: { text: "x" } },
+    instruments: [{ name: "savings", defaultFormat: "Savings: $spent" }],
+  });
+  assert.deepEqual(variable.notices, ["pi-jefferson: taiknr's variable saved carries text Jefferson cannot use"]);
+
+  // Two faults in one declaration: the adapter's checks come before the default format's parse.
+  const declaration = await noticesOf({
+    extension: "taiknr",
+    variables: { saved: { text: () => "x" } },
+    instruments: [{ name: "savings", defaultFormat: "Spent $taiknr.spent", defaultLabel: 4 }],
+  });
+  assert.deepEqual(declaration.notices, ['pi-jefferson: "taiknr.savings" carries a default label that is not a string']);
+});
+
+// ---- The outer boundary's scope (task 4.4) --------------------------------------------------------
+
+/** A shipped instrument configured to name taiknr's variable, and the registration it reads. */
+function shippedNaming(names: Readonly<Record<string, unknown>>): Registration<"taiknr"> {
+  return {
+    extension: "taiknr",
+    fields: { saved: "string" },
+    variables: { saved: { text: () => ({ get then(): never { throw new Error("provider"); } }) as unknown as string } },
+    instruments: [{ name: "usage", defaultFormat: "$taiknr.saved" }],
+  };
+}
+
+test("Another instrument naming a provider's variable", async (t) => {
+  // The boundary follows the variable, never the name that registered the instrument: a shipped
+  // instrument naming taiknr's variable is wrapped too (design D12; M30).
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: { model: { label: "", format: "$model $taiknr.saved" } },
+    rows: [[{ instrument: "model" }], [{ instrument: "path" }]],
+  });
+  const h = harness();
+  h.events.emit("jefferson:registration", {
+    extension: "taiknr",
+    variables: { saved: { text: () => { throw new Error("provider threw"); } } },
+    instruments: [],
+  });
+  const session = await h.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
+  const lines = session.lines(80).map(drawn => stripTerminalSequences(drawn).trimEnd());
+  assert.equal(lines[0], "", "the model renders nothing");
+  assert.ok(lines[2]?.startsWith("Path: "), `the row beside it renders: ${lines[2]}`);
+  await settle();
+  assert.deepEqual(session.notified, [
+    { message: "pi-jefferson: taiknr's variable saved threw", type: "warning" },
+  ], "the variable's own sentence, and pi keeps running");
+});
+
+test("A then getter that throws in a shipped instrument", async (t) => {
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: { thinking: { format: "$thinking $taiknr.saved" } },
+    rows: [[{ instrument: "thinking" }], [{ instrument: "path" }]],
+  });
+  const h = harness();
+  h.events.emit("jefferson:registration", shippedNaming({}));
+  const session = await h.start({ model: { provider: "anthropic", id: "claude-opus-4" }, thinkingLevel: "high" });
+  const lines = session.lines(80).map(drawn => stripTerminalSequences(drawn).trimEnd());
+  assert.equal(lines[0], "", "the thinking cell renders nothing");
+  assert.ok(lines[2]?.startsWith("Path: "), `every other row renders: ${lines[2]}`);
+  await settle();
+  assert.deepEqual(session.notified, [
+    { message: "pi-jefferson: an instrument naming taiknr's variables failed to render", type: "warning" },
+  ], "one fault, naming the extension");
+});
+
+test("Two instruments and one escaping variable", async (t) => {
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: {
+      thinking: { format: "$thinking $taiknr.saved" },
+      model: { label: "", format: "$taiknr.saved" },
+    },
+    rows: [[{ instrument: "thinking" }, { instrument: "model" }], [{ instrument: "path" }]],
+  });
+  const h = harness();
+  h.events.emit("jefferson:registration", shippedNaming({}));
+  const session = await h.start({ model: { provider: "anthropic", id: "claude-opus-4" }, thinkingLevel: "high" });
+  const lines = session.lines(80).map(drawn => stripTerminalSequences(drawn).trimEnd());
+  assert.equal(lines[0], "", "both instruments render nothing");
+  assert.ok(lines[2]?.startsWith("Path: "), `every other row renders: ${lines[2]}`);
+  await settle();
+  assert.deepEqual(session.notified, [
+    { message: "pi-jefferson: an instrument naming taiknr's variables failed to render", type: "warning" },
+  ], "one warning for the session, whatever number of instruments it costs");
+});
+
+// ---- The join's cases through a session (tasks 4.1 and 4.5) ---------------------------------------
+
+/** A document configuring `model` with the format given, so the provider's name is what it waits on. */
+function modelNaming(t: { after(fn: () => void): void }, format: string): string {
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: { model: { label: "", format } },
+    rows: [[{ instrument: "model" }], [{ instrument: "path" }]],
+  });
+  return join(agentDir, "pi-jefferson.json");
+}
+
+test("The extension registers later", async (t) => {
+  // A held instrument's check runs when its namespace arrives, and one repaint shows the result with
+  // no restart (design D12).
+  modelNaming(t, "$taiknr.saved");
+  const h = harness();
+  const session = await h.start({
+    model: { provider: "anthropic", id: "claude-opus-4" },
+    afterSessionStart: (running) => {
+      const before = running.repaints();
+      h.events.emit("jefferson:registration", registration);
+      assert.equal(running.repaints(), before + 1, "one repaint for the registration that joined it");
+    },
+  });
+  assert.equal(line(session), "", "joined, and unknown until a report arrives");
+});
+
+test("Still unregistered at startup", async (t) => {
+  // The startup warning names the instrument and the namespace, and the instrument still recovers.
+  const path = modelNaming(t, "$taiknr.saved");
+  const h = harness();
+  const first = await h.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
+  assert.deepEqual(first.notified, [{
+    message: `pi-jefferson: ${path} "model" names taiknr, which has not registered`,
+    type: "warning",
+  }], "one part, naming the instrument and the namespace");
+
+  // And a registration from a handler that runs after the read binds the held instrument, so the
+  // startup warning has nothing to name.
+  const late = harness();
+  const second = await late.start({
+    model: { provider: "anthropic", id: "claude-opus-4" },
+    afterSessionStart: () => {
+      late.events.emit("jefferson:registration", registration);
+      late.events.emit("jefferson:update", saved("$4.10"));
+    },
+  });
+  assert.equal(line(second), "$4.10", "the held instrument bound and renders");
+  assert.equal(second.notified.some(notified => notified.message.includes("has not registered")), false,
+    "the registry answers the namespace by the time startup completes");
+});
+
+test("The extension's registration is refused", async (t) => {
+  // The refusal's own warning and the namespace's arrive together, and the instrument stays blank.
+  const path = modelNaming(t, "$taiknr.saved");
+  const h = harness();
+  h.events.emit("jefferson:registration", {
+    extension: "taiknr",
+    instruments: [{ name: "savings", defaultFormat: "Savings", variables: {} }],
+  });
+  const session = await h.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
+  assert.equal(line(session), placeholder(), "the instrument stays blank");
+  const messages = session.notified.map(notified => notified.message);
+  assert.ok(messages.includes(`pi-jefferson: ${path} "model" names taiknr, which has not registered`),
+    JSON.stringify(messages));
+  assert.ok(messages.some(message => message.includes('"taiknr.savings" carries variables, which a declaration no longer has')),
+    JSON.stringify(messages));
+});
+
+test("A registration in session two leaves a footer held on its namespace untouched", async (t) => {
+  modelNaming(t, "$taiknr.saved");
+  const h = harness();
+  const first = await h.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
+  const released = (): string => stripTerminalSequences(first.lines(80)[0] ?? "").trimEnd();
+  assert.equal(released(), placeholder(), "nothing is registered in session one");
+
+  h.dispatch({ type: "session_shutdown", reason: "reload" });
+  const second = await h.start({
+    model: { provider: "anthropic", id: "claude-opus-4" },
+    afterSessionStart: () => {
+      h.events.emit("jefferson:registration", registration);
+      h.events.emit("jefferson:update", saved("$4.10"));
+    },
+  });
+  assert.equal(stripTerminalSequences(second.lines(80)[0] ?? "").trimEnd(), "$4.10");
+  assert.equal(released(), placeholder(), "the released footer took nothing the new session registered");
+});
+
+// ---- `$notice` in a provider's default format (task 5.7) ------------------------------------------
+
+test("A provider's default format naming the notice", async () => {
+  const { notices, registry } = await noticesOf({
+    extension: "taiknr",
+    variables: { saved: { text: () => "$4.10" } },
+    instruments: [{ name: "savings", defaultFormat: "$taiknr.saved $notice" }],
+  });
+  assert.deepEqual(notices,
+    ["pi-jefferson: \"taiknr.savings\"'s default format names $notice, which only the notice instrument shows"]);
+  assert.equal(registry.instrument("taiknr.savings"), undefined, "the registration never landed");
+});
+
+test("A provider's default format naming the notice beside its composed variable", async () => {
+  // The notice comes first, so the sentence is the notice's and never the second composed variable's.
+  const { notices } = await noticesOf({
+    extension: "taiknr",
+    variables: {
+      state: {
+        composed: { select: () => "busy", values: {}, formats: { busy: "Busy" } },
+      },
+    },
+    instruments: [{ name: "status", defaultFormat: "$taiknr.state $notice" }],
+  });
+  assert.deepEqual(notices,
+    ["pi-jefferson: \"taiknr.status\"'s default format names $notice, which only the notice instrument shows"]);
+});

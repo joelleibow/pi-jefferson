@@ -879,3 +879,25 @@ test("providerNameFault is the one home of the provider name rules", () => {
   const pending = answering({ "taiknr.saved": { kind: "pending", namespace: "taiknr" } });
   assert.equal(providerNameFault([parseFormat(pending, "$taiknr.saved", fgCheck)], pending, ["taiknr"]), undefined);
 });
+
+test("S5a A number below 0", () => {
+  // The one normaliser clamps, so the state and the track read one number: below 0 draws an empty
+  // track and the state at 0 is the one in force (design D7).
+  const drawn = stripTerminalSequences(rendered("context", "$bar(contextPercent)",
+    { readings: { ...seed, contextUsage: { tokens: 0, percent: -5, contextWindow: 200000 } } }));
+  assert.equal(drawn, "░".repeat(80));
+});
+
+test("S5b A NaN reading", () => {
+  // A reading that is no number draws empty rather than throwing: the drawing never sees `NaN`.
+  const drawn = stripTerminalSequences(rendered("context", "$bar(contextPercent)",
+    { readings: { ...seed, contextUsage: { tokens: 0, percent: Number.NaN, contextWindow: 200000 } } }));
+  assert.equal(drawn, "░".repeat(80));
+});
+
+test("S5c A number above 100", () => {
+  // Above 100 the track fills whole, and nothing is drawn past the cell's width.
+  const drawn = stripTerminalSequences(rendered("context", "$bar(contextPercent)",
+    { readings: { ...seed, contextUsage: { tokens: 0, percent: 150, contextWindow: 200000 } } }));
+  assert.equal(drawn, "█".repeat(80));
+});

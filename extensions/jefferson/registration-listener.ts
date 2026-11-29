@@ -61,9 +61,14 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Whether every character of a name is one the format language reads (design D13, D4). */
+/**
+ * Whether every character of a name is one the format language reads, and whether a map can hold it
+ * as an own key. `__proto__` is spelled with those characters and still cannot be one: assigning it
+ * reparents an object rather than adding an entry, so a variable named for it would be dead on
+ * arrival (design D13, D15).
+ */
 function isSpellable(name: string): boolean {
-  return name !== "" && /^[A-Za-z0-9_]+$/.test(name);
+  return name !== "" && name !== "__proto__" && /^[A-Za-z0-9_]+$/.test(name);
 }
 
 /** How one member of a message is copied when the message arrives. */

@@ -377,15 +377,20 @@ function settingsFor(
   if (pending.length > 0) return { pending };
 
   const inspected = inspectFormats(states, source.variable);
-  const namespaces = "refused" in inspected
-    ? []
-    : [...new Set(inspected.names.filter(name => name.includes(".")).map(name => name.slice(0, name.indexOf("."))))];
+  // The extensions an instrument's formats name, read from the names and not the inspector's answer:
+  // an answer that refuses still names them, and the channel turns on that (design D8, D12).
+  const namespaces = [...new Set(states
+    .flatMap(state => state.names)
+    .filter(name => name.includes("."))
+    .map(name => name.slice(0, name.indexOf("."))))];
   const channel: Channel = provided || namespaces.length > 0 ? "instrument" : "document";
 
   // `$notice` is shown by the notice instrument alone, and the rule is judged before the inspector's
-  // answer so it comes first in either load order (design D20).
-  if (!provided && declaration.name !== source.noticeGate.name && namesJeffersonComposed(states, source.variable)) {
-    return refuse("document", "notice-outside", `${subject}'s format names $notice, which only the notice instrument shows`);
+  // answer so it comes first in either load order: Jefferson's own instrument rejects the document,
+  // and a provided one is refused alone (design D20).
+  if (declaration.name !== source.noticeGate.name && namesJeffersonComposed(states, source.variable)) {
+    return refuse(provided ? "instrument" : "document", "notice-outside",
+      `${provided ? `${quoted}'s` : `${subject}'s`} format names $notice, which only the notice instrument shows${consequence}`);
   }
   if ("refused" in inspected) {
     return inspected.refused === "second-bar"
@@ -744,8 +749,9 @@ function normalizeDocument(
       const declaration = known.get(name) ?? source.resolve(name);
       if (declaration === undefined) return;
       const outcome = settingsFor(declaration, written, reading.held.get(name), source, check);
+      // A fault found at the join refuses that instrument alone and reaches the ledger: the document
+      // it belongs to is already installed, so there is nothing left to reject (design D12).
       if ("refuses" in outcome) {
-        if (outcome.refuses.channel === "document") throw new RejectedConfiguration(outcome.refuses.part);
         source.report({ scope: name, kind: outcome.refuses.kind, part: outcome.refuses.part });
         return;
       }

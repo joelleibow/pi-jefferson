@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -22,6 +23,7 @@ import {
 } from "../extensions/jefferson/components/instruments/instrument.ts";
 import { SHIPPED } from "../extensions/jefferson/shipped.ts";
 import type { Readings } from "../extensions/jefferson/data/session-data-store.ts";
+import type { InternalVariable } from "../extensions/jefferson/components/variables/variable.ts";
 import { configurationSource } from "./configuration-source.ts";
 import { fakeTheme } from "./fake-theme.ts";
 
@@ -1715,4 +1717,623 @@ test("A36 a fill fault names fill, and a fill key names the key", () => {
     assert.ok(warning?.includes(`(${message})`), `${message}: ${warning}`);
     assert.equal(warning?.includes(" has an fg that "), false, "a fill fault never reads as a style one");
   }
+});
+
+// ---- The shared set's names (tasks 2.1 and 2.10) -------------------------------------------------
+
+/** A document read against a registry that already holds the provider sets given. */
+function readWithProvider(
+  document: unknown,
+  providers: Readonly<Record<string, Readonly<Record<string, InternalVariable>>>>,
+  instruments: readonly InstrumentDeclaration[] = [],
+): {
+  configuration: Configuration;
+  reported: Fault[];
+  registry: ReturnType<typeof configurationSource>["registry"];
+  source: ReturnType<typeof configurationSource>["source"];
+} {
+  const dir = mkdtempSync(join(tmpdir(), "jefferson-config-test-"));
+  const agentPath = join(dir, "pi-jefferson.json");
+  writeFileSync(agentPath, JSON.stringify(document));
+  const { source, registry, reported } = configurationSource({
+    agentPath, projectPath: join(dir, "missing.json"), projectTrusted: false, theme: fakeTheme(),
+  });
+  for (const [extension, variables] of Object.entries(providers)) {
+    registry.accept(extension, variables, extension === "taiknr" ? instruments : []);
+  }
+  return { configuration: readConfiguration(source), reported, registry, source };
+}
+
+test("S1a a retired name rejects the document and names the variable", () => {
+  rejected({ instruments: { thinking: { format: "$level" } } },
+    '"thinking"\'s format names a variable Jefferson does not provide: "$level"');
+});
+
+test("S1b the two context names render from the shared set", () => {
+  // `$contextPercent` and `$contextWindow` are the shared names; a shipped instrument that used to
+  // own the datum answers them from the registry like any other (design D9).
+  const result = readDocument({
+    instruments: { context: { label: "", format: "$contextPercent $contextWindow" } },
+    rows: [[{ instrument: "context" }]],
+  });
+  assert.equal(result.warning, undefined);
+  assert.deepEqual(result.rows[0]?.cells.map(cellText), ["43.2% 200k"]);
+});
+
+test("A retired name (tokens)", () => {
+  rejected({ instruments: { tokens: { format: "↑$input ↓$output" } } },
+    '"tokens"\'s format names a variable Jefferson does not provide: "$input"');
+});
+
+test("A retired name (session)", () => {
+  rejected({ instruments: { session: { format: "$name" } } },
+    '"session"\'s format names a variable Jefferson does not provide: "$name"');
+});
+
+test("A name an instrument used to own", () => {
+  // The datum is now one shared name, so the spelling the instrument used to own is an unknown
+  // bare name in its own file and in another instrument's alike (owner-rulings.md, 2026-11-30).
+  rejected({ instruments: { session: { format: "$sessionName $name" } } },
+    '"session"\'s format names a variable Jefferson does not provide: "$name"');
+  rejected({ instruments: { tokens: { format: "$inputTokens $input" } } },
+    '"tokens"\'s format names a variable Jefferson does not provide: "$input"');
+});
+
+test("A notice kind's own values stay local", () => {
+  // A kind's text names the composed set's values, and they are no shared name: `$tokens` renders
+  // the notice's own count in a kind's text, and is unknown in an instrument's format (design D18).
+  const miss: Readings = { ...seed, notice: { kind: "miss", values: { tokens: "1200", cost: "$0.03" }, shownUntil: 60_000 } };
+  const local = readDocument({
+    instruments: { notice: { label: "", formats: { miss: "Cache miss: $tokens tokens$cost" } } },
+    rows: [[{ instrument: "notice" }]],
+  });
+  assert.equal(local.warning, undefined);
+  assert.deepEqual(local.rows[0]?.cells.map(cell => cell.holder.current.render(miss, 80, fakeTheme())),
+    [fakeTheme().style("Cache miss: 1200 tokens$0.03", { fg: "warning" })]);
+  rejected({ instruments: { notice: { format: "$tokens" } } },
+    '"notice"\'s format names a variable Jefferson does not provide: "$tokens"');
+});
+
+test("A name with two meanings", () => {
+  // `$cost` is the shared cost variable and a notice kind's own value: the cost instrument's format
+  // and the kind's text each read the one they mean, and neither document is refused.
+  const result = readDocument({
+    instruments: {
+      cost: { label: "", format: "$cost" },
+      notice: { label: "", formats: { compaction: "Compaction: $tokens tokens billed$cost" } },
+    },
+    rows: [[{ instrument: "cost" }]],
+  });
+  assert.equal(result.warning, undefined);
+  assert.deepEqual(result.rows[0]?.cells.map(cellText), ["$0.123"]);
+});
+
+test("An instrument's own variables", () => {
+  // No shipped declaration carries a variable: the set lives under `components/variables/`, and the
+  // declaration keeps only its name, its formats, its label and its keys (design D2, R8).
+  const retired = ["variables", "variableForms", "variableFg", "composed"];
+  for (const declaration of SHIPPED.instruments) {
+    for (const member of [...retired, "bar"]) {
+      assert.equal(Object.hasOwn(declaration, member), false, `${declaration.name} carries ${member}`);
+    }
+  }
+  const dir = fileURLToPath(new URL("../extensions/jefferson/components/instruments", import.meta.url));
+  const files = readdirSync(dir).filter(name => name.endsWith(".ts") && name !== "instrument.ts" && name !== "instrument-binding.ts");
+  assert.ok(files.length >= 11, `the instrument files are read: ${files.length}`);
+  for (const name of files) {
+    const source = readFileSync(join(dir, name), "utf8");
+    for (const member of [...retired, "bar"]) {
+      assert.equal(new RegExp(`\\b${member}\\s*:`).test(source), false, `${name} declares ${member}`);
+    }
+  }
+});
+
+test("The extension registered before the read", () => {
+  // A name in a registered extension's namespace is answered from its set, so the check that asks
+  // whether taiknr provides it can run at the read: `nosuch` is refused, and the instrument beside it
+  // renders (design D12; task 4.5).
+  const { configuration, reported } = readWithProvider({
+    instruments: { thinking: { label: "", format: "$thinking $taiknr.nosuch" } },
+    rows: [[{ instrument: "thinking" }, { instrument: "path" }]],
+  }, { taiknr: { saved: { text: () => "$4.10" } } });
+  assert.equal(configuration.warning, undefined);
+  assert.deepEqual(configuration.rows[0]?.cells.map(cell => cell.holder.current.render(seed, 80, fakeTheme())),
+    [DEFAULT_CELL_TEXT, "Path: pi-jefferson"]);
+  assert.deepEqual(reported, [{
+    scope: "jefferson.default.thinking",
+    kind: "unknown-provider-name",
+    part: 'instrument "thinking" format names $taiknr.nosuch, which taiknr does not provide',
+  }]);
+});
+
+test("One shared name for one datum", () => {
+  // One datum, one name: the model's row and a row placing `context` show one percentage.
+  const result = readDocument({
+    instruments: { model: { label: "", format: "$contextPercent" } },
+    rows: [[{ instrument: "model" }], [{ instrument: "context" }]],
+  });
+  assert.equal(result.warning, undefined);
+  assert.deepEqual(result.rows.map(row => row.cells.map(cell => cell.holder.current.render(seed, 80, fakeTheme()))), [
+    ["43.2%"],
+    ["Context: 43.2%/200k"],
+  ]);
+});
+
+test("Another provider's variable", () => {
+  // A name in a registered extension's namespace is a name like any other: Jefferson's own
+  // instrument may name it, and the answer comes from that extension's set (design D9, D12).
+  const { configuration } = readWithProvider({
+    instruments: { thinking: { format: "$thinking $taiknr.tokensWithheld" } },
+    rows: [[{ instrument: "thinking" }]],
+  }, { taiknr: { tokensWithheld: { text: () => "3" } } });
+  assert.equal(configuration.warning, undefined);
+  assert.deepEqual(configuration.rows[0]?.cells.map(cellText),
+    [`Thinking: ${fakeTheme().style("high", { fg: "thinkingHigh" })} 3`]);
+});
+
+test("An extension's variable in another instrument", () => {
+  // A form belongs to the variable, so an extension's form renders in any instrument that names it.
+  const { configuration, reported } = readWithProvider({
+    instruments: { model: { label: "", format: "$taiknr.tokensWithheld|compact" } },
+    rows: [[{ instrument: "model" }]],
+  }, {
+    taiknr: { tokensWithheld: { text: () => "3", forms: { compact: () => "3k" } } },
+  });
+  assert.equal(configuration.warning, undefined);
+  assert.deepEqual(configuration.rows[0]?.cells.map(cellText), ["3k"]);
+  assert.deepEqual(reported, []);
+});
+
+test("The level's colour in another instrument", () => {
+  // The colour belongs to the variable, so `$thinking` takes the level's colour wherever it is named.
+  const theme = fakeTheme();
+  const result = readDocument({
+    instruments: { model: { label: "", format: "$model $thinking|capitalize" } },
+    rows: [[{ instrument: "model" }]],
+  });
+  assert.equal(result.warning, undefined);
+  assert.deepEqual(result.rows[0]?.cells.map(cellText),
+    [`claude-opus-4 ${theme.style("High", { fg: "thinkingHigh" })}`]);
+});
+
+test("One datum, three instruments", () => {
+  // Joel's own example: one instrument composing three instruments' data, and nothing declared twice.
+  const theme = fakeTheme();
+  const result = readDocument({
+    instruments: { model: { label: "", format: "$model via|dim $provider 🤔 $thinking|capitalize" } },
+    rows: [[{ instrument: "model" }]],
+  });
+  assert.equal(result.warning, undefined);
+  assert.deepEqual(result.rows[0]?.cells.map(cellText), [
+    `claude-opus-4 ${theme.style("via", { dim: true })} anthropic 🤔 ${theme.style("High", { fg: "thinkingHigh" })}`,
+  ]);
+});
+
+test("The bar's number beside the text", () => {
+  // The bar draws the number its own variable carries: 86,400 of 200,000 is 43.2% of the cell's 80
+  // columns, floored to 34 filled ones (design D7).
+  const result = readDocument({
+    instruments: { model: { label: "", format: "$bar(contextPercent)" } },
+    rows: [[{ instrument: "model" }]],
+  });
+  assert.equal(result.warning, undefined);
+  const drawn = stripTerminalSequences(cellText(result.rows[0]!.cells[0]!));
+  assert.equal(drawn, "█".repeat(34) + "░".repeat(46));
+  assert.equal(visibleWidth(drawn), 80);
+});
+
+// ---- The join, and the read's one provider-dependent check (tasks 4.1 and 4.5) -------------------
+
+/** A document read with no provider registered, so whatever it names waits for one. */
+function readAwaiting(document: unknown): {
+  configuration: Configuration;
+  registry: ReturnType<typeof configurationSource>["registry"];
+  reported: Fault[];
+} {
+  const dir = mkdtempSync(join(tmpdir(), "jefferson-config-test-"));
+  const agentPath = join(dir, "pi-jefferson.json");
+  writeFileSync(agentPath, JSON.stringify(document));
+  const { source, registry, reported } = configurationSource({
+    agentPath, projectPath: join(dir, "missing.json"), projectTrusted: false, theme: fakeTheme(),
+  });
+  return { configuration: readConfiguration(source), registry, reported };
+}
+
+/** The row's first cell as a reader sees it. */
+function firstText(configuration: Configuration, readings: Readings = seed): string {
+  return configuration.rows[0]?.cells[0]?.holder.current.render(readings, 80, fakeTheme()) ?? "";
+}
+
+test("S2 an instrument naming a provider's variable is held, joins, and then renders", () => {
+  // Three moments: blank while the namespace is pending, a repaint's worth of nothing until the
+  // registration lands, and the value once the provider reports (design D12).
+  const { configuration, registry } = readAwaiting({
+    instruments: { model: { label: "", format: "$taiknr.saved" } },
+    rows: [[{ instrument: "model" }]],
+  });
+  assert.equal(configuration.warning, undefined, "an accepted document says nothing at the read");
+  assert.equal(firstText(configuration), DEFAULT_CELL_TEXT, "pending: the entry renders blank");
+  assert.deepEqual(configuration.pendingNamespaces, [{ written: "model", extension: "taiknr" }]);
+
+  registry.accept("taiknr", { saved: { text: () => "$4.10" } }, []);
+  assert.equal(firstText(configuration), "$4.10", "joined: the value renders with no restart");
+});
+
+test("The extension not yet registered", () => {
+  // The instrument is held, its rows render blank, and its format waits for the namespace.
+  const { configuration } = readAwaiting({
+    instruments: { model: { label: "", format: "$thinking $taiknr.saved" } },
+    rows: [[{ instrument: "model" }]],
+  });
+  assert.equal(configuration.warning, undefined);
+  assert.equal(firstText(configuration), DEFAULT_CELL_TEXT);
+  assert.deepEqual(configuration.pendingNamespaces, [{ written: "model", extension: "taiknr" }]);
+  assert.equal(acceptedWarning("/x", configuration.unknownNames, configuration.pendingNamespaces),
+    'pi-jefferson: /x "model" names taiknr, which has not registered');
+});
+
+test("A dot and a name after it", () => {
+  // One namespace and no more: a second level is refused at the read, whatever registered.
+  rejected({ instruments: { model: { format: "$taiknr.a.b" } } },
+    '"model"\'s format names a variable more than one namespace deep: "$taiknr.a.b"');
+});
+
+test("Two extensions, in either order", () => {
+  // The join waits for the last key it needs, so the order two providers post in changes nothing.
+  for (const order of [["a", "b"], ["b", "a"]] as const) {
+    const { configuration, registry } = readAwaiting({
+      instruments: { model: { label: "", format: "$a.x $b.y" } },
+      rows: [[{ instrument: "model" }]],
+    });
+    assert.equal(firstText(configuration), DEFAULT_CELL_TEXT, order.join(","));
+    const sets: Record<string, Readonly<Record<string, { text: () => string }>>> = {
+      a: { x: { text: () => "one" } }, b: { y: { text: () => "two" } },
+    };
+    registry.accept(order[0]!, sets[order[0]!]!, []);
+    assert.equal(firstText(configuration), DEFAULT_CELL_TEXT, `${order.join(",")}: one key is still missing`);
+    registry.accept(order[1]!, sets[order[1]!]!, []);
+    assert.equal(firstText(configuration), "one two", order.join(","));
+  }
+});
+
+test("A provided instrument's own variable's form, registered late", () => {
+  // The form a document wrote is judged when the registration arrives, and the row renders it.
+  const { configuration, registry, reported } = readAwaiting({
+    instruments: { "taiknr.savings": { label: "", format: "$taiknr.saved|short" } },
+    rows: [[{ instrument: "taiknr.savings" }]],
+  });
+  assert.equal(firstText(configuration), DEFAULT_CELL_TEXT, "nothing registered yet");
+  registry.accept("taiknr", {
+    saved: { text: () => "$4.10", forms: { short: () => "$4" } },
+  }, [{ name: "taiknr.savings", defaultFormat: "Savings: $taiknr.saved", options: FOUNDATIONAL_OPTIONS }]);
+  assert.equal(firstText(configuration), "$4");
+  assert.deepEqual(reported, []);
+});
+
+test("A provider's variable inside the bar", () => {
+  // `$bar(name)` takes a provider's variable like any other name, and draws its number.
+  const { configuration } = readWithProvider({
+    instruments: { model: { label: "", format: "$bar(taiknr.pct)" } },
+    rows: [[{ instrument: "model" }]],
+  }, { taiknr: { pct: { text: () => "50%", number: () => 50 } } });
+  assert.equal(stripTerminalSequences(firstText(configuration)), "█".repeat(40) + "░".repeat(40));
+});
+
+test("A |name after a provider's variable", () => {
+  // A name that is no form, no modifier and no colour of the theme is D12's to refuse, naming the
+  // variable and the name (design D12, D13).
+  const registered = readWithProvider({
+    instruments: { thinking: { format: "$thinking $taiknr.saved|bogus" } },
+    rows: [[{ instrument: "thinking" }]],
+  }, { taiknr: { saved: { text: () => "$4.10" } } });
+  assert.deepEqual(registered.reported, [{
+    scope: "jefferson.default.thinking",
+    kind: "unknown-provider-name",
+    part: "instrument \"thinking\" format puts |bogus after $taiknr.saved, which is no form taiknr declares for it, no modifier and no colour of the theme",
+  }]);
+  assert.equal(firstText(registered.configuration), DEFAULT_CELL_TEXT, "the refused instrument renders blank");
+
+  // Registering after the read, the join refuses it with the same sentence.
+  const late = readAwaiting({
+    instruments: { thinking: { format: "$thinking $taiknr.saved|bogus" } },
+    rows: [[{ instrument: "thinking" }], [{ instrument: "path" }]],
+  });
+  late.registry.accept("taiknr", { saved: { text: () => "$4.10" } }, []);
+  assert.deepEqual(late.reported.map(fault => fault.part), [
+    "instrument \"thinking\" format puts |bogus after $taiknr.saved, which is no form taiknr declares for it, no modifier and no colour of the theme",
+  ]);
+  assert.equal(firstText(late.configuration), DEFAULT_CELL_TEXT);
+});
+
+test("a |name after a provider's variable is its form when the variable declares it", () => {
+  // The same spelling renders as a form once the extension declares one: the verdict follows the
+  // set, never the spelling (design D12).
+  const registered = readWithProvider({
+    instruments: { model: { label: "", format: "$taiknr.saved|warning" } },
+    rows: [[{ instrument: "model" }]],
+  }, { taiknr: { saved: { text: () => "$4.10" } } });
+  assert.deepEqual(registered.reported, [], "no form `warning` declared, so the name is the colour");
+  assert.equal(firstText(registered.configuration), fakeTheme().style("$4.10", { fg: "warning" }));
+});
+
+test("A provided instrument's format names a colour the theme does not have", () => {
+  // One record, naming the instrument and the misspelt name, and the row placing `path` renders.
+  const { configuration, reported } = readWithProvider({
+    instruments: { "taiknr.savings": { format: "$taiknr.saved|acccent" } },
+    rows: [[{ instrument: "taiknr.savings" }], [{ instrument: "path" }]],
+  }, { taiknr: { saved: { text: () => "$4.10" } } }, [
+    { name: "taiknr.savings", defaultFormat: "Savings: $taiknr.saved", options: FOUNDATIONAL_OPTIONS },
+  ]);
+  assert.deepEqual(configuration.rows[0]?.cells.map(cell => cell.holder.current.render(seed, 80, fakeTheme())),
+    [DEFAULT_CELL_TEXT], "the refused instrument alone renders blank");
+  assert.deepEqual(configuration.rows[1]?.cells.map(cell => cell.holder.current.render(seed, 80, fakeTheme())),
+    ["Path: pi-jefferson"]);
+  assert.deepEqual(reported, [{
+    scope: "taiknr.savings",
+    kind: "unknown-provider-name",
+    part: "\"taiknr.savings\"'s format puts |acccent after $taiknr.saved, which is no form taiknr declares for it, no modifier and no colour of the theme; it renders blank",
+  }]);
+});
+
+test("Two rows placing one held instrument warn once for the namespace", () => {
+  const { configuration, registry } = readAwaiting({
+    instruments: { model: { label: "", format: "$taiknr.saved" } },
+    rows: [[{ instrument: "model" }], [{ instrument: "model" }]],
+  });
+  assert.deepEqual(configuration.pendingNamespaces, [{ written: "model", extension: "taiknr" }]);
+  assert.equal(acceptedWarning("/x", configuration.unknownNames, configuration.pendingNamespaces),
+    'pi-jefferson: /x "model" names taiknr, which has not registered');
+  registry.accept("taiknr", { saved: { text: () => "$4.10" } }, []);
+  assert.deepEqual(configuration.rows.map(row => row.cells.map(cell => cell.holder.current.render(seed, 80, fakeTheme()))),
+    [["$4.10"], ["$4.10"]], "both placements joined");
+});
+
+// ---- The keys the formats name (tasks 5.1 and 5.3) -----------------------------------------------
+
+test("S7a formats on an instrument with no composed variable", () => {
+  rejected({ instruments: { path: { formats: { miss: "x" } } } },
+    'instrument "path"\'s formats need a composed variable');
+});
+
+test("S7b Thresholds with no bar", () => {
+  rejected({ instruments: { context: { format: "$contextPercent", thresholds: [{ activeAt: 50 }] } } },
+    'instrument "context"\'s thresholds need a bar');
+});
+
+test("A format that leaves the bar out", () => {
+  // The top level's written format names no bar, and neither does any threshold, so the list has
+  // nothing to watch (design D8).
+  rejected({ instruments: { context: { format: "$contextPercent", thresholds: [{ activeAt: 50, label: "hot" }] } } },
+    'instrument "context"\'s thresholds need a bar');
+});
+
+test("A list that changes only the fill", () => {
+  rejected({
+    instruments: { context: { format: "$contextPercent", thresholds: [{ activeAt: 50, fill: { fg: "accent" } }] } },
+  }, 'instrument "context"\'s thresholds need a bar');
+});
+
+test("Thresholds on another instrument's bar", () => {
+  // Any instrument whose format draws a bar takes thresholds, and they watch that bar (Q2).
+  const theme = fakeTheme();
+  const document = {
+    instruments: {
+      model: {
+        label: "",
+        format: "$contextPercent $bar(contextPercent)",
+        thresholds: [{ activeAt: 90, format: "$contextPercent|error $bar(contextPercent)" }],
+      },
+    },
+    rows: [[{ instrument: "model" }]],
+  };
+  const result = readDocument(document);
+  assert.equal(result.warning, undefined);
+  const at = (percent: number): string => firstText(result, {
+    ...seed, contextUsage: { tokens: 0, percent, contextWindow: 200000 },
+  });
+  assert.ok(!at(43.2).includes(theme.getFgAnsi("error")), "below 90 the top level's colour stands");
+  assert.ok(at(95).includes(theme.getFgAnsi("error")), "from 90 the percentage takes error");
+});
+
+test("A written format that drops the default's composed variable", () => {
+  // A written format replaces the default, so `formats` has no composed variable left to key.
+  rejected({ instruments: { notice: { format: "!", formats: { miss: "" } } } },
+    'instrument "notice"\'s formats need a composed variable');
+});
+
+test("A provided instrument without a bar", () => {
+  // The declaration offers `thresholds` and its formats draw no bar: the document's list is what
+  // refuses that instrument, alone, and the sibling renders (design D8).
+  const { configuration, reported } = readWithProvider({
+    instruments: { "taiknr.usage": { thresholds: [] } },
+    rows: [[{ instrument: "taiknr.usage" }], [{ instrument: "path" }]],
+  }, { taiknr: { saved: { text: () => "$4.10" } } }, [
+    { name: "taiknr.usage", defaultFormat: "$taiknr.saved", options: [...FOUNDATIONAL_OPTIONS, "thresholds"] },
+  ]);
+  assert.deepEqual(configuration.rows[0]?.cells.map(cell => cell.holder.current.render(seed, 80, fakeTheme())),
+    [DEFAULT_CELL_TEXT]);
+  assert.deepEqual(configuration.rows[1]?.cells.map(cell => cell.holder.current.render(seed, 80, fakeTheme())),
+    ["Path: pi-jefferson"]);
+  assert.deepEqual(reported, [{
+    scope: "taiknr.usage",
+    kind: "option-without-format",
+    part: '"taiknr.usage"\'s thresholds need a bar; it renders blank',
+  }]);
+});
+
+test("A provided instrument's formats over Jefferson's variables", () => {
+  // A `formats` object needs a composed variable, and `$model` is not one.
+  const { configuration, reported } = readWithProvider({
+    instruments: { "taiknr.savings": { format: "$model", formats: { miss: "x" } } },
+    rows: [[{ instrument: "taiknr.savings" }], [{ instrument: "path" }]],
+  }, { taiknr: { saved: { text: () => "$4.10" } } }, [
+    { name: "taiknr.savings", defaultFormat: "Savings: $taiknr.saved", options: [...FOUNDATIONAL_OPTIONS, "formats"] },
+  ]);
+  assert.deepEqual(configuration.rows[0]?.cells.map(cell => cell.holder.current.render(seed, 80, fakeTheme())),
+    [DEFAULT_CELL_TEXT], "the instrument alone renders blank");
+  assert.deepEqual(configuration.rows[1]?.cells.map(cell => cell.holder.current.render(seed, 80, fakeTheme())),
+    ["Path: pi-jefferson"]);
+  assert.deepEqual(reported.map(fault => fault.kind), ["option-without-format"]);
+});
+
+// ---- The provider's dependent check (task 5.4) ---------------------------------------------------
+
+/** taiknr's set for the composed-variable cases: a datum, and one composed variable over its fields. */
+const composedProvider: Readonly<Record<string, InternalVariable>> = {
+  saved: { text: () => "$4.10" },
+  state: {
+    composed: {
+      select: readings => (readings as unknown as Record<string, unknown>)["working"] === true ? "busy" : "idle",
+      values: {
+        secs: readings => String((readings as unknown as Record<string, unknown>)["secs"] ?? ""),
+      },
+      formats: { busy: "Busy", idle: "Idle" },
+    },
+  },
+};
+
+test("A provided instrument's formats", () => {
+  const { configuration, reported } = readWithProvider({
+    instruments: { "taiknr.status": { formats: { busy: "working $secs" } } },
+    rows: [[{ instrument: "taiknr.status" }]],
+  }, { taiknr: composedProvider }, [
+    { name: "taiknr.status", defaultFormat: "$taiknr.state", options: [...FOUNDATIONAL_OPTIONS, "formats"] },
+  ]);
+  assert.equal(configuration.warning, undefined);
+  assert.deepEqual(reported, [], "the option is accepted");
+  const busy = { ...seed, working: true, secs: 12 } as unknown as Readings;
+  assert.equal(configuration.rows[0]?.cells[0]?.holder.current.render(busy, 80, fakeTheme()), "working 12");
+});
+
+test("A provider's composed variable, in either order", () => {
+  const document = {
+    instruments: { model: { label: "", format: "$taiknr.state", formats: { busy: "working $secs" } } },
+    rows: [[{ instrument: "model" }]],
+  };
+  const before = readWithProvider(document, { taiknr: composedProvider });
+  assert.equal(before.configuration.warning, undefined);
+  const busy = { ...seed, working: true, secs: 12 } as unknown as Readings;
+  assert.equal(firstText(before.configuration, busy), "working 12", "registered before the read");
+
+  const after = readAwaiting(document);
+  after.registry.accept("taiknr", composedProvider, []);
+  assert.equal(firstText(after.configuration, busy), "working 12", "registered after the read");
+});
+
+test("A second composed variable from a provider", () => {
+  // `$notice` is Jefferson's one composed variable, and a provider's state is another: the notice
+  // instrument may name both, and the second is what refuses it (design D8, D13).
+  const { configuration, reported } = readWithProvider({
+    instruments: { notice: { format: "$notice $taiknr.state" } },
+    rows: [[{ instrument: "notice" }], [{ instrument: "path" }]],
+  }, { taiknr: composedProvider });
+  assert.deepEqual(configuration.rows[0]?.cells.map(cell => cell.holder.current.render(seed, 80, fakeTheme())),
+    [DEFAULT_CELL_TEXT]);
+  assert.deepEqual(configuration.rows[1]?.cells.map(cell => cell.holder.current.render(seed, 80, fakeTheme())),
+    ["Path: pi-jefferson"]);
+  assert.deepEqual(reported, [{
+    scope: "jefferson.default.notice",
+    kind: "second-composed",
+    part: 'instrument "notice" names two composed variables: $taiknr.state',
+  }]);
+});
+
+test("formats over a provider's variable that is not composed", () => {
+  const { configuration, reported } = readWithProvider({
+    instruments: { model: { format: "$taiknr.saved", formats: { miss: "x" } } },
+    rows: [[{ instrument: "model" }], [{ instrument: "path" }]],
+  }, { taiknr: composedProvider });
+  assert.deepEqual(configuration.rows[0]?.cells.map(cell => cell.holder.current.render(seed, 80, fakeTheme())),
+    [DEFAULT_CELL_TEXT], "the instrument alone renders blank");
+  assert.deepEqual(configuration.rows[1]?.cells.map(cell => cell.holder.current.render(seed, 80, fakeTheme())),
+    ["Path: pi-jefferson"]);
+  assert.deepEqual(reported.map(fault => fault.kind), ["option-without-format"]);
+});
+
+// ---- `$notice` stays with the notice instrument (task 5.7) ---------------------------------------
+
+test("Another instrument naming the notice", () => {
+  rejected({ instruments: { thinking: { format: "$thinking $notice" } } },
+    'instrument "thinking"\'s format names $notice, which only the notice instrument shows');
+});
+
+test("A threshold's own format naming the notice", () => {
+  rejected({
+    instruments: {
+      context: {
+        format: "$contextPercent $bar(contextPercent)",
+        thresholds: [{ activeAt: 70, format: "$notice $bar(contextPercent)" }],
+      },
+    },
+  }, 'instrument "context"\'s format names $notice, which only the notice instrument shows');
+});
+
+test("A provided instrument's format naming the notice", () => {
+  const { configuration, reported } = readWithProvider({
+    instruments: { "taiknr.savings": { format: "$notice" } },
+    rows: [[{ instrument: "taiknr.savings" }], [{ instrument: "path" }]],
+  }, { taiknr: { saved: { text: () => "$4.10" } } }, [
+    { name: "taiknr.savings", defaultFormat: "Savings: $taiknr.saved", options: FOUNDATIONAL_OPTIONS },
+  ]);
+  assert.deepEqual(configuration.rows[0]?.cells.map(cell => cell.holder.current.render(seed, 80, fakeTheme())),
+    [DEFAULT_CELL_TEXT]);
+  assert.deepEqual(configuration.rows[1]?.cells.map(cell => cell.holder.current.render(seed, 80, fakeTheme())),
+    ["Path: pi-jefferson"]);
+  assert.deepEqual(reported, [{
+    scope: "taiknr.savings",
+    kind: "notice-outside",
+    part: '"taiknr.savings"\'s format names $notice, which only the notice instrument shows; it renders blank',
+  }]);
+});
+
+test("The notice instrument's own formats", () => {
+  // The notice instrument is the one that may name `$notice`, and a written format applies to it.
+  const theme = fakeTheme();
+  const shown: Readings = { ...seed, notice: { kind: "miss", values: { tokens: "1k" }, shownUntil: 60_000 } };
+  const result = readDocument({
+    instruments: { notice: { format: "⚠ $notice|accent" } },
+    rows: [[{ instrument: "notice" }]],
+  });
+  assert.equal(result.warning, undefined);
+  assert.equal(firstText(result, shown),
+    "Notice: ⚠ " + theme.style("Cache miss: 1k tokens re-billed", { fg: "accent" }),
+    "the notice instrument may name its own composed variable, and the format's colour wins");
+});
+
+test("A notice beside a provider's composed variable", () => {
+  // `$notice` is judged before the inspector's answer, so the refusal names the notice and not the
+  // second composed variable (design D20).
+  const before = readWithProvider({
+    instruments: { thinking: { format: "$taiknr.state $notice" } },
+    rows: [[{ instrument: "thinking" }]],
+  }, { taiknr: composedProvider });
+  assert.match(before.configuration.warning ?? "",
+    /instrument "thinking"'s format names \$notice, which only the notice instrument shows/,
+    "the refusal names the notice, never the second composed variable");
+  assert.deepEqual(before.reported, [], "a rejected document records nothing");
+
+  const after = readAwaiting({
+    instruments: { thinking: { format: "$taiknr.state $notice" } },
+    rows: [[{ instrument: "thinking" }]],
+  });
+  assert.equal(after.configuration.warning, undefined, "the read holds it while taiknr is pending");
+  after.registry.accept("taiknr", composedProvider, []);
+  assert.deepEqual(after.reported.map(fault => fault.kind), ["notice-outside"],
+    "the join refuses it alone, out of order as the rule says");
+});
+
+test("A provided instrument naming the notice beside its composed variable", () => {
+  const { configuration, reported } = readWithProvider({
+    instruments: { "taiknr.status": { format: "$notice $taiknr.state" } },
+    rows: [[{ instrument: "taiknr.status" }]],
+  }, { taiknr: composedProvider }, [
+    { name: "taiknr.status", defaultFormat: "$taiknr.state", options: [...FOUNDATIONAL_OPTIONS, "formats"] },
+  ]);
+  assert.deepEqual(configuration.rows[0]?.cells.map(cell => cell.holder.current.render(seed, 80, fakeTheme())),
+    [DEFAULT_CELL_TEXT]);
+  assert.deepEqual(reported, [{
+    scope: "taiknr.status",
+    kind: "notice-outside",
+    part: '"taiknr.status"\'s format names $notice, which only the notice instrument shows; it renders blank',
+  }]);
 });
