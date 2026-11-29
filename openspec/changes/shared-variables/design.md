@@ -126,7 +126,7 @@ beside the instrument that shows it. `blank` has no variables and so has no vari
 
 | Path | What changes, and the single responsibility it keeps |
 |---|---|
-| `extensions/jefferson/format.ts` | The language: the one name grammar `statusline`'s 'A variable's name carries at most one namespace' states, read as the longest run `^[A-Za-z0-9_]+(?:\.[A-Za-z0-9][A-Za-z0-9_]*)?` with no end anchor from the text after `$` or `$bar(`; when the character after the run is `.` and the one after that a letter or digit, the name is a second level and refused; the grammar `statusline`'s “$bar names the variable it draws” states, and the refusals D13 lists; a variable lookup taken as a parameter instead of a declaration; forms, colour and composed set read from the variable; one exported inspector that reports every variable an instrument's parsed formats name, the bar variable and the composed variable among them; a lookup that answers a namespaced name as known, unknown or pending, collecting a pending name rather than refusing it (D12), keeping a form-position `|name` it cannot settle as the segment's form, and the provider-name check; D20's one predicate over the inspector's composed answer; and a resolution that returns the text. No `$timed`, no hidden piece and no expiry in this part. No registry, no document, no store. |
+| `extensions/jefferson/format.ts` | The language: the one name grammar `statusline`'s 'A variable's name carries at most one namespace' states, read as the longest run `^[A-Za-z0-9_]+(?:\.[A-Za-z0-9][A-Za-z0-9_]*)?` with no end anchor from the text after `$` or `$bar(`; when the character after the run is `.` and the one after that a letter or digit, the name is a second level and refused; the grammar `statusline`'s “$bar names the variable it draws” states, and the refusals D13 lists; a variable lookup taken as a parameter instead of a declaration; forms, colour and composed set read from the variable; one exported inspector that reports every variable an instrument's parsed formats name, the bar variable and the composed variable among them; a lookup that answers a namespaced name as known, unknown or pending, collecting a pending name rather than refusing it (D12), keeping a form-position `|name` it cannot settle as the segment's form, and the provider-name check; D20's one predicate over the formats' names; and a resolution that returns the text. No `$timed`, no hidden piece and no expiry in this part. No registry, no document, no store. |
 | `extensions/jefferson/thresholds.ts` | The bar's number into a state: reads the one clamped number, keeps the defaults, the `>=` rule, the four-item cap and key-by-key layering. It no longer derives anything from a declaration. |
 | `extensions/jefferson/configuration.ts` | The document read: parse an instrument's formats before checking its keys; derive its allowed keys by D8's policy; keep the whole-document rejection for Jefferson's own instruments; refuse an instrument other than `notice` whose formats name `$notice` (D20); and the one provider-dependent check D12 names, called by the read and by the join. No definitions, no `expireAt`, no `noticeNamed`, and the notice's `seconds` as today. |
 | `extensions/jefferson/registration.ts` | Providers: one set per extension, keyed by extension and fixed at its first accepted registration this session; `clearProvided` drops each provider's set with its mark and keeps `jefferson`'s (D9); instruments and watches keyed by extension and by full name; one lookup over every accepted set; `hasRegistration` for the delayed check; `accept` commits the mark, the variable set and every declaration before any watch runs; `watchExtension` (D9, D12). |
@@ -151,7 +151,9 @@ rewritten**: fill is still decided from the parsed format of the state in force,
 is still resolved per sample.
 
 "Import direction" for this part: `format.ts` imports the values of `components/visuals/` **for the bar
-only**, and the types of `components/variables/`, `components/instruments/` and `data/`.
+only**, and the types of `components/variables/`, `components/instruments/` and `data/`, and the type
+`ComposedSet` from `instrument-contract.ts`, which `resolvePlain`'s signature names (tasks.md, Exports
+and signatures; D4).
 
 ### Tests
 
@@ -193,15 +195,16 @@ only**, and the types of `components/variables/`, `components/instruments/` and 
     so `extra` answers `known`.
 
   No format names `$taiknr.extra`, so nothing waits on D12's check (4.5).
-- **`tests/configuration.test.ts`:** D20's five cases, the definition-free half of the name grammar's
-  cases, and the provider-dependent check's cases. The notice hook, the timed observability and the
-  parsed-format gate are **part 2's**.
+- **`tests/configuration.test.ts`:** D20's document cases (tasks.md 5.7), the definition-free half of the
+  name grammar's cases, and the provider-dependent check's cases. The notice hook, the timed
+  observability and the parsed-format gate are **part 2's**.
 - **`tests/configuration-source.ts`:** gains `variable` and `watchExtension`, and accepts Jefferson's
   payload, with an optional extra set of Jefferson's variables (tasks.md's `shipped.ts` Exports row). It
   keeps `noticeGate`; `expired` and `notices.named` are part 2's.
 - **`tests/shipped-instrument.ts`:** resolves a declaration from `SHIPPED.instruments`.
-- **Not in this part:** `tests/timed.test.ts`, `tests/session-data-store.test.ts`,
-  `tests/footer-setup.test.ts`, `tests/clock.ts` and `tests/hidden-edges.ts` belong to part 2.
+- **Not in this part:** `tests/timed.test.ts` and `tests/session-data-store.test.ts` are unchanged
+  here; part 2 changes them, and creates `tests/footer-setup.test.ts`, `tests/clock.ts` and
+  `tests/hidden-edges.ts`.
 
 The test for D15 posts a registration's old declaration shape through the real
 `createRegistrationListener` after `receiveTheme`, and asserts the `retired-member` sentence.
@@ -218,7 +221,8 @@ names and bar in `docs/formats.md`, `docs/extension-authors.md`, the `$tokens` n
 - the source tree's `shipped.ts` line;
 - the Configuration, Instrument and Thresholds paragraphs;
 - the bar's part of Visuals;
-- “Import direction”, which gains `components/variables/`, and records that `registration-listener.ts`
+- “Import direction”, which gains `components/variables/`, takes `format.ts`'s imports as Module & File
+  Placement's "Import direction" for this part states them, and records that `registration-listener.ts`
   imports `format.ts`'s parse, its inspector and its predicates.
 
 ADRs: the three new ones and the amendments D17 lists.
@@ -580,9 +584,10 @@ held instrument's check runs when the last key it waits on arrives (the join bel
 instrument binds, and the listener's one repaint after `accept` (`registration-listener.ts:356-360`)
 shows it. One function in
 `configuration.ts`, beside `checkProvidedSettings`, judges an instrument's provider-dependent parts
-against the registry's lookup: every `$ext.x`, a `|name` after one, `$bar(ext.x)`, and D20's composed
-answer. For an instrument whose D8 list holds any name in an extension's namespace, it also judges
-every rule that turns on whether a name is composed: whether `formats` has a composed variable to key;
+against the registry's lookup: every `$ext.x`, a `|name` after one, `$bar(ext.x)`, and the inspector's
+composed answer (D8). For an instrument whose D8 list holds any name in an extension's namespace, it
+also judges every rule that turns on whether a name is composed: whether `formats` has a composed
+variable to key;
 a second composed variable; each kind `formats` writes; and each kind text, parsed as a plain format
 against that set's `values`. On a fault it refuses that instrument alone, with D13's
 `unknown-provider-name`, `second-composed`, `option-without-format` or `settings-formats-kind` row, or
@@ -714,7 +719,7 @@ neither renames nor merges one.
 | A variable member Jefferson cannot use: a `text`, `number`, `select`, form, value or `foreground` that is not a function; `forms` or `values` that is not a map of functions; `formats` that is not a map of strings; or a variable that carries both `text` and `composed`, neither, or `composed` beside `forms` or `number` | `variable:<ext>.<name>` | `variable-member-unusable` | `<ext>`'s variable `<name>` carries `<member>` Jefferson cannot use; for the last three, `<ext>`'s variable `<name>` must carry exactly one of text and composed, and a composed variable carries no forms or number | ledger, recorded when the registration is vetted | once per session, by scope and kind |
 | A composed variable's kind text that does not parse as a plain format against its set's `values` | `variable:<ext>.<name>` | `unparseable-composed-format` | `<ext>`'s variable `<name>` carries a kind text `"<kind>"` Jefferson cannot parse | ledger, recorded when the registration is vetted | once per session, by scope and kind |
 | Two bar variables in one instrument | the instrument | `second-bar` | `<instrument>` draws two bars: `<second>` | document, or ledger for a provided instrument (`configuration.ts:433`, `:654`) | once per session, by scope and kind |
-| Two composed variables in one instrument | the instrument | `second-composed` | `<instrument>` names two composed variables: `<second>` | that instrument alone, on the ledger, from D12's check, in either order. Jefferson's only composed variable is `$notice` (D12), so a second is always an extension's | once per session, by scope and kind |
+| Two composed variables in one instrument | the instrument | `second-composed` | `<instrument>` names two composed variables: `<second>` | that instrument alone, on the ledger, from D12's check, in either order. Jefferson's only composed variable is `$notice` (D12), so one of the two is always an extension's, and an instrument other than `notice` that names `$notice` is refused first, by D20 | once per session, by scope and kind |
 | `thresholds` or `fill` with no drawn bar, or `formats` with no composed variable | the instrument | `option-without-format` | `<instrument>`'s thresholds need a bar; `<instrument>`'s fill needs a bar; `<instrument>`'s formats need a composed variable | `thresholds` and `fill`: document, or ledger for a provided instrument (`configuration.ts:433`, `:654`). `formats`: document for Jefferson's own instrument whose D8 list holds no extension's name; otherwise that instrument alone, on the ledger — a provided instrument once the document and its registration are both in hand (`configuration.ts:430`, `:665`), any other from D12's check, in either order | once per session, by scope and kind |
 | A `formats` kind its composed variable does not carry | the instrument | `settings-formats-kind` | `<instrument>`'s formats names a kind `$<composed>` does not carry: `"<kind>"` | `formats`: document for Jefferson's own instrument whose D8 list holds no extension's name; otherwise that instrument alone, on the ledger — a provided instrument once the document and its registration are both in hand (`configuration.ts:430`, `:665`), any other from D12's check, in either order | once per session, by scope and kind |
 | An unknown provider variable or `\|name` | the instrument | `unknown-provider-name` | `<instrument>` names `$<ext>.<name>`, which `<ext>` does not provide; `<instrument>` puts `\|<name>` after `$<ext>.<variable>`, which is no form `<ext>` declares for it, no modifier and no colour of the theme | ledger | once per session, by scope and kind |
@@ -769,9 +774,10 @@ as itself.
 | An unknown bare name, or `$jefferson.x` | `format names a variable Jefferson does not provide: "$frmat"` |
 | A name in a kind's text that is none of its composed variable's values, a shared name such as `$notice` or `$model` included | `formats.<kind> names a value its composed variable does not carry: "$<name>"` |
 | A second level | `format names a variable more than one namespace deep: "$taiknr.a.b"` |
-| Any bar that is not `$bar(name)` | `format writes a bar it cannot read: "<written>"; a bar is written $bar(name)` |
+| Any bar in an instrument's format that is not `$bar(name)` | `format writes a bar it cannot read: "<written>"; a bar is written $bar(name)` |
 | A modifier after `$bar(...)` | `format puts a modifier on "<the bar as written>": "\|<name>"`, today's sentence at `format.ts:128` |
-| A visual in a kind's text, `$bar(name)` | `formats.<kind> puts a visual in a plain format: "<call>"` |
+| A visual in a kind's text: any `$bar(`, closed or not | `formats.<kind> puts a visual in a plain format: "<written>"` |
+| A \|name in a kind's text, a colour included | `formats.<kind> puts a modifier in a plain format: "\|<name>"`, today's sentence at `format.ts:103` with the kind in place of format |
 | A second width-taking call | `format names a second width-taking variable: "<the second call>"`, today's sentence at `format.ts:88` |
 
 The unknown-name sentence replaces today's “it does not declare” (`format.ts:84`) for a format; a
@@ -895,12 +901,16 @@ meantime and keeps today's behaviour: measured at the base, `$model $notice` in 
 `NOTICE_GATE`; the name-keyed gate; `shownUntil` on its declaration, and the whole-cell `timed()` wrap.
 
 **The mechanism.** It is one predicate, `format.ts`'s
-`namesJeffersonComposed(composed: string | undefined): boolean`, beside `inspectFormats`. It is true
-when `inspectFormats(...).composed` is a full name with no namespace, which by this decision's premise
-is `$notice`. `$notice` is Jefferson's only composed variable, and the Exports row for `variableKey`
-makes only `jefferson`'s keys bare, so the predicate needs no new `"notice"` literal and no listener
-option. This premise rests on the planned `variableKey`, and it could not be measured before the code
-existed; part 1's readiness review checks it, and its build proves it.
+`namesJeffersonComposed(parsed: readonly Parsed[], lookup: VariableLookup): boolean`, beside
+`inspectFormats`. It is true when a name in any `Parsed.names` has no namespace and `lookup` answers it
+`known` with a `composed` set, which by this decision's premise is `$notice`. It reads the names, never
+the inspector's answer, so it holds when that answer is a `second-bar` or `second-composed` refusal,
+which carries no `composed`. The read and the provided path judge it before they read `inspectFormats`'
+answer, so `notice-outside` comes ahead of `second-bar` and of D12's `second-composed` in either load
+order. `$notice` is Jefferson's only composed variable, and the Exports row for `variableKey` makes only
+`jefferson`'s keys bare, so the predicate needs no new `"notice"` literal and no listener option. This
+premise rests on the planned `variableKey`, and it could not be measured before the code existed; part
+1's readiness review checks it, and its build proves it.
 
 **Callers and channels:**
 
@@ -912,11 +922,11 @@ existed; part 1's readiness review checks it, and its build proves it.
    the predicate holds: a provided instrument is never under `jefferson.`
    (`registration-listener.ts:151-156`; `configuration.ts:429`), so it is never the notice instrument.
 3. The vet refuses the registration, on the ledger, when the predicate holds on a provider's default
-   format, after `foreign-namespace` in the vet's order. It calls `inspectFormats([parsed], lookup)` on
-   the default format 2.9 already parses.
+   format, after `foreign-namespace` in the vet's order. It calls `namesJeffersonComposed([parsed],
+   lookup)`, with the vet's lookup, on the default format 2.9 already parses.
 
 Its requirement is `statusline`, "`$notice` is shown only by the notice instrument"; its fault row is
-D13's `notice-outside`. Its five cases are task 5.7's.
+D13's `notice-outside`. Its cases are task 5.7's.
 
 **Not an ADR.** The rule lasts a single release, and `AGENTS.md`'s “Where decisions live” sends a reason
 that outlives a change to `docs/adr/` and a reason that does not to this design.
