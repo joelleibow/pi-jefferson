@@ -1,7 +1,7 @@
 /**
  * The published contract at `pi-jefferson/instruments`: the two messages a provider posts on pi's
- * bus, the declaration each of its instruments carries, and the channels' names as string
- * literals.
+ * bus, the variables and declaration each of its instruments carries, and the channels' names as
+ * string literals.
  *
  * Type declarations only, and it imports only `data/field-value.ts`, which is types only (design
  * 1, 3; Joel's types-only ruling). A runtime statement here would force every provider to carry
@@ -20,37 +20,70 @@ export type RegistrationChannel = "jefferson:registration";
 export type UpdateChannel = "jefferson:update";
 
 /**
- * A format set a reading chooses: the variable the chosen text fills, the values its texts may name,
- * the reading that picks a text by its key, and one default text per key.
+ * A variable whose text a reading chooses: the reading that picks a kind's text by its key, the
+ * values that text may name, and one default text per kind (design D4, D18).
  */
-export type ComposedFormat<R> = {
-  variable: string;
-  variables: Readonly<Record<string, (readings: R) => string | undefined>>;
+export type ComposedSet<R> = {
   select: (readings: R) => string | undefined;
+  values: Readonly<Record<string, (readings: R) => string | undefined>>;
   formats: Readonly<Record<string, string>>;
 };
 
-/** The declaration a provider writes, over the readings its functions receive. */
-export type ContractDeclaration<R> = {
+/**
+ * One variable, over the readings its functions receive: its text, the named forms of it, the number
+ * a bar may draw, and the colour it owns. A composed variable carries none of those, so the two
+ * halves are exclusive (design D3, D4).
+ */
+export type ContractVariable<R> = { foreground?: (value: string) => string | undefined } & (
+  | {
+    text: (readings: R) => string | undefined;
+    forms?: Readonly<Record<string, (readings: R) => string | undefined>>;
+    number?: (readings: R) => number | null | undefined;
+    composed?: never;
+  }
+  | { composed: ComposedSet<R>; text?: never; forms?: never; number?: never }
+);
+
+/** A variable a provider declares, over its own fields. */
+export type VariableDeclaration = ContractVariable<ReadingsView>;
+
+/** The declaration a provider writes for one of its instruments. */
+export type ProvidedDeclaration = {
   name: string;
-  variables: Readonly<Record<string, (readings: R) => string | undefined>>;
   defaultFormat: string;
   defaultLabel?: string;
-  /** Named forms of a variable: `$saved|short` renders `variableForms.saved.short`. */
-  variableForms?: Readonly<Record<string, Readonly<Record<string, (readings: R) => string | undefined>>>>;
-  /** `$bar`'s fill as a percentage: `null` draws the track unfilled, `undefined` is unknown. */
-  bar?: (readings: R) => number | null | undefined;
   /** Whether the instrument takes the columns its row leaves. */
   fills?: boolean;
-  /** A foreground theme token for a variable, chosen from the text the variable arrived as. */
-  variableFg?: Readonly<Record<string, (value: string) => string | undefined>>;
-  composed?: ComposedFormat<R>;
-  /** The options a user may configure beyond format, style and label. */
+  /** The keys a user may configure beyond format, style and label. */
   options?: readonly ("formats" | "thresholds" | "fill")[];
 };
 
-/** A provided instrument's declaration: the contract's declaration over the provider's view. */
-export type ProvidedDeclaration = ContractDeclaration<ReadingsView>;
+/**
+ * Every character a format's name grammar reads: the letters, the digits and the underscore. A name
+ * a format cannot spell would be a variable nothing could ever render, so the contract refuses it
+ * before the provider runs (M31).
+ */
+export type NameCharacter =
+  | "a" | "b" | "c" | "d" | "e" | "f" | "g" | "h" | "i" | "j" | "k" | "l" | "m"
+  | "n" | "o" | "p" | "q" | "r" | "s" | "t" | "u" | "v" | "w" | "x" | "y" | "z"
+  | "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I" | "J" | "K" | "L" | "M"
+  | "N" | "O" | "P" | "Q" | "R" | "S" | "T" | "U" | "V" | "W" | "X" | "Y" | "Z"
+  | "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "_";
+
+/** Whether every character of a name is one the format language reads. */
+export type Spellable<Name> = Name extends "" ? true
+  : Name extends `${infer Head}${infer Rest}` ? Head extends NameCharacter ? Spellable<Rest> : false
+  : false;
+
+/**
+ * An extension name a format can spell. A literal outside the grammar resolves to `never`, so the
+ * error lands on the `extension:` property a provider writes; a name that arrives as a plain
+ * `string` is accepted, and the runtime refusal is the only check for it (M31).
+ */
+export type SpelledExtension<Extension> = string extends Extension ? Extension
+  : [Extension] extends [""] ? never
+  : Spellable<Extension> extends true ? Extension
+  : never;
 
 /** The names that belong to Jefferson: `jefferson` itself, and every name under `jefferson.`. */
 type ReservedExtension = "jefferson" | `jefferson.${string}`;
@@ -66,12 +99,16 @@ type ProviderExtension<Extension> = [Extract<Extension, ReservedExtension>] exte
 
 /**
  * The registration a provider posts on `jefferson:registration`, typed with the extension name it
- * writes: `Registration<"taiknr">`. A name under `jefferson.` fails the provider's type check.
+ * writes: `Registration<"taiknr">`. A name under `jefferson.` fails the provider's type check, and so
+ * does a name a format cannot spell. Its variables are declared once, here, for the whole extension
+ * (design D4, D9, D15).
  */
 export type Registration<Extension extends ProviderExtension<Extension>> = {
   /** The providing extension's own name, which prefixes every name it registers. */
-  extension: Extension;
+  extension: SpelledExtension<Extension>;
   fields?: Readonly<Record<string, FieldType>>;
+  /** The extension's variables, by bare name: one set, declared once this session (M13). */
+  variables?: Readonly<Record<string, VariableDeclaration>>;
   instruments: readonly ProvidedDeclaration[];
 };
 

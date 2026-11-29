@@ -1,9 +1,15 @@
 /**
  * What a name means, and what has registered: the reserved prefix, the full-name rule, and the
- * registry that holds registrations, answers a lookup, and keeps the watch table.
- * Pure — no bus, no pi (design 6, 8; G9).
+ * registry that holds each extension's variables and instruments, answers the one variable lookup,
+ * and keeps the watch tables. Pure — no bus, no pi (design D9, D12; G9).
  */
 import type { InstrumentDeclaration } from "./components/instruments/instrument.ts";
+import {
+  splitVariableKey,
+  variableKey,
+  type Answer,
+  type InternalVariable,
+} from "./components/variables/variable.ts";
 
 /** The first part of every name Jefferson's own instruments carry. */
 const OWN_NAMESPACE = "jefferson";
@@ -25,38 +31,69 @@ export interface Registry {
   /** The declaration registered under a full name, or `undefined`. Own keys only. */
   instrument(name: string): InstrumentDeclaration | undefined;
   /**
-   * Commit a registration the listener validated: each declaration under its full name, the
-   * extension marked as registered, and each accepted name's watches run once and dropped. It never
-   * refuses — the listener decides — so a duplicate name replaces nothing the listener let through.
+   * What one variable's full name means: the variable a registered extension declares, no such
+   * variable, or a namespace that has not registered. Own keys only, at every level (design D9).
    */
-  accept(extension: string, declarations: readonly InstrumentDeclaration[]): void;
+  variable(name: string): Answer;
+  /**
+   * Commit a registration the listener validated: the extension's mark and its variable set on its
+   * first accepted registration, then every declaration, and only then the watches — so a watch
+   * never reads a format whose variables are not in place yet. It never refuses, because the
+   * listener decides (design D9).
+   */
+  accept(
+    extension: string,
+    variables: Readonly<Record<string, InternalVariable>> | undefined,
+    declarations: readonly InstrumentDeclaration[],
+  ): void;
   /** Whether this session has an accepted, uncleared registration from the extension. */
   hasRegistration(extension: string): boolean;
   /** Hold `apply` until the name registers, or until the install that asked is released. */
   watch(name: string, apply: (declaration: InstrumentDeclaration) => void): void;
+  /** Hold `apply` until the extension registers, or until the install that asked is released. */
+  watchExtension(extension: string, apply: () => void): void;
   /** Drop every watch: the install whose read made them is gone. */
   releaseWatches(): void;
-  /** Drop every provider's registration and mark, and never a watch (design 19 item 1). */
+  /** Drop every provider's variables, registration and mark, and never a watch (design 19 item 1). */
   clearProvided(): void;
 }
 
 export function createRegistry(): Registry {
   const declarations = new Map<string, InstrumentDeclaration>();
+  const variables = new Map<string, Readonly<Record<string, InternalVariable>>>();
   const registered = new Set<string>();
   const watches = new Map<string, Array<(declaration: InstrumentDeclaration) => void>>();
+  const extensionWatches = new Map<string, Array<() => void>>();
   return {
     instrument(name) {
       return declarations.get(name);
     },
-    accept(extension, accepted) {
-      registered.add(extension);
+    variable(name) {
+      const { extension, name: bare } = splitVariableKey(name);
+      // A bare name is the only spelling of Jefferson's own, and every step asks for an own key, so
+      // `$constructor` and `$taiknr.constructor` are unknown names rather than inherited members.
+      if (variableKey(extension, bare) !== name) return { kind: "unknown" };
+      if (!registered.has(extension)) return { kind: "pending", namespace: extension };
+      const set = variables.get(extension);
+      if (set === undefined || !Object.hasOwn(set, bare)) return { kind: "unknown" };
+      return { kind: "known", full: name, variable: set[bare]! };
+    },
+    accept(extension, acceptedVariables, accepted) {
+      if (!registered.has(extension)) {
+        registered.add(extension);
+        variables.set(extension, acceptedVariables ?? {});
+      }
+      for (const declaration of accepted) declarations.set(declaration.name, declaration);
       for (const declaration of accepted) {
-        declarations.set(declaration.name, declaration);
         const applying = watches.get(declaration.name);
         if (applying === undefined) continue;
         watches.delete(declaration.name);
         for (const apply of applying) apply(declaration);
       }
+      const notified = extensionWatches.get(extension);
+      if (notified === undefined) return;
+      extensionWatches.delete(extension);
+      for (const apply of notified) apply();
     },
     hasRegistration(extension) {
       return registered.has(extension);
@@ -66,8 +103,14 @@ export function createRegistry(): Registry {
       if (held === undefined) watches.set(name, [apply]);
       else held.push(apply);
     },
+    watchExtension(extension, apply) {
+      const held = extensionWatches.get(extension);
+      if (held === undefined) extensionWatches.set(extension, [apply]);
+      else held.push(apply);
+    },
     releaseWatches() {
       watches.clear();
+      extensionWatches.clear();
     },
     clearProvided() {
       for (const name of [...declarations.keys()]) {
@@ -75,6 +118,9 @@ export function createRegistry(): Registry {
       }
       for (const extension of [...registered]) {
         if (extension !== OWN_NAMESPACE) registered.delete(extension);
+      }
+      for (const extension of [...variables.keys()]) {
+        if (extension !== OWN_NAMESPACE) variables.delete(extension);
       }
     },
   };

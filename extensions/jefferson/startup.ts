@@ -44,7 +44,7 @@ export function startUp(pi: ExtensionAPI): void {
     faults,
     fields,
     repaint,
-    own: { extension: "jefferson", instruments: SHIPPED },
+    own: SHIPPED,
   });
 
   // A second pin fact, re-checked with the one below on every pi bump: every theme pi loads carries
@@ -62,7 +62,10 @@ export function startUp(pi: ExtensionAPI): void {
       // A name the registry answers by now is not unknown: a provider's own `session_start` handler
       // may have registered it after the document was read.
       const unknown = latest.unknownNames.filter(name => registry.instrument(name.normalized) === undefined);
-      const warning = acceptedWarning(latest.path, unknown);
+      // A namespace that registered between the read and now is not pending: a provider's own
+      // `session_start` handler may have registered it (design D12).
+      const pending = latest.pendingNamespaces.filter(one => !registry.hasRegistration(one.extension));
+      const warning = acceptedWarning(latest.path, unknown, pending);
       if (warning !== undefined) ctx.ui.notify(warning, "warning");
     }
     // Delivery opens here, and only here: a fault found at any earlier moment waits for this, so a
@@ -132,9 +135,11 @@ export function startUp(pi: ExtensionAPI): void {
       projectTrusted: ctx.isProjectTrusted(),
       theme: ctx.ui.theme,
       resolve: name => registry.instrument(name),
+      variable: name => registry.variable(name),
       fallback: FALLBACK,
       noticeGate: NOTICE_GATE,
       watch: registry.watch,
+      watchExtension: registry.watchExtension,
       report: fault => faults.record(fault),
     });
     latest = configuration;

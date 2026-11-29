@@ -3,7 +3,6 @@ import { DEFAULT_CELL_TEXT, FOUNDATIONAL_OPTIONS, type InstrumentDeclaration } f
 
 export const blank: InstrumentDeclaration = {
   name: "jefferson.default.blank",
-  variables: {},
   defaultFormat: DEFAULT_CELL_TEXT,
   fills: true,
   options: FOUNDATIONAL_OPTIONS,

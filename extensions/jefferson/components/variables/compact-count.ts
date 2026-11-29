@@ -1,4 +1,4 @@
-/** The one number formatter two instruments share: 20.4k-style counts, and the limits that shape them. */
+/** The one number formatter two datum groups share: 20.4k-style counts, and the limits that shape them. */
 const THOUSAND = 1_000;
 const MILLION = 1_000_000;
 const DECIMAL_THOUSANDS_LIMIT = 100_000;

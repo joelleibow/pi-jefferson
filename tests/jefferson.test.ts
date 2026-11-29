@@ -242,7 +242,7 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/components/row/width-plan.ts", ["planRow"]],
     [
       "../extensions/jefferson/components/instruments/instrument-binding.ts",
-      ["adaptProvidedDeclaration", "containProvided", "describeValue", "instrumentBindings"],
+      ["adaptProvidedDeclaration", "adaptProvidedVariables", "containProvided", "describeValue", "instrumentBindings"],
     ],
     ["../extensions/jefferson/data/field-value.ts", []],
     ["../extensions/jefferson/data/notice.ts",
@@ -251,7 +251,8 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/data/session-data-feed.ts", ["feedSessionData"]],
     ["../extensions/jefferson/data/session-data-store.ts", ["createSessionDataStore"]],
     ["../extensions/jefferson/format.ts",
-      ["collapse", "foregroundCheck", "parseFormat", "resolveFormat", "resolvePlain", "validateStyle"]],
+      ["collapse", "foregroundCheck", "inspectFormats", "namesJeffersonComposed", "parseFormat", "parsePlain",
+        "providerNameFault", "resolveFormat", "resolvePlain", "validateStyle"]],
     ["../extensions/jefferson/faults.ts", ["createFaultLedger"]],
     ["../extensions/jefferson/instrument-contract.ts", []],
     ["../extensions/jefferson/registration.ts", ["createRegistry", "isProvidedName", "normalizeName"]],
@@ -259,8 +260,19 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/footer-setup.ts", ["installFooter"]],
     ["../extensions/jefferson/startup.ts", ["startUp"]],
     ["../extensions/jefferson/components/instruments/instrument.ts",
-      ["BAR_OPTIONS", "DEFAULT_CELL_TEXT", "FOUNDATIONAL_OPTIONS"]],
-    ["../extensions/jefferson/components/instruments/compact-count.ts", ["compactCount"]],
+      ["DEFAULT_CELL_TEXT", "FOUNDATIONAL_OPTIONS", "OFFERED_OPTIONS"]],
+    ["../extensions/jefferson/components/variables/variable.ts", ["splitVariableKey", "variableKey"]],
+    ["../extensions/jefferson/components/variables/compact-count.ts", ["compactCount"]],
+    ["../extensions/jefferson/components/variables/model.ts", ["modelVariables"]],
+    ["../extensions/jefferson/components/variables/thinking.ts", ["thinkingVariables"]],
+    ["../extensions/jefferson/components/variables/context.ts", ["contextVariables"]],
+    ["../extensions/jefferson/components/variables/tokens.ts", ["tokensVariables"]],
+    ["../extensions/jefferson/components/variables/cost.ts", ["costVariables"]],
+    ["../extensions/jefferson/components/variables/session.ts", ["sessionVariables"]],
+    ["../extensions/jefferson/components/variables/path.ts", ["pathVariables"]],
+    ["../extensions/jefferson/components/variables/branch.ts", ["branchVariables"]],
+    ["../extensions/jefferson/components/variables/status.ts", ["statusVariables"]],
+    ["../extensions/jefferson/components/variables/notice.ts", ["noticeVariables"]],
     ["../extensions/jefferson/components/instruments/blank.ts", ["blank"]],
     ["../extensions/jefferson/components/instruments/model.ts", ["model"]],
     ["../extensions/jefferson/components/instruments/thinking.ts", ["thinking"]],
@@ -273,7 +285,7 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/components/instruments/status.ts", ["status"]],
     ["../extensions/jefferson/components/instruments/notice.ts", ["NOTICE_SECONDS", "notice"]],
     ["../extensions/jefferson/shipped.ts", ["FALLBACK", "NOTICE_GATE", "SHIPPED"]],
-    ["../extensions/jefferson/components/visuals/bar.ts", ["drawBar"]],
+    ["../extensions/jefferson/components/visuals/bar.ts", ["drawBar", "percentDrawn"]],
     ["../extensions/jefferson/components/visuals/timed.ts", ["timed"]],
     ["../extensions/jefferson/thresholds.ts", ["DEFAULT_THRESHOLDS", "layerThreshold", "readThresholds", "stateAt"]],
   ];
@@ -550,7 +562,7 @@ test("disposing a footer then replacing the session releases the first install o
 test("configured formats, styles and a width-taking bar render end to end", async (t) => {
   const agentDir = useTempAgentDir(t);
   writeAgentDocument(agentDir, {
-    instruments: { model: { label: "", format: "🧠: $model from $provider", style: { fg: "accent" } }, context: { label: "", format: "$percent $bar", style: { fg: "accent" } } },
+    instruments: { model: { label: "", format: "🧠: $model from $provider", style: { fg: "accent" } }, context: { label: "", format: "$contextPercent $bar(contextPercent)", style: { fg: "accent" } } },
     rows: [[{ instrument: "model" }, { instrument: "context" }]],
   });
   const session = await harness().start({ model: { provider: "anthropic", id: "claude-opus-4" }, contextUsage: { tokens: 86400, percent: 43.2, contextWindow: 200000 } });
@@ -629,7 +641,7 @@ for (const reason of ["new", "resume", "fork", "reload"]) {
     writeAgentDocument(agentDir, {
       instruments: {
         path: { label: "" }, model: { label: "", format: "$model" },
-        tokens: { label: "" }, cost: { label: "" }, thinking: { format: "$level", label: "" },
+        tokens: { label: "" }, cost: { label: "" }, thinking: { format: "$thinking", label: "" },
       },
       rows: [Array.from({ length: 10 }, (_, index) => ({ instrument: ["path", "model", "tokens", "cost", "thinking"][index % 5] }))],
     });
@@ -711,7 +723,7 @@ test("Joel's top row puts the working directory at the left and two instruments 
 test("Joel's second row keeps its thirds, with a real bar", async (t) => {
   const agentDir = useTempAgentDir(t);
   writeAgentDocument(agentDir, {
-    instruments: { context: { label: "", format: "$percent $bar" } },
+    instruments: { context: { label: "", format: "$contextPercent $bar(contextPercent)" } },
     rows: [[{ instrument: "blank" }, { instrument: "blank" }, { instrument: "context", align: "right" }]],
   });
   const session = await harness().start({ contextUsage: { tokens: 86400, percent: 43.2, contextWindow: 200000 } });
@@ -733,7 +745,7 @@ test("Joel's second row keeps its thirds, with a real bar", async (t) => {
 test("a bar takes only what its own cell leaves, and draws nothing with no room", async (t) => {
   const agentDir = useTempAgentDir(t);
   writeAgentDocument(agentDir, {
-    instruments: { path: { label: "" }, context: { label: "", format: "$percent $bar" } },
+    instruments: { path: { label: "" }, context: { label: "", format: "$contextPercent $bar(contextPercent)" } },
     rows: [[{ instrument: "path" }, { instrument: "context" }]],
   });
   const root = mkdtempSync(join(tmpdir(), "jefferson-bar-"));

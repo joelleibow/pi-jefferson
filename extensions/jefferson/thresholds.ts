@@ -62,16 +62,15 @@ export function layerThreshold<S extends object>(top: S, threshold: S): S {
 
 /**
  * The state in force at one reading: the last of the ascending list whose `activeAt` is at or below
- * it, or `undefined` for the top level. A reading the host has not reported, or has no estimate
- * for, counts as 0 here and only here; a negative one sits below every threshold
- * (owner-rulings.md, 2026-11-25, "unknown is always 0").
+ * it, or `undefined` for the top level. The reading is already normalised, by `percentDrawn` in
+ * `components/visuals/bar.ts`, which is the one home of "unknown and out of range are 0 and 100"
+ * (design D7; statusline, "A threshold compares the bar's own reading").
  */
 export function stateAt<E extends { readonly activeAt: number }>(
-  honoured: readonly E[], reading: number | null | undefined,
+  honoured: readonly E[], reading: number,
 ): E | undefined {
-  const value = reading ?? 0;
   let chosen: E | undefined;
-  for (const threshold of honoured) if (threshold.activeAt <= value) chosen = threshold;
+  for (const threshold of honoured) if (threshold.activeAt <= reading) chosen = threshold;
   return chosen;
 }
 

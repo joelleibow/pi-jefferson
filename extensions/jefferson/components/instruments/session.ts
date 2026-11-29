@@ -1,10 +1,9 @@
 /** The session instrument: the name the session was given. */
-import { FOUNDATIONAL_OPTIONS, type InstrumentDeclaration } from "./instrument.ts";
+import { OFFERED_OPTIONS, type InstrumentDeclaration } from "./instrument.ts";
 
 export const session: InstrumentDeclaration = {
   name: "jefferson.default.session",
-  variables: { name: readings => readings.sessionName },
-  defaultFormat: "$name",
+  defaultFormat: "$sessionName",
   defaultLabel: "Session:",
-  options: FOUNDATIONAL_OPTIONS,
+  options: OFFERED_OPTIONS,
 };
