@@ -2035,6 +2035,58 @@ test("A dot and a name after it", () => {
     '"model"\'s format names a variable more than one namespace deep: "$taiknr.a.b"');
 });
 
+test("A held instrument's own rules are judged at the read", () => {
+  // A key the parse alone decides is judged whatever namespace the formats name: `fill` needs a bar,
+  // and a document that says otherwise is rejected while the provider is still pending, in either
+  // order (design D8, D12; the defect this case was written for accepted it silently forever).
+  const held = readAwaiting({
+    instruments: { thinking: { format: "$thinking $taiknr.saved", fill: { fg: "accent" } } },
+    rows: [[{ instrument: "thinking" }]],
+  });
+  assert.match(held.configuration.warning ?? "", /instrument "thinking"'s fill needs a bar/,
+    "pending: the document is rejected, not held");
+
+  rejected({ instruments: { thinking: { format: "$thinking $taiknr.saved", fill: { fg: "accent" } } } },
+    'instrument "thinking"\'s fill needs a bar');
+
+  const offered = readAwaiting({
+    instruments: { thinking: { format: "$thinking $taiknr.saved", bogus: 1 } },
+    rows: [[{ instrument: "thinking" }]],
+  });
+  assert.match(offered.configuration.warning ?? "",
+    /instrument "thinking" carries an option its declaration does not have: "bogus"/,
+    "a key no declaration offers is judged at the read too");
+});
+
+test("A held notice keeps its seconds and opens the notice path", () => {
+  // The notice's `seconds` is the reader's share, so it is recorded for a held instrument as for an
+  // installed one, and a held `notice` still opens the notice path at install (design D12).
+  const { configuration } = readAwaiting({
+    instruments: { notice: { seconds: 8, format: "$notice $taiknr.saved" } },
+    rows: [[{ instrument: "notice" }]],
+  });
+  assert.equal(configuration.warning, undefined);
+  assert.equal(configuration.noticeSeconds, 8, "the held notice's own seconds");
+});
+
+test("A provided instrument naming a second pending namespace binds once both register", () => {
+  // The join learns the second namespace when the first registration arrives: the instrument waits
+  // on it too, the warning names it, and the row renders once it lands (design D12).
+  const { configuration, registry } = readAwaiting({
+    instruments: { "taiknr.savings": { label: "", format: "$taiknr.saved $other.y" } },
+    rows: [[{ instrument: "taiknr.savings" }]],
+  });
+  assert.equal(firstText(configuration), DEFAULT_CELL_TEXT, "nothing registered yet");
+  registry.accept("taiknr", { saved: { text: () => "$4.10" } }, [
+    { name: "taiknr.savings", defaultFormat: "Savings: $taiknr.saved", options: FOUNDATIONAL_OPTIONS },
+  ]);
+  assert.equal(firstText(configuration), DEFAULT_CELL_TEXT, "one namespace is still pending");
+  assert.deepEqual(configuration.pendingNamespaces, [{ written: "taiknr.savings", extension: "other" }],
+    "the warning names the namespace still missing");
+  registry.accept("other", { y: { text: () => "Y" } }, []);
+  assert.equal(firstText(configuration), "$4.10 Y", "both registered: the held instrument binds");
+});
+
 test("Two extensions, in either order", () => {
   // The join waits for the last key it needs, so the order two providers post in changes nothing.
   for (const order of [["a", "b"], ["b", "a"]] as const) {
@@ -2369,14 +2421,18 @@ test("A notice beside a provider's composed variable", () => {
     "the refusal names the notice, never the second composed variable");
   assert.deepEqual(before.reported, [], "a rejected document records nothing");
 
+  // The after order is the same order: `$notice` is a bare name, so it is judged at the read even
+  // while the instrument's other names are pending, and the document is rejected before it installs
+  // (design D20's caller 1).
   const after = readAwaiting({
     instruments: { thinking: { format: "$taiknr.state $notice" } },
     rows: [[{ instrument: "thinking" }]],
   });
-  assert.equal(after.configuration.warning, undefined, "the read holds it while taiknr is pending");
+  assert.match(after.configuration.warning ?? "",
+    /instrument "thinking"'s format names \$notice, which only the notice instrument shows/,
+    "pending: the document is rejected all the same");
   after.registry.accept("taiknr", composedProvider, []);
-  assert.deepEqual(after.reported.map(fault => fault.kind), ["notice-outside"],
-    "the join refuses it alone, out of order as the rule says");
+  assert.deepEqual(after.reported, [], "an accepted document records nothing, and this one never installed");
 });
 
 test("A provided instrument naming the notice beside its composed variable", () => {

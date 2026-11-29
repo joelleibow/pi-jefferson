@@ -28,7 +28,7 @@ import {
 import type { InstrumentDeclaration } from "./components/instruments/instrument.ts";
 import { ALIGNMENTS, DISTRIBUTIONS, type Cell, type CellAlign, type Row } from "./components/row/row.ts";
 import type { ComposedSet } from "./instrument-contract.ts";
-import type { VariableLookup } from "./components/variables/variable.ts";
+import { splitVariableKey, type VariableLookup } from "./components/variables/variable.ts";
 import type { Fault } from "./faults.ts";
 import {
   foregroundCheck,
@@ -159,7 +159,8 @@ interface Refusal {
 /** What reading one instrument's settings answered. */
 type SettingsOutcome =
   | Refusal
-  | { readonly pending: readonly string[] }
+  /** Held for the join: the namespaces it waits on, and the reader's share it already earned. */
+  | { readonly pending: readonly string[]; readonly seconds?: number; readonly overFour?: string }
   | {
     readonly settings: InstrumentSettings;
     readonly seconds?: number;
@@ -368,31 +369,79 @@ function settingsFor(
   const topParsed = top.values.parsed ?? defaultParsed;
   const states: Parsed[] = [topParsed,
     ...(honoured ?? []).map(threshold => threshold.settings.parsed ?? topParsed)];
-  // A name in an extension's namespace may still be pending, so the parts that depend on that
-  // registration wait for the join; the document's own names are all judged here (design D12).
-  const pending = [...new Set(states.flatMap(state => state.pending))];
-  if (pending.length > 0) return { pending };
-
   const inspected = inspectFormats(states, source.variable);
   // The extensions an instrument's formats name, read from the names and not the inspector's answer:
-  // an answer that refuses still names them, and the channel turns on that (design D8, D12).
+  // an answer that refuses still names them, and the join keys on them (design D8, D12).
   const namespaces = [...new Set(states
     .flatMap(state => state.names)
     .filter(name => name.includes("."))
-    .map(name => name.slice(0, name.indexOf("."))))];
+    .map(name => splitVariableKey(name).extension))];
+  // How one fault reaches a reader: `own` is the channel the instrument's kind takes whatever its
+  // formats name, and every fault that needs no provider is judged on it below, before any name can
+  // be pending. `channel` is the one D12's check uses, where a named extension's answer is the
+  // question (design D8, D13).
+  const own: Channel = provided ? "instrument" : "document";
   const channel: Channel = provided || namespaces.length > 0 ? "instrument" : "document";
+  // Whether any state's format draws a bar, read from the parses rather than the inspector's answer:
+  // an answer that refuses still leaves the bar question open, and this one cannot.
+  const drawsBar = states.some(state => state.bar !== undefined);
 
   // `$notice` is shown by the notice instrument alone, and the rule is judged before the inspector's
   // answer so it comes first in either load order: Jefferson's own instrument rejects the document,
-  // and a provided one is refused alone (design D20).
+  // and a provided one is refused alone. `$notice` is a bare name, so this holds while the
+  // instrument's other names are still pending (design D20's caller 1).
   if (declaration.name !== source.noticeGate.name && namesJeffersonComposed(states, source.variable)) {
-    return refuse(provided ? "instrument" : "document", "notice-outside",
+    return refuse(own, "notice-outside",
       `${provided ? `${quoted}'s` : `${subject}'s`} format names $notice, which only the notice instrument shows${consequence}`);
   }
+  if ("refused" in inspected && inspected.refused === "second-bar") {
+    return refuse(own, "second-bar", `${subject} draws two bars: ${inspected.second}`);
+  }
+
+  // The key policy: a key the declaration does not offer is refused with the unknown-option
+  // sentence, and a key it offers is refused when no format supports it (design D8). Two of the
+  // three conditional keys need only the parse, so they are judged here, where a held instrument
+  // cannot hide them; `formats` needs a composed variable, which D12's check answers below.
+  const statesWithKeys: Array<{ keys: readonly string[]; place: string }> = [
+    { keys: top.values.keys, place: subject },
+    ...(honoured ?? []).map((threshold, index) => ({
+      keys: threshold.settings.keys,
+      place: thresholdPlace(provided ? quoted : subject, index + 1),
+    })),
+  ];
+  let writesFormats: string | undefined;
+  for (const [index, state] of statesWithKeys.entries()) {
+    for (const key of state.keys) {
+      if (index > 0 && key === "thresholds") {
+        return refuse(own, "settings-option", say("carries a thresholds list inside a threshold", state.place));
+      }
+      if (!declaration.options.includes(key)) {
+        return refuse(own, "settings-option", provided
+          ? say(`is configured with ${JSON.stringify(key)}, which the instrument does not declare`, state.place)
+          : say(`carries an option its declaration does not have: ${JSON.stringify(key)}`, state.place));
+      }
+      if ((key === "thresholds" || key === "fill") && !drawsBar) {
+        return refuse(own, "option-without-format",
+          `${state.place}'s ${key} ${key === "thresholds" ? "need" : "needs"} a bar${consequence}`);
+      }
+      if (key === "formats" && writesFormats === undefined) writesFormats = state.place;
+    }
+  }
+
+  // A name in an extension's namespace may still be pending, so the parts that depend on that
+  // registration wait for the join. The instrument is held with the reader's share it already
+  // earned, because the join keeps only its settings (design D12).
+  const pending = [...new Set(states.flatMap(state => state.pending))];
+  if (pending.length > 0) {
+    return {
+      pending,
+      ...(seconds === undefined ? {} : { seconds }),
+      ...(overFour === undefined ? {} : { overFour }),
+    };
+  }
+
   if ("refused" in inspected) {
-    return inspected.refused === "second-bar"
-      ? refuse(channel, "second-bar", `${subject} draws two bars: ${inspected.second}`)
-      : refuse(channel, "second-composed", `${subject} names two composed variables: ${inspected.second}`);
+    return refuse(channel, "second-composed", `${subject} names two composed variables: ${inspected.second}`);
   }
 
   // The one provider-dependent check: every name in an extension's namespace, and the `|name` after
@@ -406,35 +455,10 @@ function settingsFor(
 
   const composed = inspected.composed;
   const set = composedSetOf(composed, source.variable);
-  const drawsBar = inspected.bar !== undefined;
-
-  // The key policy: a key the declaration does not offer is refused with the unknown-option
-  // sentence, and a key it offers is refused when no format supports it (design D8).
-  const statesWithKeys: Array<{ keys: readonly string[]; place: string }> = [
-    { keys: top.values.keys, place: subject },
-    ...(honoured ?? []).map((threshold, index) => ({
-      keys: threshold.settings.keys,
-      place: thresholdPlace(provided ? quoted : subject, index + 1),
-    })),
-  ];
-  for (const [index, state] of statesWithKeys.entries()) {
-    for (const key of state.keys) {
-      if (index > 0 && key === "thresholds") {
-        return refuse(channel, "settings-option", say("carries a thresholds list inside a threshold", state.place));
-      }
-      if (!declaration.options.includes(key)) {
-        return refuse(channel, "settings-option", provided
-          ? say(`is configured with ${JSON.stringify(key)}, which the instrument does not declare`, state.place)
-          : say(`carries an option its declaration does not have: ${JSON.stringify(key)}`, state.place));
-      }
-      if ((key === "thresholds" || key === "fill") && !drawsBar) {
-        return refuse(channel, "option-without-format",
-          `${state.place}'s ${key} ${key === "thresholds" ? "need" : "needs"} a bar${consequence}`);
-      }
-      if (key === "formats" && set === undefined) {
-        return refuse(channel, "option-without-format", `${state.place}'s formats need a composed variable${consequence}`);
-      }
-    }
+  // `formats` keys a composed variable's kinds, and the composed variable may be the name that was
+  // pending: the question is answered here, once a composed variable is in hand or known to be none.
+  if (writesFormats !== undefined && set === undefined) {
+    return refuse(channel, "option-without-format", `${writesFormats}'s formats need a composed variable${consequence}`);
   }
 
   /** One state's kind texts, parsed against the composed variable's values, or `undefined`. */
@@ -540,6 +564,13 @@ function readInstruments(
       reading.faults.push({ scope: normalized, kind: outcome.refuses.kind, part: outcome.refuses.part });
       continue;
     }
+    // The reader's share is recorded before the instrument is placed or held: a held notice's
+    // `seconds` opens the notice path at install, and the join keeps only its settings (design D12).
+    // The count's sentence moves only for settings this name accepted (design DEC-11).
+    if (outcome.seconds !== undefined) declaredSeconds.set(normalized, outcome.seconds);
+    if (outcome.overFour !== undefined) {
+      reading.faults.push({ scope: normalized, kind: "thresholds-over-four", part: outcome.overFour });
+    }
     if ("pending" in outcome) {
       // The instrument is held on the namespaces it waits for: its settings are read again at the
       // join, when the registration that answers them is in hand.
@@ -549,11 +580,6 @@ function readInstruments(
       continue;
     }
     configured.set(normalized, outcome.settings);
-    if (outcome.seconds !== undefined) declaredSeconds.set(normalized, outcome.seconds);
-    // The count's sentence moves only for settings this name accepted (design DEC-11).
-    if (outcome.overFour !== undefined) {
-      reading.faults.push({ scope: normalized, kind: "thresholds-over-four", part: outcome.overFour });
-    }
   }
   return { configured, declaredSeconds };
 }
@@ -640,7 +666,9 @@ function normalizeRow(
     if (cells.length < MAX_CELLS) {
       const resolved = declaration !== undefined && !held ? declaration : source.fallback;
       const holder = { current: bind(resolved) };
-      cells.push({ name: resolved.name, holder, align });
+      // A held instrument keeps its own name, which is the name the notice gate compares, so a held
+      // `notice` still opens the notice path at install (design D12).
+      cells.push({ name: held && declaration !== undefined ? declaration.name : resolved.name, holder, align });
       // An entry naming an instrument that is held joins its watch: when the key arrives, this
       // read's bind fills the holder (design D9, D12).
       if ((declaration === undefined || held) && !refused) {
@@ -746,9 +774,22 @@ function normalizeDocument(
         source.report({ scope: name, kind: outcome.refuses.kind, part: outcome.refuses.part });
         return;
       }
-      // The read waits on every pending namespace already, so a join cannot answer pending again:
-      // a registration that arrived answers exactly the namespaces it was waited on for.
-      if ("pending" in outcome) return;
+      // A registration can answer the namespace that brought the join and leave another still
+      // pending — an instrument naming two of an extension's sibling namespaces does exactly that
+      // — so the instrument waits on each new one and the join runs again when it lands (design
+      // D12). The namespace is named in the startup warning from here, where it is first known.
+      if ("pending" in outcome) {
+        for (const namespace of outcome.pending) {
+          if (!keys.has(namespace)) {
+            keys.add(namespace);
+            source.watchExtension(namespace, release(namespace));
+          }
+          if (!reading.pendingNamespaces.some(one => one.written === written && one.extension === namespace)) {
+            reading.pendingNamespaces.push({ written, extension: namespace });
+          }
+        }
+        return;
+      }
       configured.set(name, outcome.settings);
       const bound = bind(declaration);
       for (const holder of reading.holders.get(name) ?? []) holder.current = bound;
