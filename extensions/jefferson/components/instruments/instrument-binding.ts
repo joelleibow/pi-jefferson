@@ -167,23 +167,29 @@ export function adaptProvidedVariables(
     const subject = (insert = ""): string => `${extension}'s variable ${name}${insert}`;
 
     /**
+     * What one provider call answered: the value, or the fault that answered instead of it. A throw
+     * and a promise are told apart because a number's two answers differ — a throw is unknown, and a
+     * promise is no number (design D7).
+     */
+    type Called = { readonly value: unknown } | { readonly fault: "throw" | "promise" };
+    /**
      * The provider's call, and only it, inside the guard: classifying what it returned runs outside,
      * so a `then` getter that throws is the outer boundary's to catch (design D13).
      */
-    const call = (insert: string, run: () => unknown): { readonly value: unknown } | undefined => {
+    const call = (insert: string, run: () => unknown): Called => {
       let value: unknown;
       try {
         value = run();
       } catch {
         record({ scope, kind: "throw", part: `${subject(insert)} threw` });
-        return undefined;
+        return { fault: "throw" };
       }
       if ((typeof value === "object" && value !== null || typeof value === "function")
         && typeof (value as { then?: unknown }).then === "function") {
         // The rejection is observed, so a provider's promise cannot take pi down with it.
         (value as { then(onFulfilled: undefined, onRejected: () => void): void }).then(undefined, () => {});
         record({ scope, kind: "promise", part: `${subject(insert)} returned a promise` });
-        return undefined;
+        return { fault: "promise" };
       }
       return { value };
     };
@@ -191,7 +197,7 @@ export function adaptProvidedVariables(
     /** A member that must answer text or nothing; `undefined` is unknown, not a fault (M8). */
     const text = (insert: string, run: () => unknown): string | undefined => {
       const called = call(insert, run);
-      if (called === undefined) return undefined;
+      if ("fault" in called) return undefined;
       if (called.value === undefined || typeof called.value === "string") return called.value;
       record({
         scope, kind: "wrong-type",
@@ -218,7 +224,7 @@ export function adaptProvidedVariables(
           foreground: (value: string, theme: Theme): ThemeColor | undefined => {
             const colour = member.foreground as (value: string) => unknown;
             const called = call("'s foreground", () => colour(value));
-            if (called === undefined) return undefined;
+            if ("fault" in called) return undefined;
             const token = called.value;
             if (token === undefined) return undefined;
             if (typeof token !== "string") {
@@ -257,7 +263,9 @@ export function adaptProvidedVariables(
       ...(number === undefined ? {} : {
         number: (): number | null | undefined => {
           const called = call("'s number", () => number(view()));
-          if (called === undefined) return undefined;
+          // A throw leaves the bar unknown; a promise, a value that is no number and a non-finite
+          // number all draw 0, which is the difference the two answers carry (design D7).
+          if ("fault" in called) return called.fault === "throw" ? undefined : null;
           const value = called.value;
           if (value === undefined || value === null) return value;
           if (typeof value === "number" && Number.isFinite(value)) return value;
@@ -272,7 +280,7 @@ export function adaptProvidedVariables(
         foreground: (value: string, theme: Theme): ThemeColor | undefined => {
           const colour = member.foreground as (value: string) => unknown;
           const called = call("'s foreground", () => colour(value));
-          if (called === undefined) return undefined;
+          if ("fault" in called) return undefined;
           const token = called.value;
           if (token === undefined) return undefined;
           if (typeof token !== "string") {

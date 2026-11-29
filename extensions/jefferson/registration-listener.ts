@@ -318,9 +318,12 @@ function vetRegistration(
     if (!name.includes(".")) return registry.variable(name);
     const { extension: owner, name: bare } = splitVariableKey(name);
     if (owner !== extension) return registry.variable(name);
+    // An own name is answered by the arriving set, else by the one the registry already holds, else
+    // by nothing: a namespace the vet is judging is never pending, because the set it will fix is in
+    // hand either way (design D9, D12).
     const held = registry.variable(name);
-    if (held.kind !== "pending" || variables === undefined) return held;
-    return Object.hasOwn(variables, bare)
+    if (held.kind === "known") return held;
+    return variables !== undefined && Object.hasOwn(variables, bare)
       ? { kind: "known", full: name, variable: variables[bare]! }
       : { kind: "unknown" };
   };
@@ -398,7 +401,17 @@ function vetRegistration(
       if (!(error instanceof Error)) throw error;
       return { refusal: {
         scope: name, kind: "unparseable-default-format",
-        part: `${full}'s default format ${error.message}`,
+        part: `${full}'s default ${error.message}`,
+      } };
+    }
+    // A default format naming a name this extension does not provide, or a `|name` that is no form it
+    // declares, is refused before the registration lands, because the set is in hand here (design
+    // D12; D13's provenances for `unparseable-default-format`).
+    const nameFault = providerNameFault([parsed], lookup, [extension]);
+    if (nameFault !== undefined) {
+      return { refusal: {
+        scope: name, kind: "unparseable-default-format",
+        part: `${full}'s default format ${nameFault}`,
       } };
     }
     // A default format names this extension's variables and Jefferson's, and no other extension's,

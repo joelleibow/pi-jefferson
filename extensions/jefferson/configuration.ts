@@ -258,10 +258,18 @@ function settingsFor(
   /** One settings object's values, parsed, or the fault that refuses it. */
   const values = (settings: Readonly<Record<string, unknown>>, place: string): { values: ParsedSettings } | Refusal => {
     const sentence = (text: string): string => say(text, place);
+    /**
+     * A value the settings carry: the two paths word it differently, and each keeps the sentence it
+     * has always written — the provided one says what the entry is configured with, and Jefferson's
+     * own says what its settings have.
+     */
+    const carries = (text: string): string => provided
+      ? say(`is configured with ${text}`, place)
+      : sentence(`has ${text}`);
     let parsed: Parsed | undefined;
     const format = settings.format;
     if (format !== undefined) {
-      if (typeof format !== "string") return refuse(provided ? "instrument" : "document", "settings-format", sentence("has a format that is not a string"));
+      if (typeof format !== "string") return refuse(provided ? "instrument" : "document", "settings-format", carries("a format that is not a string"));
       try {
         parsed = parseFormat(source.variable, format, check);
       } catch (error) {
@@ -271,7 +279,7 @@ function settingsFor(
     }
     let label: string | undefined;
     if (settings.label !== undefined) {
-      if (typeof settings.label !== "string") return refuse(provided ? "instrument" : "document", "settings-label", sentence("has a label that is not a string"));
+      if (typeof settings.label !== "string") return refuse(provided ? "instrument" : "document", "settings-label", carries("a label that is not a string"));
       label = settings.label;
     }
     let style: ThemeStyle | undefined;
@@ -280,7 +288,8 @@ function settingsFor(
         style = validateStyle(settings.style, source.theme);
       } catch (error) {
         if (!(error instanceof Error)) throw error;
-        return refuse(provided ? "instrument" : "document", "settings-style", sentence(error.message));
+        return refuse(provided ? "instrument" : "document", "settings-style",
+          provided ? say("is configured with a style Jefferson cannot use", place) : sentence(error.message));
       }
     }
     let fill: ThemeStyle | undefined;
@@ -289,20 +298,25 @@ function settingsFor(
         fill = validateStyle(settings.fill, source.theme, "fill");
       } catch (error) {
         if (!(error instanceof Error)) throw error;
-        return refuse(provided ? "instrument" : "document", "settings-fill", sentence(error.message));
+        return refuse(provided ? "instrument" : "document", "settings-fill",
+          provided ? say("is configured with a fill Jefferson cannot use", place) : sentence(error.message));
       }
     }
     let rawFormats: Record<string, string> | undefined;
     const formats = settings.formats;
     if (formats !== undefined) {
       if (typeof formats !== "object" || formats === null || Array.isArray(formats)) {
-        return refuse(provided ? "instrument" : "document", "settings-formats", sentence("has formats that is not an object"));
+        // Each path keeps the sentence it has always written: the provided one says what the entry is
+        // configured with, and Jefferson's own says what its settings carry.
+        return refuse(provided ? "instrument" : "document", "settings-formats",
+          sentence(provided ? "is configured with formats that is not an object" : "has formats that is not an object"));
       }
       rawFormats = {};
       for (const [kind, text] of Object.entries(formats)) {
         if (typeof text !== "string") {
-          return refuse(provided ? "instrument" : "document", "settings-formats-string",
-            sayPossessive(`formats has a kind whose format is not a string: ${JSON.stringify(kind)}`, place));
+          return refuse(provided ? "instrument" : "document", "settings-formats-string", provided
+            ? sentence(`is configured with a formats kind ${JSON.stringify(kind)} whose format is not a string`)
+            : sayPossessive(`formats has a kind whose format is not a string: ${JSON.stringify(kind)}`, place));
         }
         rawFormats[kind] = text;
       }
@@ -384,7 +398,8 @@ function settingsFor(
   if (namespaces.length > 0) {
     const fault = providerNameFault(states, source.variable, namespaces);
     if (fault !== undefined) {
-      return refuse("instrument", "unknown-provider-name", `${provided ? `${quoted}'s` : subject} format ${fault}`);
+      return refuse("instrument", "unknown-provider-name",
+        `${provided ? `${quoted}'s` : subject} format ${fault}${consequence}`);
     }
   }
 
@@ -720,7 +735,10 @@ function normalizeDocument(
   // The join: one watch per key a held instrument waits on, and the callback that empties its set
   // reads the instrument's settings against the lookup as it now stands (design D12).
   const known = new Map<string, InstrumentDeclaration>();
-  for (const [name, keys] of reading.waits) {
+  for (const name of new Set([...reading.waits.keys(), ...reading.holders.keys()])) {
+    // A row's own name is a key of its own: nothing configured it, so the registration that supplies
+    // it is the one thing the placement waits for (design D12).
+    const keys = reading.waits.get(name) ?? new Set([name]);
     const written = reading.writings.get(name) ?? name;
     const join = (): void => {
       const declaration = known.get(name) ?? source.resolve(name);

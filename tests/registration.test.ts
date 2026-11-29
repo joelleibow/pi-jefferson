@@ -9,10 +9,13 @@ import { createEventBus, type EventBus } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
 import type { InstrumentDeclaration } from "../extensions/jefferson/components/instruments/instrument.ts";
-import { adaptProvidedDeclaration } from "../extensions/jefferson/components/instruments/instrument-binding.ts";
+import {
+  adaptProvidedDeclaration, adaptProvidedVariables,
+} from "../extensions/jefferson/components/instruments/instrument-binding.ts";
 import { foregroundCheck } from "../extensions/jefferson/format.ts";
 import type { Readings } from "../extensions/jefferson/data/session-data-store.ts";
 import { createProviderFields } from "../extensions/jefferson/data/provider-fields.ts";
+import type { InternalVariable } from "../extensions/jefferson/components/variables/variable.ts";
 import { createFaultLedger, type Fault } from "../extensions/jefferson/faults.ts";
 import { configurationSource } from "./configuration-source.ts";
 import { fakeTheme } from "./fake-theme.ts";
@@ -22,7 +25,9 @@ import {
 } from "../extensions/jefferson/registration.ts";
 import { readConfiguration } from "../extensions/jefferson/configuration.ts";
 import { DEFAULT_CELL_TEXT } from "../extensions/jefferson/components/instruments/instrument.ts";
-import type { ProvidedDeclaration, Registration, ReadingsView } from "../extensions/jefferson/instrument-contract.ts";
+import type {
+  ProvidedDeclaration, Registration, ReadingsView, VariableDeclaration,
+} from "../extensions/jefferson/instrument-contract.ts";
 import { SHIPPED } from "../extensions/jefferson/shipped.ts";
 import {
   harness, useTempAgentDir, writeAgentDocument, type FakeSession, type Harness,
@@ -31,20 +36,18 @@ import {
 const fgCheck = foregroundCheck(fakeTheme());
 
 /**
- * The registration taiknr posts: one instrument whose one resolver reads the string field `saved`.
- * The field is reported with a value that renders as it was written, so a line proves the report
- * reached the resolver.
+ * The registration taiknr posts: one variable reading the string field `saved`, declared once for the
+ * extension, and one instrument whose default format spells it in taiknr's own namespace. The field is
+ * reported with a value that renders as it was written, so a line proves the report reached the
+ * resolver (design D4, D9).
  */
 const registration: Registration<"taiknr"> = {
   extension: "taiknr",
   fields: { saved: "string" },
-  instruments: [
-    {
-      name: "savings",
-      variables: { saved: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
-      defaultFormat: "Savings: $saved",
-    },
-  ],
+  variables: {
+    saved: { text: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
+  },
+  instruments: [{ name: "savings", defaultFormat: "Savings: $taiknr.saved" }],
 };
 
 /** One report of taiknr's field, as the provider posts it. */
@@ -84,9 +87,10 @@ test("A1 one message registers two instruments", async (t) => {
   const h = harness();
   h.events.emit("jefferson:registration", {
     ...registration,
+    variables: { ...registration.variables, stubs: { text: () => "3" } },
     instruments: [
       ...registration.instruments,
-      { name: "stubs", variables: { stubs: () => "3" }, defaultFormat: "Stubs: $stubs" },
+      { name: "stubs", defaultFormat: "Stubs: $taiknr.stubs" },
     ],
   });
   h.events.emit("jefferson:update", saved("$4.10"));
@@ -186,14 +190,11 @@ test("A1 two reports before one render show both values", async (t) => {
   h.events.emit("jefferson:registration", {
     extension: "taiknr",
     fields: { saved: "string", omitted: "string" },
-    instruments: [{
-      name: "savings",
-      variables: {
-        saved: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined,
-        omitted: (readings: ReadingsView) => typeof readings.omitted === "string" ? readings.omitted : undefined,
-      },
-      defaultFormat: "Saved $saved, omitted $omitted",
-    }],
+    variables: {
+      saved: { text: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
+      omitted: { text: (readings: ReadingsView) => typeof readings.omitted === "string" ? readings.omitted : undefined },
+    },
+    instruments: [{ name: "savings", defaultFormat: "Saved $taiknr.saved, omitted $taiknr.omitted" }],
   });
   h.events.emit("jefferson:update", saved("$4.10"));
   h.events.emit("jefferson:update", { extension: "taiknr", field: "omitted", value: "2k" });
@@ -233,12 +234,14 @@ test("A2 a second claim on a taken name is refused, and the first keeps renderin
   documentShowing(t, [["taiknr.savings", "path"], ["taiknr.stolen"]]);
   const h = harness();
   h.events.emit("jefferson:registration", registration);
+  // A later registration carries no variables: D9 fixes taiknr's set at its first this session, and
+  // the declarations spell the set's names in taiknr's namespace.
   h.events.emit("jefferson:registration", {
     extension: "taiknr",
     fields: { saved: "string" },
     instruments: [
-      { ...registration.instruments[0]!, defaultFormat: "Stolen: $saved" },
-      { name: "stolen", variables: { saved: (readings: ReadingsView) => String(readings.saved) }, defaultFormat: "$saved" },
+      { ...registration.instruments[0]!, defaultFormat: "Stolen: $taiknr.saved" },
+      { name: "stolen", defaultFormat: "$taiknr.saved" },
     ],
   });
   h.events.emit("jefferson:update", saved("$4.10"));
@@ -256,7 +259,7 @@ test("A2 a jefferson claim that is not the kept payload is refused", async (t) =
   // stands between another extension and a name in Jefferson's namespace.
   h.events.emit("jefferson:registration", {
     extension: "jefferson",
-    instruments: [{ name: "path", variables: { path: () => "stolen" }, defaultFormat: "$path" }],
+    instruments: [{ name: "path", defaultFormat: "$path" }],
   });
   const session = await h.start({ cwd });
   const lines = session.lines(80).map(drawn => stripTerminalSequences(drawn).trimEnd());
@@ -323,7 +326,9 @@ test("A2 outside TUI mode a fault is never delivered", async (t) => {
 test("A2 every registration refusal part is exact", async (t) => {
   documentShowing(t, [["model"]]);
   const savings = registration.instruments[0]!;
-  const from = (body: Record<string, unknown>): Record<string, unknown> => ({ extension: "taiknr", ...body });
+  const from = (body: Record<string, unknown>): Record<string, unknown> => ({
+    extension: "taiknr", variables: registration.variables, ...body,
+  });
   const cases: Array<[label: string, send: (events: EventBus) => void, part: string]> = [
     ["registration shape", events => events.emit("jefferson:registration", []),
       "a registration is not an object"],
@@ -339,73 +344,49 @@ test("A2 every registration refusal part is exact", async (t) => {
       'registration from "taiknr" carries no instruments'],
     ["declaration shape", events => events.emit("jefferson:registration", from({ instruments: [5] })),
       'registration from "taiknr" carries an instrument that is not a declaration'],
-    ["no declaration name", events => events.emit("jefferson:registration", from({ instruments: [{ variables: {}, defaultFormat: "" }] })),
+    ["no declaration name", events => events.emit("jefferson:registration", from({ instruments: [{ defaultFormat: "" }] })),
       'registration from "taiknr" carries a declaration with no name'],
     ["a taken name", events => {
       events.emit("jefferson:registration", registration);
-      events.emit("jefferson:registration", registration);
+      // A later registration carries no set, so the taken name is what refuses it.
+      events.emit("jefferson:registration", { extension: "taiknr", instruments: registration.instruments });
     }, '"taiknr.savings" is already registered, so this registration is refused'],
     ["a repeated name", events => events.emit("jefferson:registration", from({ instruments: [savings, savings] })),
       'registration from "taiknr" carries "savings" twice'],
-    ["no resolvers", events => events.emit("jefferson:registration", from({ instruments: [{ name: "savings", defaultFormat: "" }] })),
-      '"taiknr.savings" carries no variables'],
-    ["no default format", events => events.emit("jefferson:registration", from({ instruments: [{ name: "savings", variables: savings.variables }] })),
+    ["no default format", events => events.emit("jefferson:registration", from({ instruments: [{ name: "savings" }] })),
       '"taiknr.savings" carries no default format'],
     ["unparseable default format", events => events.emit("jefferson:registration",
-      from({ instruments: [{ ...savings, defaultFormat: "Spent $spent" }] })),
-      '"taiknr.savings"\'s default format names a variable it does not declare: "$spent"'],
+      from({ instruments: [{ ...savings, defaultFormat: "Spent $taiknr.spent" }] })),
+      '"taiknr.savings"\'s default format names $taiknr.spent, which taiknr does not provide'],
     ["a modifier on the bar", events => events.emit("jefferson:registration",
-      from({ instruments: [{ ...savings, bar: () => 50, defaultFormat: "Savings: $saved $bar|bold" }] })),
-      '"taiknr.savings"\'s default format puts a modifier on "$bar": "|bold"'],
+      from({
+        variables: { ...registration.variables, pct: { text: () => "x", number: () => 50 } },
+        instruments: [{ ...savings, defaultFormat: "Savings: $taiknr.saved $bar(taiknr.pct)|bold" }],
+      })),
+      '"taiknr.savings"\'s default format puts a modifier on "$bar(taiknr.pct)": "|bold"'],
     ["label not a string", events => events.emit("jefferson:registration", from({ instruments: [{ ...savings, defaultLabel: 4 }] })),
       '"taiknr.savings" carries a default label that is not a string'],
-    ["resolver not a function", events => events.emit("jefferson:registration", from({ instruments: [{ ...savings, variables: { saved: 4 } }] })),
-      '"taiknr.savings" carries a variable "saved" that is not a function'],
     ["a fills that is not a boolean", events => events.emit("jefferson:registration",
       from({ instruments: [{ ...savings, fills: "yes" }] })),
       '"taiknr.savings" carries fills Jefferson cannot use'],
-    ["a bar that is not a function", events => events.emit("jefferson:registration",
-      from({ instruments: [{ ...savings, bar: 5 }] })),
-      '"taiknr.savings" carries bar Jefferson cannot use'],
-    ["a form that is not a function", events => events.emit("jefferson:registration",
-      from({ instruments: [{ ...savings, variableForms: { saved: { short: 5 } } }] })),
-      '"taiknr.savings" carries variableForms Jefferson cannot use'],
-    ["a colour that is not a function", events => events.emit("jefferson:registration",
-      from({ instruments: [{ ...savings, variableFg: { saved: 5 } }] })),
-      '"taiknr.savings" carries variableFg Jefferson cannot use'],
-    ["a composed whose select is not a function", events => events.emit("jefferson:registration",
-      from({ instruments: [{ ...savings, composed: { variable: "state", variables: {}, select: 1, formats: {} } }] })),
-      '"taiknr.savings" carries composed Jefferson cannot use'],
     ["options that are not a list of strings", events => events.emit("jefferson:registration",
       from({ instruments: [{ ...savings, options: "formats" }] })),
       '"taiknr.savings" carries options Jefferson cannot use'],
     ["an option Jefferson does not implement", events => events.emit("jefferson:registration",
       from({ instruments: [{ ...savings, options: ["seconds"] }] })),
       '"taiknr.savings" declares the option "seconds", which Jefferson does not implement'],
-    ["formats with no composed set", events => events.emit("jefferson:registration",
-      from({ instruments: [{ ...savings, options: ["formats"] }] })),
-      '"taiknr.savings" declares "formats" without a composed format set'],
-    ["a composed kind Jefferson cannot parse", events => events.emit("jefferson:registration",
-      from({ instruments: [{ ...savings, composed: { variable: "state", variables: {}, select: () => "busy", formats: { busy: "Busy on $nope" } } }] })),
-      '"taiknr.savings" carries a composed format "busy" Jefferson cannot parse'],
     ["a fields that is not a map", events => events.emit("jefferson:registration", from({ fields: "x", instruments: [] })),
       'registration from "taiknr" declares "fields" as "x", which is not string, number or boolean'],
     ["a fields entry named __proto__", events => events.emit("jefferson:registration",
       from({ fields: JSON.parse('{"__proto__":"array"}'), instruments: [] })),
       'registration from "taiknr" declares "__proto__" as "array", which is not string, number or boolean'],
-    ["a variables that is not a map", events => events.emit("jefferson:registration",
-      from({ instruments: [{ name: "savings", variables: "x", defaultFormat: "x" }] })),
-      '"taiknr.savings" carries no variables'],
-    ["a variables entry named __proto__", events => events.emit("jefferson:registration",
-      from({ instruments: [{ ...savings, variables: { ...savings.variables, ...JSON.parse('{"__proto__":5}') } }] })),
-      '"taiknr.savings" carries a variable "__proto__" that is not a function'],
     ["a posted null", events => events.emit("jefferson:registration", null),
       "a registration is not an object"],
     ["field type outside the three", events => events.emit("jefferson:registration", from({ fields: { saved: "array" }, instruments: [] })),
       'registration from "taiknr" declares "saved" as "array", which is not string, number or boolean'],
     ["one field at two types", events => {
-      events.emit("jefferson:registration", from({ fields: { saved: "string" }, instruments: [] }));
-      events.emit("jefferson:registration", from({ fields: { saved: "number" }, instruments: [] }));
+      events.emit("jefferson:registration", { extension: "taiknr", fields: { saved: "string" }, instruments: [] });
+      events.emit("jefferson:registration", { extension: "taiknr", fields: { saved: "number" }, instruments: [] });
     }, 'registration from "taiknr" declares "saved" as both string and number'],
   ];
   for (const [label, send, part] of cases) {
@@ -418,7 +399,7 @@ test("A2 every registration refusal part is exact", async (t) => {
 
 test("A2 a registration whose default format names an undeclared variable is refused and the footer installs, in either order", async (t) => {
   documentShowing(t, [["taiknr.savings"]]);
-  const broken = { ...registration, instruments: [{ ...registration.instruments[0]!, defaultFormat: "Spent $spent" }] };
+  const broken = { ...registration, instruments: [{ ...registration.instruments[0]!, defaultFormat: "Spent $taiknr.spent" }] };
   const orders: Array<[string, (h: Harness) => Promise<FakeSession>]> = [
     ["provider-first", async (h) => {
       h.events.emit("jefferson:registration", broken);
@@ -432,7 +413,7 @@ test("A2 a registration whose default format names an undeclared variable is ref
     const session = await run(harness());
     const messages = session.notified.map(notified => notified.message);
     assert.equal(line(session), placeholder(), `${order}: the entry renders on blank`);
-    const fault = messages.findIndex(message => message.includes('"taiknr.savings"\'s default format names a variable it does not declare: "$spent"'));
+    const fault = messages.findIndex(message => message.includes('"taiknr.savings"\'s default format names $taiknr.spent, which taiknr does not provide'));
     const unknown = messages.findIndex(message => message.includes('row 1: "taiknr.savings" is not a known instrument'));
     assert.equal(fault, messages.length - 1, `${order}: one part, delivered after startup completes`);
     assert.ok(unknown >= 0 && unknown < fault, `${order}: the unknown-name part comes first`);
@@ -447,13 +428,14 @@ function defaultingTo(format: string, extra: Record<string, unknown> = {}): Regi
   };
 }
 
-const NOT_A_COLOUR = '"taiknr.savings"\'s default format names neither a modifier Jefferson implements nor a foreground colour of the theme: "|notacolour"';
+/** D13's second `unknown-provider-name` sentence, after the vet's prefix for a default format. */
+const NOT_A_COLOUR = '"taiknr.savings"\'s default format puts |notacolour after $taiknr.saved, which is no form taiknr declares for it, no modifier and no colour of the theme';
 
 test("C2 a default format naming a name the theme lacks is refused whole, alike in both orders", async (t) => {
   for (const order of ["provider-first", "Jefferson-first"] as const) {
     documentShowing(t, [["model", "taiknr.savings"]]);
     const h = harness();
-    const payload = defaultingTo("Savings: $saved|notacolour");
+    const payload = defaultingTo("Savings: $taiknr.saved|notacolour");
     const send = (): void => void h.events.emit("jefferson:registration", payload);
     const options = { model: { provider: "anthropic", id: "claude-opus-4" } };
     const session = order === "provider-first"
@@ -477,9 +459,10 @@ test("C2b the refusal takes its siblings, its fields and its later reports, in b
     const payload: Registration<"taiknr"> = {
       extension: "taiknr",
       fields: { saved: "string" },
+      variables: { ...registration.variables, stubs: { text: () => "3" } },
       instruments: [
-        { ...registration.instruments[0]!, defaultFormat: "Savings: $saved|notacolour" },
-        { name: "stubs", variables: { stubs: () => "3" }, defaultFormat: "Stubs: $stubs" },
+        { ...registration.instruments[0]!, defaultFormat: "Savings: $taiknr.saved|notacolour" },
+        { name: "stubs", defaultFormat: "Stubs: $taiknr.stubs" },
       ],
     };
     const session = await registeredRow(
@@ -501,7 +484,7 @@ test("C2 a default format naming a name the theme lacks, with no document", asyn
   // No configuration file at all: the default row renders its placeholders and the refusal alone.
   useTempAgentDir(t);
   const h = harness();
-  h.events.emit("jefferson:registration", defaultingTo("Savings: $saved|notacolour"));
+  h.events.emit("jefferson:registration", defaultingTo("Savings: $taiknr.saved|notacolour"));
   const session = await h.start();
   assert.equal(session.lines(80).length, 1, "the default row renders");
   assert.equal(line(session), placeholder(8).repeat(10), "its ten placeholders, and nothing else");
@@ -515,7 +498,7 @@ test("C2 a default format naming a name the theme lacks, with the document rejec
   const path = join(agentDir, "pi-jefferson.json");
   const h = harness();
   const options = { model: { provider: "anthropic", id: "claude-opus-4" } };
-  h.events.emit("jefferson:registration", defaultingTo("Savings: $saved|notacolour"));
+  h.events.emit("jefferson:registration", defaultingTo("Savings: $taiknr.saved|notacolour"));
   const session = await h.start(options);
   await settle();
   assert.deepEqual(session.notified, [
@@ -528,7 +511,7 @@ test("C2 a default format naming a name the theme lacks, with no row naming it",
   documentShowing(t, [["model"]]);
   const h = harness();
   const options = { model: { provider: "anthropic", id: "claude-opus-4" } };
-  h.events.emit("jefferson:registration", defaultingTo("Savings: $saved|notacolour"));
+  h.events.emit("jefferson:registration", defaultingTo("Savings: $taiknr.saved|notacolour"));
   const session = await h.start(options);
   assert.equal(line(session), "Model: anthropic/claude-opus-4");
   await settle();
@@ -614,9 +597,10 @@ test("A2 a bad declaration registers none of its registration's instruments", as
   h.events.emit("jefferson:registration", {
     extension: "taiknr",
     fields: { saved: "string" },
+    variables: { ...registration.variables, stubs: { text: () => "3" } },
     instruments: [
-      { name: "savings", variables: { saved: 4 }, defaultFormat: "Savings: $saved" },
-      { name: "stubs", variables: { stubs: () => "3" }, defaultFormat: "Stubs: $stubs" },
+      { name: "savings", defaultFormat: "Savings: $taiknr.spent" },
+      { name: "stubs", defaultFormat: "Stubs: $taiknr.stubs" },
     ],
   });
   const session = await h.start();
@@ -624,7 +608,7 @@ test("A2 a bad declaration registers none of its registration's instruments", as
   assert.equal(lines[0], placeholder(), "the bad declaration registered nothing of its own");
   assert.equal(lines[2], placeholder(), "and neither did the good one beside it");
   assert.deepEqual(session.notified.at(-1), {
-    message: 'pi-jefferson: "taiknr.savings" carries a variable "saved" that is not a function',
+    message: 'pi-jefferson: "taiknr.savings"\'s default format names $taiknr.spent, which taiknr does not provide',
     type: "warning",
   }, "the first fault is the one part reported");
 
@@ -633,9 +617,10 @@ test("A2 a bad declaration registers none of its registration's instruments", as
   const reversed = harness();
   reversed.events.emit("jefferson:registration", {
     extension: "taiknr",
+    variables: { ...registration.variables, stubs: { text: () => "3" } },
     instruments: [
-      { name: "stubs", variables: { stubs: () => "3" }, defaultFormat: "Stubs: $stubs" },
-      { name: "savings", variables: { saved: 4 }, defaultFormat: "Savings: $saved" },
+      { name: "stubs", defaultFormat: "Stubs: $taiknr.stubs" },
+      { name: "savings", defaultFormat: "Savings: $taiknr.spent" },
     ],
   });
   const refused = await reversed.start();
@@ -647,19 +632,22 @@ test("A2 a bad declaration registers none of its registration's instruments", as
 test("A2 a second registration adds a field and an instrument", async (t) => {
   documentShowing(t, [["taiknr.savings"]]);
   const h = harness();
-  h.events.emit("jefferson:registration", { extension: "taiknr", fields: { saved: "string" }, instruments: [] });
+  // D9 fixes taiknr's set at its first accepted registration this session, so the set rides there
+  // and the later registration adds only a field and an instrument.
+  h.events.emit("jefferson:registration", {
+    extension: "taiknr",
+    fields: { saved: "string" },
+    variables: {
+      saved: { text: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
+      omitted: { text: (readings: ReadingsView) => typeof readings.omitted === "string" ? readings.omitted : undefined },
+    },
+    instruments: [],
+  });
   h.events.emit("jefferson:update", saved("$4.10"));
   h.events.emit("jefferson:registration", {
     extension: "taiknr",
     fields: { omitted: "string" },
-    instruments: [{
-      name: "savings",
-      variables: {
-        saved: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined,
-        omitted: (readings: ReadingsView) => typeof readings.omitted === "string" ? readings.omitted : undefined,
-      },
-      defaultFormat: "Saved $saved, omitted $omitted",
-    }],
+    instruments: [{ name: "savings", defaultFormat: "Saved $taiknr.saved, omitted $taiknr.omitted" }],
   });
   h.events.emit("jefferson:update", { extension: "taiknr", field: "omitted", value: "2k" });
   assert.equal(line(await h.start()), "Saved $4.10, omitted 2k");
@@ -671,11 +659,10 @@ test("A2 a registration with an empty variables map and an empty default format 
   h.events.emit("jefferson:registration", {
     extension: "taiknr",
     fields: { saved: "string" },
-    instruments: [
-      ...registration.instruments,
-      // `{}` and `""` are the contract's own accepted values, not absent keys.
-      { name: "idle", variables: {}, defaultFormat: "Idle" },
-    ],
+    // An empty set is the contract's own accepted value, and a default format that names nothing
+    // needs none of it.
+    variables: {},
+    instruments: [{ name: "idle", defaultFormat: "Idle" }],
   });
   assert.equal(line(await h.start()), "Idle");
 });
@@ -700,7 +687,7 @@ test("A2 a different-type redeclaration is refused and the first stays intact", 
   h.events.emit("jefferson:registration", {
     extension: "taiknr",
     fields: { saved: "number" },
-    instruments: [{ name: "total", variables: { saved: () => "hijacked" }, defaultFormat: "$saved" }],
+    instruments: [{ name: "total", defaultFormat: "$taiknr.saved" }],
   });
   const session = await h.start();
   const lines = session.lines(80).map(drawn => stripTerminalSequences(drawn).trimEnd());
@@ -718,11 +705,10 @@ test("A2 a change made after registering does not reach the render or the check"
   const payload: Registration<"taiknr"> = {
     extension: "taiknr",
     fields: { saved: "string" },
-    instruments: [{
-      name: "savings",
-      variables: { saved: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
-      defaultFormat: "Savings: $saved",
-    }],
+    variables: {
+      saved: { text: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
+    },
+    instruments: [{ name: "savings", defaultFormat: "Savings: $taiknr.saved" }],
   };
   h.events.emit("jefferson:registration", payload);
   h.events.emit("jefferson:update", saved("$4.10"));
@@ -731,9 +717,9 @@ test("A2 a change made after registering does not reach the render or the check"
   // the resolvers by reference (the spec's "A change made after registering").
   const posted = payload.instruments[0]!;
   posted.name = "renamed";
-  posted.defaultFormat = "Hijacked $saved";
+  posted.defaultFormat = "Hijacked $taiknr.saved";
   posted.defaultLabel = "Hijacked:";
-  posted.variables = { saved: () => "hijacked", added: () => "later" };
+  payload.variables = { saved: { text: () => "hijacked" }, added: { text: () => "later" } };   
 
   assert.equal(line(await h.start()), "Savings: $4.10", "what Jefferson renders is what it accepted");
 
@@ -748,17 +734,16 @@ test("A2 a change made after registering does not reach the render or the check"
   const reposted: Registration<"taiknr"> = {
     extension: "taiknr",
     fields: { saved: "string" },
-    instruments: [{
-      name: "savings",
-      variables: { saved: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
-      defaultFormat: "Savings: $saved",
-    }],
+    variables: {
+      saved: { text: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
+    },
+    instruments: [{ name: "savings", defaultFormat: "Savings: $taiknr.saved" }],
   };
   checked.events.emit("jefferson:registration", reposted);
-  reposted.instruments[0]!.variables = { saved: () => "hijacked", added: () => "later" };
+  reposted.variables = { saved: { text: () => "hijacked" }, added: { text: () => "later" } };
   const refused = await checked.start();
   assert.deepEqual(refused.notified, [{
-    message: 'pi-jefferson: "taiknr.savings" is configured with a format naming "$added", which the instrument does not declare; it renders blank',
+    message: 'pi-jefferson: "taiknr.savings"\'s format names a variable Jefferson does not provide: "$added"; it renders blank',
     type: "warning",
   }]);
   assert.equal(line(refused), placeholder(), "and the entry renders the fallback");
@@ -769,7 +754,8 @@ test("A8 jeffersonfan.stats registers through the bus and renders", async (t) =>
   const h = harness();
   h.events.emit("jefferson:registration", {
     extension: "jeffersonfan",
-    instruments: [{ name: "stats", variables: { stats: () => "4" }, defaultFormat: "Fan $stats" }],
+    variables: { stats: { text: () => "4" } },
+    instruments: [{ name: "stats", defaultFormat: "Fan $jeffersonfan.stats" }],
   });
   assert.equal(line(await h.start()), "Fan 4", "the comparison is on the whole first part");
 });
@@ -779,7 +765,7 @@ test("A8 jefferson.custom.mine stays free", () => {
   const registry = createRegistry();
   const listener = createRegistrationListener({
     events, registry, faults: createFaultLedger(), fields: createProviderFields(() => {}), repaint: () => {},
-    own: { extension: "jefferson", instruments: SHIPPED },
+    own: SHIPPED,
   });
   // A held message is not accepted until the handle is handed a theme.
   listener.receiveTheme(fakeTheme());
@@ -981,7 +967,7 @@ test("A3 a format naming an undeclared variable refuses it alone", async (t) => 
   const { session } = settingsDocument(t, { format: "Spent $spent" });
   const started = await session;
   assert.deepEqual(started.notified, [{
-    message: 'pi-jefferson: "taiknr.savings" is configured with a format naming "$spent", which the instrument does not declare; it renders blank',
+    message: 'pi-jefferson: "taiknr.savings"\'s format names a variable Jefferson does not provide: "$spent"; it renders blank',
     type: "warning",
   }]);
   const drawn = line(started);
@@ -1003,18 +989,16 @@ test("A3 a value that is not an object refuses it alone", async (t) => {
 const composed: Registration<"taiknr"> = {
   extension: "taiknr",
   fields: { saved: "string", working: "boolean" },
-  instruments: [{
-    name: "savings",
-    variables: { state: () => undefined },
-    composed: {
-      variable: "state",
-      variables: {},
-      select: (readings: ReadingsView) => readings.working === true ? "busy" : "idle",
-      formats: { busy: "Busy", idle: "Idle" },
+  variables: {
+    state: {
+      composed: {
+        select: (readings: ReadingsView) => readings.working === true ? "busy" : "idle",
+        values: {},
+        formats: { busy: "Busy", idle: "Idle" },
+      },
     },
-    defaultFormat: "$state",
-    options: ["formats"],
-  }],
+  },
+  instruments: [{ name: "savings", defaultFormat: "$taiknr.state", options: ["formats"] }],
 };
 
 test("A3 a provided composed instrument takes the user's formats", async (t) => {
@@ -1029,15 +1013,17 @@ test("A3 a provided composed instrument takes the user's formats", async (t) => 
     const countable: Registration<"taiknr"> = {
       ...composed,
       fields: { saved: "string", working: "boolean", count: "number" },
-      instruments: [{
-        ...composed.instruments[0]!,
-        composed: {
-          variable: "state",
-          variables: { count: (readings: ReadingsView) => typeof readings.count === "number" ? String(readings.count) : undefined },
-          select: (readings: ReadingsView) => readings.working === true ? "busy" : "idle",
-          formats: { busy: "Busy", idle: "Idle" },
+      variables: {
+        state: {
+          composed: {
+            select: (readings: ReadingsView) => readings.working === true ? "busy" : "idle",
+            values: {
+              count: (readings: ReadingsView) => typeof readings.count === "number" ? String(readings.count) : undefined,
+            },
+            formats: { busy: "Busy", idle: "Idle" },
+          },
         },
-      }],
+      },
     };
     const send = (): void => {
       h.events.emit("jefferson:registration", countable);
@@ -1064,19 +1050,19 @@ test("A3 every settings refusal part is exact", async (t) => {
     ["an option the instrument does not take", { width: 20 },
       `"taiknr.savings" is configured with "width", which the instrument does not declare${blank}`],
     ["a format naming an undeclared variable", { format: "$spent" },
-      `"taiknr.savings" is configured with a format naming "$spent", which the instrument does not declare${blank}`],
-    ["a name neither a modifier nor a colour", { format: "$saved|wobble" },
-      `"taiknr.savings"'s format names neither a modifier Jefferson implements nor a foreground colour of the theme: "|wobble"${blank}`],
+      `"taiknr.savings"'s format names a variable Jefferson does not provide: "$spent"${blank}`],
+    ["a name neither a modifier nor a colour", { format: "$taiknr.saved|wobble" },
+      `"taiknr.savings"'s format puts |wobble after $taiknr.saved, which is no form taiknr declares for it, no modifier and no colour of the theme${blank}`],
     ["a style the theme refuses", { style: { fg: "nope" } },
       `"taiknr.savings" is configured with a style Jefferson cannot use${blank}`],
     ["formats that are not an object", { formats: 5 },
       `"taiknr.savings" is configured with formats that is not an object${blank}`, composed],
     ["a formats kind the instrument does not carry", { formats: { sleepy: "x" } },
-      `"taiknr.savings" is configured with a formats kind "sleepy", which the instrument does not carry${blank}`, composed],
+      `"taiknr.savings"'s formats names a kind $taiknr.state does not carry: "sleepy"${blank}`, composed],
     ["a formats kind that is not a string", { formats: { busy: 5 } },
       `"taiknr.savings" is configured with a formats kind "busy" whose format is not a string${blank}`, composed],
     ["a formats kind Jefferson cannot parse", { formats: { busy: "Busy on $nope" } },
-      `"taiknr.savings" is configured with a formats kind "busy" whose format Jefferson cannot parse${blank}`, composed],
+      `"taiknr.savings"'s formats.busy names a value its composed variable does not carry: "$nope"${blank}`, composed],
   ];
   for (const [label, value, part, payload] of cases) {
     const { session } = settingsDocument(t, value, payload);
@@ -1112,7 +1098,7 @@ function configuredDocument(
 }
 
 test("A3 both orders render the same configured document", async (t) => {
-  const document = configuredDocument(t, { format: "Saved: $saved", label: "T:", style: { fg: "accent" } });
+  const document = configuredDocument(t, { format: "Saved: $taiknr.saved", label: "T:", style: { fg: "accent" } });
   const before = await document.providerFirst();
   const after = await document.jeffersonFirst();
   assert.equal(stripTerminalSequences(after.lines(80)[0] ?? "").trimEnd(), "T: Saved: $4.10");
@@ -1134,7 +1120,7 @@ test("A3 the same document in Jefferson-first order refuses the same instrument"
   assert.equal(before.notified.length, 1);
   assert.deepEqual(after.notified, before.notified, "the outcome depends on the name, not the load order");
   assert.match(after.notified[0]?.message ?? "",
-    /"taiknr\.savings" is configured with a format naming "\$spent", which the instrument does not declare; it renders blank/);
+    /"taiknr\.savings"'s format names a variable Jefferson does not provide: "\$spent"; it renders blank/);
 });
 
 test("A3 a non-object value for a provided name stays blank, then refuses it alone when it registers", async (t) => {
@@ -1186,11 +1172,8 @@ function faultyRegistration(resolver: (readings: ReadingsView) => unknown): Regi
   return {
     extension: "taiknr",
     fields: { saved: "string" },
-    instruments: [{
-      name: "savings",
-      variables: { saved: resolver as (readings: ReadingsView) => string | undefined },
-      defaultFormat: "Savings: $saved",
-    }],
+    variables: { saved: { text: resolver as unknown as (readings: ReadingsView) => string | undefined } },
+    instruments: [{ name: "savings", defaultFormat: "Savings: $taiknr.saved" }],
   };
 }
 
@@ -1228,19 +1211,16 @@ test("A6 a variable the active format does not name never blanks the instrument"
   // The block's format names $saved alone; `stubs` is never reported.
   writeAgentDocument(agentDir, {
     rows: [[{ instrument: "taiknr.savings" }]],
-    instruments: { "taiknr.savings": { format: "$saved", label: "Saved:" } },
+    instruments: { "taiknr.savings": { format: "$taiknr.saved", label: "Saved:" } },
   });
   const withStubs: Registration<"taiknr"> = {
     extension: "taiknr",
     fields: { saved: "string", stubs: "number" },
-    instruments: [{
-      name: "savings",
-      variables: {
-        saved: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined,
-        stubs: (readings: ReadingsView) => typeof readings.stubs === "number" ? String(readings.stubs) : undefined,
-      },
-      defaultFormat: "$saved in $stubs stubs",
-    }],
+    variables: {
+      saved: { text: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
+      stubs: { text: (readings: ReadingsView) => typeof readings.stubs === "number" ? String(readings.stubs) : undefined },
+    },
+    instruments: [{ name: "savings", defaultFormat: "$taiknr.saved in $taiknr.stubs stubs" }],
   };
   const h = harness();
   h.events.emit("jefferson:registration", withStubs);
@@ -1284,17 +1264,10 @@ test("A6 a provider's key that names an Object member reads as its own key", asy
   const inheritedSelect = await registeredRow(t, {
     extension: "taiknr",
     fields: { working: "boolean" },
-    instruments: [{
-      name: "usage",
-      variables: { state: () => undefined },
-      composed: {
-        variable: "state",
-        variables: {},
-        select: () => "constructor",
-        formats: { busy: "Busy" },
-      },
-      defaultFormat: "$state",
-    }],
+    variables: {
+      state: { composed: { select: () => "constructor", values: {}, formats: { busy: "Busy" } } },
+    },
+    instruments: [{ name: "usage", defaultFormat: "$taiknr.state" }],
   }, [{ instrument: "model" }, { instrument: "taiknr.usage" }]);
   assert.equal(line(inheritedSelect), "Model: anthropic/claude-opus-4");
   await settle();
@@ -1303,12 +1276,11 @@ test("A6 a provider's key that names an Object member reads as its own key", asy
   const inheritedVariable = await registeredRow(t, {
     extension: "taiknr",
     fields: { saved: "string" },
-    instruments: [{
-      name: "usage",
-      variables: { constructor: () => "c", saved: () => "s" },
-      variableFg: { saved: () => "accent" },
-      defaultFormat: "$constructor $saved",
-    }],
+    variables: {
+      constructor: { text: () => "c" },
+      saved: { text: () => "s", foreground: () => "accent" },
+    },
+    instruments: [{ name: "usage", defaultFormat: "$taiknr.constructor $taiknr.saved" }],
   }, [{ instrument: "model" }, { instrument: "taiknr.usage" }]);
   assert.equal(line(inheritedVariable), "Model: anthropic/claude-opus-4 c s");
   await settle();
@@ -1318,17 +1290,16 @@ test("A6 a provider's key that names an Object member reads as its own key", asy
   const inheritedForm = await registeredRow(t, {
     extension: "taiknr",
     fields: { saved: "string" },
-    instruments: [{
-      name: "usage",
-      variables: { constructor: () => "c", saved: () => "s" },
-      variableForms: { saved: { short: () => "s" } },
-      defaultFormat: "$constructor|name $saved",
-    }],
+    variables: {
+      constructor: { text: () => "c" },
+      saved: { text: () => "s", forms: { short: () => "s" } },
+    },
+    instruments: [{ name: "usage", defaultFormat: "$taiknr.constructor|name $taiknr.saved" }],
   }, [{ instrument: "model" }, { instrument: "taiknr.usage" }]);
   await settle();
   assert.equal(
     inheritedForm.notified.some(notified => notified.message.includes(
-      '"taiknr.usage"\'s default format names neither a modifier Jefferson implements nor a foreground colour of the theme: "|name"')),
+      '"taiknr.usage"\'s default format puts |name after $taiknr.constructor, which is no form taiknr declares for it, no modifier and no colour of the theme')),
     true,
     `an inherited key is no form: ${JSON.stringify(inheritedForm.notified)}`,
   );
@@ -1340,22 +1311,15 @@ test("A2 a composed select swapped after registering does not reach the render",
   const payload: Registration<"taiknr"> = {
     extension: "taiknr",
     fields: { working: "boolean" },
-    instruments: [{
-      name: "usage",
-      variables: { state: () => undefined },
-      composed: {
-        variable: "state",
-        variables: {},
-        select: () => "busy",
-        formats: { busy: "Busy", idle: "Idle" },
-      },
-      defaultFormat: "$state",
-    }],
+    variables: {
+      state: { composed: { select: () => "busy", values: {}, formats: { busy: "Busy", idle: "Idle" } } },
+    },
+    instruments: [{ name: "usage", defaultFormat: "$taiknr.state" }],
   };
   const h = harness();
   h.events.emit("jefferson:registration", payload);
   // The provider changes its own object after posting: what Jefferson renders is what it accepted.
-  payload.instruments[0]!.composed!.select = () => "idle";
+  (payload.variables!.state as { composed: { select: () => string } }).composed.select = () => "idle";
   const session = await h.start();
   assert.equal(line(session), "Busy");
 });
@@ -1365,20 +1329,17 @@ test("A6 a composed set the format does not name is never composed, so its funct
   const session = await registeredRow(t, {
     extension: "taiknr",
     fields: { saved: "string" },
-    instruments: [{
-      name: "usage",
-      variables: {
-        state: () => undefined,
-        saved: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined,
+    variables: {
+      state: {
+        composed: {
+          select: () => { calls++; throw new Error("provider"); },
+          values: { saved: () => { calls++; throw new Error("provider"); } },
+          formats: { busy: "Working on $saved" },
+        },
       },
-      composed: {
-        variable: "state",
-        variables: { saved: () => { calls++; throw new Error("provider"); } },
-        select: () => { calls++; throw new Error("provider"); },
-        formats: { busy: "Working on $saved" },
-      },
-      defaultFormat: "$saved",
-    }],
+      saved: { text: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
+    },
+    instruments: [{ name: "usage", defaultFormat: "$taiknr.saved" }],
   }, [{ instrument: "model" }, { instrument: "taiknr.usage" }], [{ extension: "taiknr", field: "saved", value: "4.12" }]);
   assert.equal(line(session), "Model: anthropic/claude-opus-4 4.12");
   await settle();
@@ -1392,20 +1353,17 @@ test("A6 a composed instrument whose format does not name its composed variable 
   const session = await registeredRow(t, {
     extension: "taiknr",
     fields: { saved: "string", working: "boolean" },
-    instruments: [{
-      name: "usage",
-      variables: {
-        state: () => undefined,
-        saved: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined,
+    variables: {
+      state: {
+        composed: {
+          select: (readings: ReadingsView) => readings.working === true ? "busy" : undefined,
+          values: { saved: () => "s" },
+          formats: { busy: "Working on $saved" },
+        },
       },
-      composed: {
-        variable: "state",
-        variables: { saved: () => "s" },
-        select: (readings: ReadingsView) => readings.working === true ? "busy" : undefined,
-        formats: { busy: "Working on $saved" },
-      },
-      defaultFormat: "$saved",
-    }],
+      saved: { text: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
+    },
+    instruments: [{ name: "usage", defaultFormat: "$taiknr.saved" }],
   }, [{ instrument: "model" }, { instrument: "taiknr.usage" }], [{ extension: "taiknr", field: "saved", value: "4.12" }]);
   assert.ok(line(session).endsWith("4.12"), line(session));
   await settle();
@@ -1416,12 +1374,13 @@ test("A6 a provided bar draws $bar from its own fields", async (t) => {
   const session = await registeredRow(t, {
     extension: "taiknr",
     fields: { saved: "number" },
-    instruments: [{
-      name: "usage",
-      variables: { saved: (readings: ReadingsView) => typeof readings.saved === "number" ? `${readings.saved}%` : undefined },
-      bar: (readings: ReadingsView) => typeof readings.saved === "number" ? readings.saved : undefined,
-      defaultFormat: "Used: $saved $bar",
-    }],
+    variables: {
+      saved: {
+        text: (readings: ReadingsView) => typeof readings.saved === "number" ? `${readings.saved}%` : undefined,
+        number: (readings: ReadingsView) => typeof readings.saved === "number" ? readings.saved : undefined,
+      },
+    },
+    instruments: [{ name: "usage", defaultFormat: "Used: $taiknr.saved $bar(taiknr.saved)" }],
   }, [{ instrument: "model" }, { instrument: "taiknr.usage" }], [{ extension: "taiknr", field: "saved", value: 50 }]);
   const drawn = line(session);
   assert.match(drawn, /Used: 50% █+░+$/, drawn);
@@ -1430,15 +1389,19 @@ test("A6 a provided bar draws $bar from its own fields", async (t) => {
 });
 
 test("A6 a provided bar that is unknown blanks the instrument", async (t) => {
+  // The bar's text is the variable's, and a format that names it is blanked by an unknown one exactly
+  // as a format naming any other unknown variable is (design D7; M1). `saved` is named only through
+  // the bar, and an unreported field makes it unknown.
   const session = await registeredRow(t, {
     extension: "taiknr",
     fields: { saved: "number" },
-    instruments: [{
-      name: "usage",
-      variables: { saved: (readings: ReadingsView) => typeof readings.saved === "number" ? `${readings.saved}%` : undefined },
-      bar: (readings: ReadingsView) => typeof readings.saved === "number" ? readings.saved : undefined,
-      defaultFormat: "Used: $saved $bar",
-    }],
+    variables: {
+      saved: {
+        text: (readings: ReadingsView) => typeof readings.saved === "number" ? `${readings.saved}%` : undefined,
+        number: (readings: ReadingsView) => typeof readings.saved === "number" ? readings.saved : undefined,
+      },
+    },
+    instruments: [{ name: "usage", defaultFormat: "Used: $bar(taiknr.saved)" }],
   }, [{ instrument: "model" }, { instrument: "taiknr.usage" }]);
   assert.equal(line(session), "Model: anthropic/claude-opus-4", "an unknown $bar blanks the instrument");
   await settle();
@@ -1449,14 +1412,15 @@ test("A6 a provided form renders through its resolver", async (t) => {
   const session = await registeredRow(t, {
     extension: "taiknr",
     fields: { saved: "number" },
-    instruments: [{
-      name: "usage",
-      variables: { saved: (readings: ReadingsView) => typeof readings.saved === "number" ? String(readings.saved) : undefined },
-      variableForms: {
-        saved: { percent: (readings: ReadingsView) => typeof readings.saved === "number" ? `${readings.saved}%` : undefined },
+    variables: {
+      saved: {
+        text: (readings: ReadingsView) => typeof readings.saved === "number" ? String(readings.saved) : undefined,
+        forms: {
+          percent: (readings: ReadingsView) => typeof readings.saved === "number" ? `${readings.saved}%` : undefined,
+        },
       },
-      defaultFormat: "$saved|percent",
-    }],
+    },
+    instruments: [{ name: "usage", defaultFormat: "$taiknr.saved|percent" }],
   }, [{ instrument: "model" }, { instrument: "taiknr.usage" }], [{ extension: "taiknr", field: "saved", value: 42 }]);
   assert.ok(line(session).endsWith("42%"), line(session));
   await settle();
@@ -1467,12 +1431,13 @@ test("A6 a provided colour styles its variable", async (t) => {
   const session = await registeredRow(t, {
     extension: "taiknr",
     fields: { saved: "string" },
-    instruments: [{
-      name: "usage",
-      variables: { saved: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
-      variableFg: { saved: (value: string) => value === "busy" ? "accent" : undefined },
-      defaultFormat: "$saved",
-    }],
+    variables: {
+      saved: {
+        text: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined,
+        foreground: (value: string) => value === "busy" ? "accent" : undefined,
+      },
+    },
+    instruments: [{ name: "usage", defaultFormat: "$taiknr.saved" }],
   }, [{ instrument: "model" }, { instrument: "taiknr.usage" }], [{ extension: "taiknr", field: "saved", value: "busy" }]);
   assert.ok(rawLine(session).includes(fakeTheme().style("busy", { fg: "accent" })), rawLine(session));
   await settle();
@@ -1483,12 +1448,8 @@ test("A6 fills takes the row's spare columns", async (t) => {
   const session = await registeredRow(t, {
     extension: "taiknr",
     fields: { saved: "string" },
-    instruments: [{
-      name: "usage",
-      variables: { saved: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
-      fills: true,
-      defaultFormat: "$saved",
-    }],
+    variables: { saved: { text: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined } },
+    instruments: [{ name: "usage", fills: true, defaultFormat: "$taiknr.saved" }],
   }, [{ instrument: "taiknr.usage" }, { instrument: "model" }], [{ extension: "taiknr", field: "saved", value: "$4.10" }]);
   const drawn = line(session);
   assert.ok(drawn.startsWith("$4.10"), drawn);
@@ -1502,17 +1463,16 @@ test("A6 a provided composed format renders the selected text", async (t) => {
   const session = await registeredRow(t, {
     extension: "taiknr",
     fields: { saved: "string", working: "boolean" },
-    instruments: [{
-      name: "usage",
-      variables: { state: () => undefined },
-      composed: {
-        variable: "state",
-        variables: { saved: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
-        select: (readings: ReadingsView) => readings.working === true ? "busy" : "idle",
-        formats: { busy: "Working on $saved", idle: "Idle" },
+    variables: {
+      state: {
+        composed: {
+          select: (readings: ReadingsView) => readings.working === true ? "busy" : "idle",
+          values: { saved: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
+          formats: { busy: "Working on $saved", idle: "Idle" },
+        },
       },
-      defaultFormat: "$state",
-    }],
+    },
+    instruments: [{ name: "usage", defaultFormat: "$taiknr.state" }],
   }, [{ instrument: "model" }, { instrument: "taiknr.usage" }], [
     { extension: "taiknr", field: "working", value: true },
     { extension: "taiknr", field: "saved", value: "3" },
@@ -1523,18 +1483,22 @@ test("A6 a provided composed format renders the selected text", async (t) => {
 });
 
 test("A2 a registration whose members are a class's getters and methods registers, in both orders", async (t) => {
-  /** One instrument whose `bar` is a method, so it lives on the prototype and not on the object. */
-  class Savings {
-    name = "savings";
-    defaultFormat = "Savings: $saved $bar";
-    variables = { saved: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined };
-    bar(): number { return 50; }
-  }
-  /** A registration whose `instruments` is a getter: the vet reads a member by property access. */
+  /** One instrument whose declaration is a prototype member, read by property access. */
   class Posted {
     extension = "taiknr";
     fields = { saved: "string" };
-    get instruments(): Savings[] { return [new Savings()]; }
+    /** A getter, so the set is rebuilt per read and lives on the prototype. */
+    get variables(): Record<string, VariableDeclaration> {
+      return {
+        saved: {
+          text: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined,
+          number: () => 50,
+        },
+      };
+    }
+    get instruments(): ProvidedDeclaration[] {
+      return [{ name: "savings", defaultFormat: "Savings: $taiknr.saved $bar(taiknr.saved)" }];
+    }
   }
   for (const order of ["provider-first", "Jefferson-first"] as const) {
     documentShowing(t, [["taiknr.savings"]]);
@@ -1557,19 +1521,20 @@ test("C5 a held registration is judged as it was posted, provider-first", async 
   const payload: Registration<"taiknr"> = {
     extension: "taiknr",
     fields: { saved: "string" },
-    instruments: [{
-      name: "savings",
-      variables: { saved: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
-      variableFg: { saved: () => "accent" },
-      defaultFormat: "Savings: $saved",
-    }],
+    variables: {
+      saved: {
+        text: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined,
+        foreground: () => "accent",
+      },
+    },
+    instruments: [{ name: "savings", defaultFormat: "Savings: $taiknr.saved" }],
   };
   const h = harness();
   h.events.emit("jefferson:registration", payload);
   h.events.emit("jefferson:update", saved("$4.10"));
   // The provider changes what it posted before the session starts: the copy, not the object, is
   // what Jefferson checks and renders (the spec's "A held message is judged as it was posted").
-  (payload.instruments[0] as { variableFg: Record<string, unknown> }).variableFg.saved = 5;
+  (payload.variables!.saved as { foreground: unknown }).foreground = 5;
   const session = await h.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
   assert.equal(line(session), "Model: anthropic/claude-opus-4 Savings: $4.10");
   await settle();
@@ -1604,7 +1569,7 @@ test("C1 a provided default format naming a colour registers and renders it, in 
   for (const order of ["provider-first", "Jefferson-first"] as const) {
     const payload: Registration<"taiknr"> = {
       ...registration,
-      instruments: [{ ...registration.instruments[0]!, defaultFormat: "Savings: $saved|accent" }],
+      instruments: [{ ...registration.instruments[0]!, defaultFormat: "Savings: $taiknr.saved|accent" }],
     };
     // No `instruments` entry: the row places it, so the bind re-parses the default format with the
     // same check the registration vet ran.
@@ -1652,7 +1617,8 @@ test("C6 a payload that throws while vetting is contained, in both orders", asyn
       h.events.emit("jefferson:registration", {
         extension: "acme",
         fields: { x: "string" },
-        instruments: [{ name: "x", variables: { x: () => "ok" }, defaultFormat: "Acme $x" }],
+        variables: { x: { text: () => "ok" } },
+        instruments: [{ name: "x", defaultFormat: "Acme $acme.x" }],
       });
     };
     const options = { model: { provider: "anthropic", id: "claude-opus-4" } };
@@ -1702,109 +1668,132 @@ test("C1 a message posted during the drain is vetted at once, in both orders", a
 });
 
 test("A6 every provided member fault part is exact", async (t) => {
-  const cases: Array<[label: string, instruments: readonly unknown[], reports: ReadonlyArray<{ extension: string; field: string; value: string | number | boolean }>, part: string]> = [
-    ["a bar that throws", [{
-      name: "usage", variables: { saved: () => "x" }, bar: () => { throw new Error("provider"); }, defaultFormat: "$saved $bar",
-    }], [], "its bar threw"],
-    ["a bar that returns text", [{
-      name: "usage", variables: { saved: () => "x" }, bar: () => "50", defaultFormat: "$saved $bar",
-    }], [], "its bar returned a string, where a finite number or null is declared"],
-    ["a bar that returns NaN", [{
-      name: "usage", variables: { saved: () => "x" }, bar: () => Number.NaN, defaultFormat: "$saved $bar",
-    }], [], "its bar returned a number, where a finite number or null is declared"],
-    ["a bar that returns a promise", [{
-      name: "usage", variables: { saved: () => "x" }, bar: () => Promise.resolve(50), defaultFormat: "$saved $bar",
-    }], [], "its bar returned a promise"],
-    ["a form that returns a number", [{
-      name: "usage",
-      variables: { saved: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
-      variableForms: { saved: { short: () => 42 } },
-      defaultFormat: "$saved|short",
-    }], [{ extension: "taiknr", field: "saved", value: "x" }], "its variable returned a number, where text is declared"],
-    ["a select that throws", [{
-      name: "usage",
-      variables: { state: () => undefined },
-      composed: {
-        variable: "state", variables: { saved: () => "x" },
-        select: () => { throw new Error("provider"); }, formats: { busy: "Busy" },
+  // Each row's variable faults once, and the entry degrades the way D7 says: a number that is no
+  // number draws 0 and keeps the text, and everything else that is unknown blanks it (design D7, D13).
+  const cases: Array<[
+    label: string,
+    variables: Readonly<Record<string, VariableDeclaration>>,
+    instruments: readonly unknown[],
+    reports: ReadonlyArray<{ extension: string; field: string; value: string | number | boolean }>,
+    drawn: RegExp,
+    part: string,
+  ]> = [
+    ["a bar that throws", { saved: { text: () => "x", number: () => { throw new Error("provider"); } } },
+      [{ name: "usage", defaultFormat: "$taiknr.saved $bar(taiknr.saved)" }], [],
+      /Model: anthropic\/claude-opus-4$/, "taiknr's variable saved's number threw"],
+    ["a bar that returns text", { saved: { text: () => "x", number: () => "50" as unknown as number } },
+      [{ name: "usage", defaultFormat: "$taiknr.saved $bar(taiknr.saved)" }], [],
+      /Model: anthropic\/claude-opus-4 ?x ░+$/,
+      "taiknr's variable saved's number returned a string, where a finite number or null is declared"],
+    ["a bar that returns NaN", { saved: { text: () => "x", number: () => Number.NaN } },
+      [{ name: "usage", defaultFormat: "$taiknr.saved $bar(taiknr.saved)" }], [],
+      /Model: anthropic\/claude-opus-4 ?x ░+$/,
+      "taiknr's variable saved's number returned a number, where a finite number or null is declared"],
+    ["a bar that returns a promise", { saved: { text: () => "x", number: () => Promise.resolve(50) as unknown as number } },
+      [{ name: "usage", defaultFormat: "$taiknr.saved $bar(taiknr.saved)" }], [],
+      /Model: anthropic\/claude-opus-4 ?x ░+$/, "taiknr's variable saved's number returned a promise"],
+    ["a bar that returns a boolean", { saved: { text: () => "x", number: () => true as unknown as number } },
+      [{ name: "usage", defaultFormat: "$taiknr.saved $bar(taiknr.saved)" }], [],
+      /Model: anthropic\/claude-opus-4 ?x ░+$/,
+      "taiknr's variable saved's number returned a boolean, where a finite number or null is declared"],
+    ["a form that returns a number", {
+      saved: {
+        text: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined,
+        forms: { short: () => 42 as unknown as string },
       },
-      defaultFormat: "$state",
-    }], [], "its select threw"],
+    }, [{ name: "usage", defaultFormat: "$taiknr.saved|short" }],
+      [{ extension: "taiknr", field: "saved", value: "x" }],
+      /Model: anthropic\/claude-opus-4$/,
+      "taiknr's variable saved's form short returned a number, where text is declared"],
+    ["a select that throws", {
+      state: {
+        composed: {
+          select: () => { throw new Error("provider"); },
+          values: { saved: () => "x" },
+          formats: { busy: "Busy" },
+        },
+      },
+    }, [{ name: "usage", defaultFormat: "$taiknr.state" }], [],
+      /Model: anthropic\/claude-opus-4$/, "taiknr's variable state's select threw"],
   ];
-  for (const [label, instruments, reports, part] of cases) {
+  for (const [label, variables, instruments, reports, drawn, part] of cases) {
     const session = await registeredRow(
       t,
-      { extension: "taiknr", fields: { saved: "string" }, instruments } as unknown as Registration<"taiknr">,
+      { extension: "taiknr", fields: { saved: "string" }, variables, instruments } as unknown as Registration<"taiknr">,
       [{ instrument: "model" }, { instrument: "taiknr.usage" }],
       reports,
     );
-    assert.equal(line(session), "Model: anthropic/claude-opus-4",
-      `${label}: the entry renders nothing while the model beside it renders`);
+    assert.match(line(session), drawn, label);
     await settle();
-    assert.deepEqual(session.notified, [{
-      message: `pi-jefferson: "taiknr.usage" failed to render: ${part}`,
-      type: "warning",
-    }], label);
+    assert.deepEqual(session.notified, [{ message: `pi-jefferson: ${part}`, type: "warning" }], label);
   }
 });
 
 test("A6 a provided composed value or colour that faults is contained, and its promise observed", async (t) => {
   const composedValue = (value: () => unknown): readonly unknown[] => [{
     name: "usage",
-    variables: { state: () => undefined },
-    composed: {
-      variable: "state",
-      variables: { saved: value },
-      select: () => "busy",
-      formats: { busy: "Working on $saved" },
-    },
-    defaultFormat: "$state",
+    defaultFormat: "$taiknr.state",
   }];
+  const composedValueVariables = (value: () => unknown): Readonly<Record<string, VariableDeclaration>> => ({
+    state: {
+      composed: {
+        select: () => "busy",
+        values: { saved: value as unknown as (readings: ReadingsView) => string | undefined },
+        formats: { busy: "Working on $saved" },
+      },
+    },
+  });
   const colour = (fg: () => unknown): readonly unknown[] => [{
     name: "usage",
-    variables: { saved: () => "busy" },
-    variableFg: { saved: fg },
-    defaultFormat: "$saved",
+    defaultFormat: "$taiknr.saved",
   }];
-  const cases: Array<[string, readonly unknown[], string, string]> = [
-    ["a composed value that throws", composedValue(() => { throw new Error("provider"); }),
-      "Model: anthropic/claude-opus-4 Working on", "its variable threw"],
-    ["a composed value that returns a number", composedValue(() => 42),
-      "Model: anthropic/claude-opus-4 Working on", "its variable returned a number, where text is declared"],
-    ["a composed value that returns a rejected promise", composedValue(() => Promise.reject(new Error("provider"))),
-      "Model: anthropic/claude-opus-4 Working on", "its variable returned a promise"],
-    ["a colour that throws", colour(() => { throw new Error("provider"); }),
-      "Model: anthropic/claude-opus-4 busy", "its colour threw"],
-    ["a colour that returns a number", colour(() => 5),
-      "Model: anthropic/claude-opus-4 busy", "its colour returned a number, where a theme colour is declared"],
-    ["a colour that returns a rejected promise", colour(() => Promise.reject(new Error("provider"))),
-      "Model: anthropic/claude-opus-4 busy", "its colour returned a promise"],
+  const colourVariables = (fg: () => unknown): Readonly<Record<string, VariableDeclaration>> => ({
+    saved: { text: () => "busy", foreground: fg as unknown as (value: string) => string | undefined },
+  });
+  const cases: Array<[string, Readonly<Record<string, VariableDeclaration>>, readonly unknown[], string, string]> = [
+    ["a composed value that throws", composedValueVariables(() => { throw new Error("provider"); }),
+      composedValue(() => { throw new Error("provider"); }),
+      "Model: anthropic/claude-opus-4 Working on", "taiknr's variable state's value saved threw"],
+    ["a composed value that returns a number", composedValueVariables(() => 42), composedValue(() => 42),
+      "Model: anthropic/claude-opus-4 Working on",
+      "taiknr's variable state's value saved returned a number, where text is declared"],
+    ["a composed value that returns a rejected promise",
+      composedValueVariables(() => Promise.reject(new Error("provider"))),
+      composedValue(() => Promise.reject(new Error("provider"))),
+      "Model: anthropic/claude-opus-4 Working on", "taiknr's variable state's value saved returned a promise"],
+    ["a colour that throws", colourVariables(() => { throw new Error("provider"); }),
+      colour(() => { throw new Error("provider"); }),
+      "Model: anthropic/claude-opus-4 busy", "taiknr's variable saved's foreground threw"],
+    ["a colour that returns a number", colourVariables(() => 5), colour(() => 5),
+      "Model: anthropic/claude-opus-4 busy",
+      "taiknr's variable saved's foreground returned a number, where a theme colour is declared"],
+    ["a colour that returns a rejected promise", colourVariables(() => Promise.reject(new Error("provider"))),
+      colour(() => Promise.reject(new Error("provider"))),
+      "Model: anthropic/claude-opus-4 busy", "taiknr's variable saved's foreground returned a promise"],
   ];
-  for (const [label, instruments, drawn, part] of cases) {
+  for (const [label, variables, instruments, drawn, part] of cases) {
     const session = await registeredRow(
       t,
-      { extension: "taiknr", fields: { saved: "string" }, instruments } as unknown as Registration<"taiknr">,
+      { extension: "taiknr", fields: { saved: "string" }, variables, instruments } as unknown as Registration<"taiknr">,
       [{ instrument: "model" }, { instrument: "taiknr.usage" }],
     );
     assert.equal(line(session), drawn, label);
     await settle();
-    assert.deepEqual(session.notified, [{
-      message: `pi-jefferson: "taiknr.usage" failed to render: ${part}`,
-      type: "warning",
-    }], label);
+    assert.deepEqual(session.notified, [{ message: `pi-jefferson: ${part}`, type: "warning" }], label);
   }
 });
 
 test("A colour function the format covers is never asked, so its throw warns nothing", async (t) => {
-  const { session } = settingsDocument(t, { format: "$saved|accent" }, {
+  const { session } = settingsDocument(t, { format: "$taiknr.saved|accent" }, {
     extension: "taiknr",
     fields: { saved: "string" },
-    instruments: [{
-      name: "savings",
-      variables: { saved: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
-      variableFg: { saved: () => { throw new Error("provider"); } },
-      defaultFormat: "Savings: $saved",
-    }],
+    variables: {
+      saved: {
+        text: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined,
+        foreground: () => { throw new Error("provider"); },
+      },
+    },
+    instruments: [{ name: "savings", defaultFormat: "Savings: $taiknr.saved" }],
   });
   const started = await session;
   // The document's format replaces the default one, and the fixture has no default label.
@@ -1818,17 +1807,18 @@ test("A6 a provided colour the theme does not have falls back to the cell's styl
   const session = await registeredRow(t, {
     extension: "taiknr",
     fields: { saved: "string" },
-    instruments: [{
-      name: "usage",
-      variables: { saved: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
-      variableFg: { saved: () => "nope" },
-      defaultFormat: "$saved",
-    }],
+    variables: {
+      saved: {
+        text: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined,
+        foreground: () => "nope",
+      },
+    },
+    instruments: [{ name: "usage", defaultFormat: "$taiknr.saved" }],
   }, [{ instrument: "model" }, { instrument: "taiknr.usage" }], [{ extension: "taiknr", field: "saved", value: "7" }]);
   assert.ok(line(session).endsWith("7"), "no colour is not an unknown datum");
   await settle();
   assert.deepEqual(session.notified, [{
-    message: 'pi-jefferson: "taiknr.usage" failed to render: its colour returned "nope", where a theme colour is declared',
+    message: 'pi-jefferson: taiknr\'s variable saved\'s foreground named "nope", which the theme does not have',
     type: "warning",
   }]);
 });
@@ -1837,12 +1827,8 @@ test("A6 a provided bar below zero draws an unfilled track", async (t) => {
   const session = await registeredRow(t, {
     extension: "taiknr",
     fields: { saved: "string" },
-    instruments: [{
-      name: "usage",
-      variables: { saved: () => "x" },
-      bar: () => -5,
-      defaultFormat: "Used: $bar",
-    }],
+    variables: { saved: { text: () => "x", number: () => -5 } },
+    instruments: [{ name: "usage", defaultFormat: "Used: $bar(taiknr.saved)" }],
   }, [{ instrument: "model" }, { instrument: "taiknr.usage" }]);
   assert.match(line(session), /Used: ░+$/, line(session));
   await settle();
@@ -1856,7 +1842,7 @@ test("A6 a resolver that throws costs only its own entry", async (t) => {
   assert.equal(drawn.includes("Savings"), false, "the entry renders nothing, label included");
   await settle();
   assert.deepEqual(session.notified, [
-    { message: 'pi-jefferson: "taiknr.savings" failed to render: its variable threw', type: "warning" },
+    { message: "pi-jefferson: taiknr's variable saved threw", type: "warning" },
   ]);
 });
 
@@ -1867,7 +1853,7 @@ test("A6 a resolver that returns a number loses only its own text", async (t) =>
   assert.equal(drawn.includes("42"), false, "only that entry loses its text");
   await settle();
   assert.deepEqual(session.notified, [{
-    message: 'pi-jefferson: "taiknr.savings" failed to render: its variable returned a number, where text is declared',
+    message: "pi-jefferson: taiknr's variable saved returned a number, where text is declared",
     type: "warning",
   }]);
 });
@@ -1878,7 +1864,7 @@ test("A6 a resolver that returns a rejected promise costs only its own entry", a
   assert.ok(drawn.startsWith("Model: anthropic/claude-opus-4"));
   await settle();
   assert.deepEqual(session.notified, [{
-    message: 'pi-jefferson: "taiknr.savings" failed to render: its variable returned a promise',
+    message: "pi-jefferson: taiknr's variable saved returned a promise",
     type: "warning",
   }], "the rejection is observed, so the process keeps running");
 });
@@ -1924,8 +1910,8 @@ test("A6 a thenable whose then getter throws is contained, provider-first", asyn
   assert.equal(drawn.includes("Savings"), false);
   await settle();
   assert.deepEqual(session.notified, [
-    { message: 'pi-jefferson: "taiknr.savings" failed to render: its variable threw', type: "warning" },
-  ], "the outer boundary records the threw row, once");
+    { message: "pi-jefferson: an instrument naming taiknr's variables failed to render", type: "warning" },
+  ], "the outer boundary records its own row, once");
 });
 
 test("A6 a thenable whose then getter throws is contained, Jefferson-first", async (t) => {
@@ -1937,22 +1923,22 @@ test("A6 a thenable whose then getter throws is contained, Jefferson-first", asy
   assert.equal(drawn.includes("Savings"), false);
   await settle();
   assert.deepEqual(session.notified, [
-    { message: 'pi-jefferson: "taiknr.savings" failed to render: its variable threw', type: "warning" },
+    { message: "pi-jefferson: an instrument naming taiknr's variables failed to render", type: "warning" },
   ]);
 });
 
 test("A6 every resolver fault part is exact", async (t) => {
   const cases: Array<[label: string, resolver: (readings: ReadingsView) => unknown, part: string | undefined]> = [
-    ["a throw", () => { throw new Error("provider threw"); }, "its variable threw"],
-    ["a number", () => 42, "its variable returned a number, where text is declared"],
-    ["a boolean", () => true, "its variable returned a boolean, where text is declared"],
-    ["a bigint", () => 42n, "its variable returned a bigint, where text is declared"],
-    ["a symbol", () => Symbol("saved"), "its variable returned a symbol, where text is declared"],
-    ["a function", () => () => "text", "its variable returned a function, where text is declared"],
-    ["an object", () => ({ saved: "$4.10" }), "its variable returned an object, where text is declared"],
-    ["an array", () => ["$4.10"], "its variable returned an object, where text is declared"],
-    ["null", () => null, "its variable returned null, where text is declared"],
-    ["a promise", () => Promise.resolve("$4.10"), "its variable returned a promise"],
+    ["a throw", () => { throw new Error("provider threw"); }, "taiknr's variable saved threw"],
+    ["a number", () => 42, "taiknr's variable saved returned a number, where text is declared"],
+    ["a boolean", () => true, "taiknr's variable saved returned a boolean, where text is declared"],
+    ["a bigint", () => 42n, "taiknr's variable saved returned a bigint, where text is declared"],
+    ["a symbol", () => Symbol("saved"), "taiknr's variable saved returned a symbol, where text is declared"],
+    ["a function", () => () => "text", "taiknr's variable saved returned a function, where text is declared"],
+    ["an object", () => ({ saved: "$4.10" }), "taiknr's variable saved returned an object, where text is declared"],
+    ["an array", () => ["$4.10"], "taiknr's variable saved returned an object, where text is declared"],
+    ["null", () => null, "taiknr's variable saved returned null, where text is declared"],
+    ["a promise", () => Promise.resolve("$4.10"), "taiknr's variable saved returned a promise"],
     ["undefined", () => undefined, undefined],
   ];
   for (const [label, resolver, part] of cases) {
@@ -1960,7 +1946,7 @@ test("A6 every resolver fault part is exact", async (t) => {
     line(session);
     await settle();
     assert.deepEqual(session.notified, part === undefined ? [] : [{
-      message: `pi-jefferson: "taiknr.savings" failed to render: ${part}`,
+      message: `pi-jefferson: ${part}`,
       type: "warning",
     }], label);
   }
@@ -2047,14 +2033,13 @@ test("A9 a boolean field reads false as reported, and unknown before the report"
   const work: Registration<"taiknr"> = {
     extension: "taiknr",
     fields: { working: "boolean" },
-    instruments: [{
-      name: "working",
-      variables: {
-        state: (readings: ReadingsView) => readings.working === false ? "idle"
+    variables: {
+      state: {
+        text: (readings: ReadingsView) => readings.working === false ? "idle"
           : readings.working === true ? "busy" : undefined,
       },
-      defaultFormat: "Working: $state",
-    }],
+    },
+    instruments: [{ name: "working", defaultFormat: "Working: $taiknr.state" }],
   };
   const h = harness();
   h.events.emit("jefferson:registration", work);
@@ -2102,9 +2087,9 @@ test("A8 normalizeName leaves a written full name and a three-part name alone", 
 });
 
 test("A8 an inherited or unimplemented name is undefined twice", () => {
-  const declaration: InstrumentDeclaration = { name: "taiknr.savings", variables: {}, defaultFormat: "Savings", options: [] };
+  const declaration: InstrumentDeclaration = { name: "taiknr.savings", defaultFormat: "Savings", options: [] };
   const registry = createRegistry();
-  registry.accept("taiknr", [declaration]);
+  registry.accept("taiknr", undefined, [declaration]);
   assert.equal(registry.instrument("taiknr.savings"), declaration, "the accepted name answers");
   for (const name of ["git", "nope", "toString", "constructor", "hasOwnProperty", "__proto__"]) {
     assert.equal(registry.instrument(name), undefined, name);
@@ -2117,28 +2102,28 @@ test("A8 Jefferson's own payload registers every shipped name, with no session",
   const registry = createRegistry();
   createRegistrationListener({
     events, registry, faults: createFaultLedger(), fields: createProviderFields(() => {}), repaint: () => {},
-    own: { extension: "jefferson", instruments: SHIPPED },
+    own: SHIPPED,
   });
-  for (const declaration of SHIPPED) {
+  for (const declaration of SHIPPED.instruments) {
     assert.equal(registry.instrument(declaration.name), declaration, declaration.name);
   }
 });
 
 /** The one settings part a block-only provided name takes, whichever came first. */
-const BLOCK_ONLY_PART = 'pi-jefferson: "taiknr.savings" is configured with a format naming "$nope", which the instrument does not declare; it renders blank';
+const BLOCK_ONLY_PART = 'pi-jefferson: "taiknr.savings"\'s format names a variable Jefferson does not provide: "$nope"; it renders blank';
 
 test("A8 a provider's name may be anything outside jefferson.", async (t) => {
-  documentShowing(t, [["Taiknr Pro.savings.total"]]);
+  // An instrument's name may carry a second dot: the extension composes `<extension>.` and the
+  // declaration's own name follows whole, so `taiknr.savings.total` is one registered name.
+  documentShowing(t, [["taiknr.savings.total"]]);
   const h = harness();
-  const payload: Registration<"Taiknr Pro"> = {
-    extension: "Taiknr Pro",
-    fields: { saved: "string" },
+  h.events.emit("jefferson:registration", {
+    ...registration,
     instruments: [{ ...registration.instruments[0]!, name: "savings.total" }],
-  };
-  h.events.emit("jefferson:registration", payload);
-  h.events.emit("jefferson:update", { extension: "Taiknr Pro", field: "saved", value: "$4.10" });
+  });
+  h.events.emit("jefferson:update", saved("$4.10"));
   const session = await h.start();
-  assert.equal(line(session), "Savings: $4.10", "the composed name is Taiknr Pro.savings.total");
+  assert.equal(line(session), "Savings: $4.10", "the composed name is taiknr.savings.total");
   assert.deepEqual(session.notified, []);
 });
 
@@ -2272,63 +2257,44 @@ test("A1 checkReport answers undeclared, wrong-type and not-finite", () => {
 });
 
 test("A1 a provider variable reads its view", () => {
+  // The adapter answers the provider's own view: each call asks it again, and nothing is cached.
   const reads: ReadingsView[] = [];
-  const adapted = adaptProvidedDeclaration("taiknr.savings", registration.instruments[0]!, () => {
+  const adapted = adaptProvidedVariables("taiknr", {
+    saved: { text: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
+  }, () => {
     const view = { saved: `$${reads.length + 1}` };
     reads.push(view);
     return view;
-  }, () => {}, fgCheck);
-  assert.ok(!("refused" in adapted));
+  }, () => {});
   const readings = {} as Readings;
-  assert.equal(adapted.variables.saved?.(readings), "$1");
-  assert.equal(adapted.variables.saved?.(readings), "$2", "each call asks the provider's view again");
+  assert.equal(adapted.saved?.text?.(readings), "$1");
+  assert.equal(adapted.saved?.text?.(readings), "$2", "each call asks the provider's view again");
 });
 
 test("A1 a provided colour answers the names the theme carries and refuses the names it lacks", () => {
   // The guard pair: the binding's probe and the format's are one rule, so the names a colour may be
-  // are the theme's own, asked of the theme the render is handed.
+  // are the theme's own, asked of the theme the render is handed (design D3, D13).
   const faults: Fault[] = [];
-  const adapt = (token: string): InstrumentDeclaration | { refused: string } => adaptProvidedDeclaration("taiknr.savings", {
-    name: "savings",
-    variables: { saved: () => "$4.10" },
-    variableFg: { saved: () => token },
-    defaultFormat: "$saved",
-  }, () => ({}), fault => faults.push(fault), fgCheck);
+  const adapt = (token: string): InternalVariable => adaptProvidedVariables("taiknr", {
+    saved: { text: () => "$4.10", foreground: () => token },
+  }, () => ({}), fault => faults.push(fault)).saved!;
 
   const carried = adapt("invented");
-  assert.ok(!("refused" in carried), "a colour function's answer is checked at render, not at registration");
-  assert.equal(carried.variableFg?.saved?.("$4.10", fakeTheme({ invented: "\x1b[35m" })), "invented");
+  assert.equal(carried.foreground?.("$4.10", fakeTheme({ invented: "\x1b[35m" })), "invented");
   assert.deepEqual(faults, [], "a name the theme carries draws no fault");
 
   const lacking = adapt("bashMode");
-  assert.ok(!("refused" in lacking));
-  assert.equal(lacking.variableFg?.saved?.("$4.10", fakeTheme()), undefined, "no colour is not an unknown datum");
+  assert.equal(lacking.foreground?.("$4.10", fakeTheme()), undefined, "no colour is not an unknown datum");
   assert.deepEqual(faults, [{
-    scope: "taiknr.savings",
-    kind: "resolver-returned",
-    part: '"taiknr.savings" failed to render: its colour returned "bashMode", where a theme colour is declared',
+    scope: "variable:taiknr.saved",
+    kind: "bad-colour",
+    part: 'taiknr\'s variable saved\'s foreground named "bashMode", which the theme does not have',
   }]);
-});
-
-test("A1 a resolver that is not a function is refused", () => {
-  const declaration = { ...registration.instruments[0]!, variables: { saved: "nope" } } as unknown as ProvidedDeclaration;
-  assert.deepEqual(adaptProvidedDeclaration("taiknr.savings", declaration, () => ({}), () => {}, fgCheck),
-    { refused: "resolver-not-function", variable: "saved" });
 });
 
 test("A1 a default label that is not a string is refused", () => {
   const declaration = { ...registration.instruments[0]!, defaultLabel: 4 } as unknown as ProvidedDeclaration;
-  assert.deepEqual(adaptProvidedDeclaration("taiknr.savings", declaration, () => ({}), () => {}, fgCheck), { refused: "label-not-string" });
-});
-
-test("A1 a default format Jefferson cannot parse is refused", () => {
-  const declaration = { ...registration.instruments[0]!, defaultFormat: "Spent $spent" } as unknown as ProvidedDeclaration;
-  assert.deepEqual(adaptProvidedDeclaration("taiknr.savings", declaration, () => ({}), () => {}, fgCheck),
-    { refused: "unparseable-default-format", message: 'format names a variable it does not declare: "$spent"' });
-  // The table's row order decides which fault a payload with two is refused for.
-  const twice = { ...declaration, defaultLabel: 4 } as unknown as ProvidedDeclaration;
-  assert.deepEqual(adaptProvidedDeclaration("taiknr.savings", twice, () => ({}), () => {}, fgCheck),
-    { refused: "unparseable-default-format", message: 'format names a variable it does not declare: "$spent"' });
+  assert.deepEqual(adaptProvidedDeclaration("taiknr.savings", declaration), { refused: "label-not-string" });
 });
 
 test("A57 a throw that escapes while the state is chosen costs one entry", async (t) => {
@@ -2339,19 +2305,15 @@ test("A57 a throw that escapes while the state is chosen costs one entry", async
   const escape = { get then(): never { throw new Error("provider"); } };
   const session = await registeredRow(t, {
     extension: "taiknr",
-    instruments: [{
-      name: "usage",
-      variables: { saved: () => "x" },
-      bar: () => escape as unknown as number,
-      defaultFormat: "$bar",
-    }],
+    variables: { saved: { text: () => "x", number: () => escape as unknown as number } },
+    instruments: [{ name: "usage", defaultFormat: "$bar(taiknr.saved)" }],
   }, [{ instrument: "model" }, { instrument: "taiknr.usage" }]);
   const drawn = line(session);
   assert.ok(drawn.startsWith("Model: anthropic/claude-opus-4"), drawn);
   assert.equal(drawn.includes("█"), false, "the entry renders nothing in the top-level geometry");
   await settle();
   assert.deepEqual(session.notified, [{
-    message: 'pi-jefferson: "taiknr.usage" failed to render: its bar threw',
+    message: "pi-jefferson: an instrument naming taiknr's variables failed to render",
     type: "warning",
   }]);
 });
@@ -2364,11 +2326,15 @@ function usageProvider(
   return {
     extension: "taiknr",
     fields: { saved: "string" },
+    variables: {
+      saved: {
+        text: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined,
+        number: bar,
+      },
+    },
     instruments: [{
       name: "usage",
-      variables: { saved: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
-      bar,
-      defaultFormat: "$saved $bar",
+      defaultFormat: "$taiknr.saved $bar(taiknr.saved)",
       ...(options.length === 0 ? {} : { options }),
     }],
   };
@@ -2407,17 +2373,18 @@ function providedReported(
   });
   const adapted = adaptProvidedDeclaration(
     "taiknr.usage", payload.instruments[0] as unknown as ProvidedDeclaration,
-    () => ({}) as ReadingsView, () => {}, fgCheck,
   );
   assert.ok(!("refused" in adapted), "the declaration is accepted");
-  registry.accept("taiknr", [adapted]);
+  registry.accept("taiknr", adaptProvidedVariables(
+    "taiknr", payload.variables ?? {}, () => ({}) as ReadingsView, () => {},
+  ), [adapted]);
   readConfiguration(source);
   return reported;
 }
 
 test("A37 a provided instrument's threshold fill colours its bar from that percentage", async (t) => {
   const theme = fakeTheme();
-  const settings = { label: "", format: "$saved $bar", thresholds: [{ activeAt: 50, fill: { fg: "error" } }] };
+  const settings = { label: "", format: "$taiknr.saved $bar(taiknr.saved)", thresholds: [{ activeAt: 50, fill: { fg: "error" } }] };
   const above = await usageDocument(t, settings, usageProvider(["thresholds", "fill"], () => 60)).providerFirst();
   assert.ok(line(above).includes("$4.10"), line(above));
   assert.ok(rawLine(above).includes(theme.getFgAnsi("error")), "from 50 the threshold's fill colours the bar");
@@ -2429,21 +2396,23 @@ test("A37 a provided instrument's threshold fill colours its bar from that perce
 
 test("A38 a provider that names thresholds alone applies a label and no default colour", async (t) => {
   const theme = fakeTheme();
-  const session = await usageDocument(t, { label: "S:", format: "$saved $bar", thresholds: [{ activeAt: 50, label: "hot" }] },
+  const session = await usageDocument(t, { label: "S:", format: "$taiknr.saved $bar(taiknr.saved)", thresholds: [{ activeAt: 50, label: "hot" }] },
     usageProvider(["thresholds"], () => 75)).providerFirst();
   assert.ok(line(session).includes("hot $4.10"), line(session));
   assert.equal(rawLine(session).includes(theme.getFgAnsi("warning")), false,
     "a configured list replaces the defaults whole, whether or not the provider names fill");
-  // A bar below zero sits below every threshold, so the top level renders and its own label stands.
-  const negative = await usageDocument(t, { label: "S:", format: "$saved", thresholds: [{ activeAt: 0, label: "hot" }] },
+  // A bar below zero draws as 0, which is below a threshold at 50: the top level renders and its own
+  // label stands (design D7; A18's outcome).
+  const negative = await usageDocument(t,
+    { label: "S:", format: "$taiknr.saved $bar(taiknr.saved)", thresholds: [{ activeAt: 50, label: "hot" }] },
     usageProvider(["thresholds"], () => -1)).providerFirst();
-  assert.ok(line(negative).endsWith("S: $4.10"), line(negative));
-  assert.equal(line(negative).includes("hot"), false, "a negative reading is below the threshold at 0");
+  assert.match(line(negative), /S: \$4\.10 ░+$/, line(negative));
+  assert.equal(line(negative).includes("hot"), false, "a negative reading draws as 0, below the threshold at 50");
 });
 
 test("A39 a provider that names fill alone takes it below the defaults", async (t) => {
   const theme = fakeTheme();
-  const settings = { label: "", format: "$saved $bar", fill: { fg: "accent" } };
+  const settings = { label: "", format: "$taiknr.saved $bar(taiknr.saved)", fill: { fg: "accent" } };
   const below = await usageDocument(t, settings, usageProvider(["fill"], () => 50)).providerFirst();
   assert.ok(rawLine(below).includes(theme.getFgAnsi("accent")), "below 70 the top-level fill colours the bar");
   const at75 = await usageDocument(t, settings, usageProvider(["fill"], () => 75)).providerFirst();
@@ -2484,7 +2453,7 @@ test("A41 a malformed threshold's kind is the reader's own, through the provided
 });
 
 test("A42 five thresholds warn once for the session, in either order", async (t) => {
-  const settings = { label: "", format: "$saved $bar", thresholds: [10, 20, 30, 40, 50].map(activeAt => ({ activeAt })) };
+  const settings = { label: "", format: "$taiknr.saved $bar(taiknr.saved)", thresholds: [10, 20, 30, 40, 50].map(activeAt => ({ activeAt })) };
   const payload = usageProvider(["thresholds", "fill"], () => 60);
   const document = usageDocument(t, settings, payload);
   const provider = await document.providerFirst();
@@ -2505,19 +2474,19 @@ test("A42 five thresholds warn once for the session, in either order", async (t)
 test("A45 a bar is never read where no state can change what renders, and the defaults reach one that is", async (t) => {
   const theme = fakeTheme();
   // A pin: a declaration with no opt-in, a format naming no `$bar`, and a bar that would throw.
-  const silent = await usageDocument(t, { label: "S:", format: "$saved" },
+  const silent = await usageDocument(t, { label: "S:", format: "$taiknr.saved" },
     usageProvider([], () => { throw new Error("provider"); })).providerFirst();
   assert.ok(line(silent).endsWith("S: $4.10"), line(silent));
   await settle();
   assert.deepEqual(silent.notified, [], "the bar is never read");
   // The defaults are the list in force for a provider that wrote none.
-  const defaulted = await usageDocument(t, { label: "S:", format: "$saved $bar" },
+  const defaulted = await usageDocument(t, { label: "S:", format: "$taiknr.saved $bar(taiknr.saved)" },
     usageProvider(["thresholds"], () => 70)).providerFirst();
   assert.ok(rawLine(defaulted).includes(theme.getFgAnsi("warning")), "at exactly 70 the defaults colour the fill");
 });
 
 test("A46 a threshold takes only the keys its declaration lists, and a refused key names itself", async (t) => {
-  const inThreshold = await usageDocument(t, { label: "", format: "$saved $bar", thresholds: [{ activeAt: 50, fill: { fg: "accent" } }] },
+  const inThreshold = await usageDocument(t, { label: "", format: "$taiknr.saved $bar(taiknr.saved)", thresholds: [{ activeAt: 50, fill: { fg: "accent" } }] },
     usageProvider(["thresholds"])).providerFirst();
   await settle();
   assert.equal(inThreshold.notified.length, 1, "one warning for the only refused instrument");
@@ -2525,7 +2494,7 @@ test("A46 a threshold takes only the keys its declaration lists, and a refused k
   assert.ok(refusal.includes("thresholds 1:"), refusal);
   assert.ok(refusal.includes('"fill"'), refusal);
   // A pin: a provider that names neither option has its written `fill` refused alone.
-  const neither = await usageDocument(t, { label: "", format: "$saved $bar", fill: { fg: "accent" } },
+  const neither = await usageDocument(t, { label: "", format: "$taiknr.saved $bar(taiknr.saved)", fill: { fg: "accent" } },
     usageProvider([])).providerFirst();
   await settle();
   assert.deepEqual(neither.notified, [{
@@ -2537,7 +2506,7 @@ test("A46 a threshold takes only the keys its declaration lists, and a refused k
 test("A47 a threshold the reader drops is still checked, and its refusal silences the count", async (t) => {
   const thresholds: Array<Record<string, unknown>> = [10, 20, 30, 40].map(activeAt => ({ activeAt }));
   thresholds.push({ activeAt: 101, fill: { fg: "nope" } });
-  const settings = { label: "", format: "$saved $bar", thresholds };
+  const settings = { label: "", format: "$taiknr.saved $bar(taiknr.saved)", thresholds };
   const payload = usageProvider(["thresholds", "fill"]);
   const document = usageDocument(t, settings, payload);
   for (const order of ["providerFirst", "jeffersonFirst"] as const) {
@@ -2563,20 +2532,25 @@ test("A53 a provided bar nobody opted in for still gets the defaults", async (t)
 });
 
 test("A54 a threshold's format that does not parse refuses only its instrument", async (t) => {
-  const settings = { label: "", format: "$saved $bar", thresholds: [{ activeAt: 50, format: "$nope" }] };
+  const settings = { label: "", format: "$taiknr.saved $bar(taiknr.saved)", thresholds: [{ activeAt: 50, format: "$nope" }] };
   const session = await usageDocument(t, settings, usageProvider(["thresholds"]), [saved("$4.10")]).providerFirst();
   assert.ok(line(session).startsWith("Model: anthropic/claude-opus-4"), "the sibling renders");
   await settle();
   assert.deepEqual(session.notified, [{
-    message: 'pi-jefferson: "taiknr.usage", thresholds 1: is configured with a format naming "$nope", which the instrument does not declare; it renders blank',
+    message: 'pi-jefferson: "taiknr.usage", thresholds 1: format names a variable Jefferson does not provide: "$nope"; it renders blank',
     type: "warning",
   }]);
   const reported = providedReported(t, usageProvider(["thresholds"]), settings);
-  assert.deepEqual(reported.map(fault => fault.kind), ["settings-variable"]);
+  assert.deepEqual(reported.map(fault => fault.kind), ["settings-parse"]);
 });
 
 test("A59 a threshold's format decides whether a provided instrument fills", async (t) => {
-  const settings = { format: "$saved", thresholds: [{ activeAt: 50, label: "hot" }] };
+  // The top level draws the bar, so the list is one the document may write; at 60 the state in force
+  // is the threshold's, whose own format names no bar, so that state does not fill.
+  const settings = {
+    format: "$taiknr.saved $bar(taiknr.saved)",
+    thresholds: [{ activeAt: 50, label: "hot", format: "$taiknr.saved" }],
+  };
   const session = await usageDocument(t, settings, usageProvider(["thresholds"], () => 60)).providerFirst();
   assert.ok(line(session).endsWith("hot $4.10"), line(session));
   assert.equal(stripTerminalSequences(rawLine(session)).includes("█"), false, "the state's format names no bar");
@@ -2588,37 +2562,34 @@ function barlessProvider(options: readonly string[]): Registration<"taiknr"> {
   return {
     extension: "taiknr",
     fields: { saved: "string" },
+    variables: { saved: { text: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined } },
     instruments: [{
       name: "usage",
-      variables: { saved: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
-      defaultFormat: "$saved",
+      defaultFormat: "$taiknr.saved",
       ...(options.length === 0 ? {} : { options: options as ReadonlyArray<"thresholds" | "fill"> }),
     }],
   };
 }
 
-test("A40 a registration naming an option without a bar is refused, with its own kind", async (t) => {
+test("A40 a registration naming an option without a bar is accepted", async (t) => {
+  // The keys follow the parse, never a declaration member: an instrument that draws no bar is still
+  // accepted naming `thresholds` and `fill`, and the document is what would refuse them (design D8).
   for (const options of [["thresholds"], ["fill"]]) {
     documentShowing(t, [["taiknr.usage"]]);
     const h = harness();
     h.events.emit("jefferson:registration", barlessProvider(options));
+    h.events.emit("jefferson:update", saved("$4.10"));
     const session = await h.start();
-    assert.equal(line(session), placeholder(), `${options}: the row naming it renders the placeholder`);
+    assert.equal(line(session), "$4.10", `${options}: the instrument's text renders`);
     await settle();
-    // The row names an instrument the refused registration never supplied, so it warns that too;
-    // the refusal is one warning of its own, and the placeholder is what the row draws.
-    const refusals = session.notified.filter(notified =>
-      notified.message === `pi-jefferson: "taiknr.usage" declares ${JSON.stringify(options[0])} without a bar`);
-    assert.equal(refusals.length, 1, JSON.stringify(options));
-    assert.equal(refusals[0]?.type, "warning");
+    assert.deepEqual(session.notified, [], JSON.stringify(options));
   }
 });
 
 test("A40 the first offending option decides, and each refusal names it", async (t) => {
   const cases: Array<[string[], string]> = [
     [["seconds", "thresholds"], '"taiknr.usage" declares the option "seconds", which Jefferson does not implement'],
-    [["thresholds", "seconds"], '"taiknr.usage" declares "thresholds" without a bar'],
-    [["fill"], '"taiknr.usage" declares "fill" without a bar'],
+    [["thresholds", "seconds"], '"taiknr.usage" declares the option "seconds", which Jefferson does not implement'],
   ];
   for (const [options, part] of cases) {
     documentShowing(t, [["taiknr.usage"]]);
@@ -2650,7 +2621,11 @@ test("A43 one reading a sample, through a provided instrument placed twice in a 
       [{ instrument: "taiknr.usage" }, { instrument: "taiknr.usage" }],
       [{ instrument: "taiknr.usage" }],
     ],
-    instruments: { "taiknr.usage": { label: "", format: "$saved", thresholds: [{ activeAt: 70, label: "hot" }] } },
+    instruments: {
+      "taiknr.usage": {
+        label: "", format: "$taiknr.saved $bar(taiknr.saved)", thresholds: [{ activeAt: 70, label: "hot" }],
+      },
+    },
   });
   const h = harness();
   h.events.emit("jefferson:registration", payload);
@@ -2666,9 +2641,9 @@ test("A43 one reading a sample, through a provided instrument placed twice in a 
 
 test("A44 a state chosen inside a provided instrument's boundary keeps the top level's geometry", async (t) => {
   const cases: Array<[string, string, (drawn: string) => boolean, string]> = [
-    ["$saved", "$saved $bar", drawn => drawn.startsWith("Model: anthropic/claude-opus-4"),
+    ["$taiknr.saved", "$taiknr.saved $bar(taiknr.saved)", drawn => drawn.startsWith("Model: anthropic/claude-opus-4"),
       "no placement takes the spare columns when the state adds the bar"],
-    ["$saved $bar", "$saved", drawn => drawn.endsWith("Model: anthropic/claude-opus-4"),
+    ["$taiknr.saved $bar(taiknr.saved)", "$taiknr.saved", drawn => drawn.endsWith("Model: anthropic/claude-opus-4"),
       "every placement still takes them when the state drops it"],
   ];
   for (const [format, stateFormat, holds, label] of cases) {
@@ -2690,7 +2665,7 @@ test("A44 a state chosen inside a provided instrument's boundary keeps the top l
     assert.equal(stripTerminalSequences(first).includes("$4.10"), false, `${label}: every placement renders nothing`);
     await settle();
     assert.deepEqual(session.notified, [{
-      message: 'pi-jefferson: "taiknr.usage" failed to render: its bar threw',
+      message: "pi-jefferson: an instrument naming taiknr's variables failed to render",
       type: "warning",
     }], label);
   }
@@ -2698,20 +2673,20 @@ test("A44 a state chosen inside a provided instrument's boundary keeps the top l
 
 test("A52 a faulting bar counts as 0, so a state at 0 renders where its format allows", async (t) => {
   const settings = {
-    label: "", format: "$saved $bar",
-    thresholds: [{ activeAt: 0, format: "$saved" }, { activeAt: 50, format: "$saved $bar" }],
+    label: "", format: "$taiknr.saved $bar(taiknr.saved)",
+    thresholds: [
+      { activeAt: 0, format: "$taiknr.saved" },
+      { activeAt: 50, format: "$taiknr.saved $bar(taiknr.saved)" },
+    ],
   };
   for (const [bar, part] of [
-    [() => "50", "its bar returned a string, where a finite number or null is declared"],
-    [() => { throw new Error("provider"); }, "its bar threw"],
+    [() => "50", "taiknr's variable saved's number returned a string, where a finite number or null is declared"],
+    [() => { throw new Error("provider"); }, "taiknr's variable saved's number threw"],
   ] as const) {
     const session = await usageDocument(t, settings, usageProvider(["thresholds"], bar as () => number)).providerFirst();
     assert.ok(line(session).endsWith("$4.10"), `${part}: ${line(session)}`);
     assert.ok(line(session).startsWith("Model: anthropic/claude-opus-4"), "the sibling renders");
     await settle();
-    assert.deepEqual(session.notified, [{
-      message: `pi-jefferson: "taiknr.usage" failed to render: ${part}`,
-      type: "warning",
-    }], part);
+    assert.deepEqual(session.notified, [{ message: `pi-jefferson: ${part}`, type: "warning" }], part);
   }
 });
