@@ -10,12 +10,12 @@ export const DISTRIBUTIONS = ["content", "equal"] as const;
 export type Distribution = (typeof DISTRIBUTIONS)[number];
 
 /**
- * A single cell of a row: the resolved full name the notice gate compares, the holder a registration
- * can fill after the tree is built, and the alignment its text is padded against. It carries no
- * `instrument` key, because the holder is the one copy of what the cell renders (design 9).
+ * A single cell of a row: the holder a registration can fill after the tree is built, and the
+ * alignment its text is padded against. It carries no `instrument` key, because the holder is the one
+ * copy of what the cell renders, and no name, because nothing outside the holder asks which
+ * instrument a cell holds (design 9, D10).
  */
 export interface Cell {
-  name: string;
   holder: { current: Instrument };
   align: CellAlign;
 }

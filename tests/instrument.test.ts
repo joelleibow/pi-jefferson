@@ -8,7 +8,7 @@ import { blank } from "../extensions/jefferson/components/instruments/blank.ts";
 import { SHIPPED } from "../extensions/jefferson/shipped.ts";
 import { shippedInstrument } from "./shipped-instrument.ts";
 import type { Notice } from "../extensions/jefferson/data/notice.ts";
-import { INSTANT_NAMES, type Instants, type Readings, type Timed } from "../extensions/jefferson/data/session-data-store.ts";
+import { INSTANT_NAMES, type Instants, type Readings } from "../extensions/jefferson/data/session-data-store.ts";
 import { foregroundCheck, parseFormat, parsePlain } from "../extensions/jefferson/format.ts";
 import { OFFERED_OPTIONS } from "../extensions/jefferson/components/instruments/instrument.ts";
 import { fakeTheme } from "./fake-theme.ts";
@@ -68,7 +68,7 @@ const shapes = [
   ["branch", "$branch"],
   ["session", "$sessionName"],
   ["status", "$status"],
-  ["notice", "$notice"],
+  ["notice", "$timed(notice, 10)"],
 ] as const;
 
 /** Every shipped declaration's default label, and `blank`'s deliberate absence [D3]. */
@@ -94,7 +94,7 @@ async function render(name: string, readings: Readings, format?: string): Promis
   const { instrumentBindings } = await import("../extensions/jefferson/components/instruments/instrument-binding.ts");
   const lookup = lookupWith();
   const parsed = parseFormat(lookup, format ?? declaration.defaultFormat, fgCheck);
-  return instrumentBindings(fgCheck, lookup, new Map([[declaration.name, { parsed, style: {}, label: "" }]]))(declaration)
+  return instrumentBindings(fgCheck, lookup, () => {}, new Map([[declaration.name, { parsed, style: {}, label: "" }]]))(declaration)
     .render(readings, 80, fakeTheme());
 }
 
@@ -103,8 +103,9 @@ test("the eleven shipped declarations own their names, defaults and foundational
   const declarations = shapes.map(([name, format]) => {
     const declaration = named(name);
     assert.equal(declaration.defaultFormat, format);
-    // Every shipped declaration offers the same keys, and `notice` alone adds the notice's time.
-    assert.deepEqual(declaration.options, name === "notice" ? [...OFFERED_OPTIONS, "seconds"] : OFFERED_OPTIONS);
+    // Every shipped declaration offers the same keys: the parse decides which of the conditional
+    // three a document may write, so no declaration holds a list of its own (design D8).
+    assert.deepEqual(declaration.options, OFFERED_OPTIONS, name);
     declared[name] = declaration.defaultLabel;
     assert.equal(Object.isFrozen(declaration.options), true);
     return declaration;
@@ -386,7 +387,7 @@ test("an instrument that does not fill renders the same text at width 0 and at w
   const { instrumentBindings } = await import("../extensions/jefferson/components/instruments/instrument-binding.ts");
   const { parseFormat } = await import("../extensions/jefferson/format.ts");
   const theme = fakeTheme();
-  const bound = instrumentBindings(fgCheck, lookupWith());
+  const bound = instrumentBindings(fgCheck, lookupWith(), () => {});
 
   // The probe's assumption: a width-0 render is the instrument's text, because nothing but `$bar`
   // reads the width, and a bar declares that it fills.
@@ -409,7 +410,7 @@ test("an instrument that does not fill renders the same text at width 0 and at w
   );
 
   // The guard discriminates: the one instrument that reads the width is marked, and its text moves.
-  const configured = instrumentBindings(fgCheck, lookupWith(), new Map([
+  const configured = instrumentBindings(fgCheck, lookupWith(), () => {}, new Map([
     [named("context").name, { parsed: parseFormat(set, "$contextPercent $bar(contextPercent)", fgCheck), style: {} }],
   ]));
   const bar = configured(named("context"));
@@ -421,18 +422,17 @@ test("the notice's default text is its kind's, in the warning colour, and nothin
   const { instrumentBindings } = await import("../extensions/jefferson/components/instruments/instrument-binding.ts");
   const { stripTerminalSequences } = await import("@earendil-works/pi-tui");
   const theme = fakeTheme();
-  const bound = instrumentBindings(fgCheck, lookupWith())(named("notice"));
-  // The instant is in the future of the seed's sample, so every case shows.
-  const shownUntil = 1;
-  const cases: Array<[Timed<Notice>, string]> = [
-    [{ kind: "miss", values: { tokens: "125k", cost: " (~$0.38)" }, shownUntil }, "Cache miss: 125k tokens re-billed (~$0.38)"],
-    [{ kind: "miss", values: { tokens: "125k", cost: "" }, shownUntil }, "Cache miss: 125k tokens re-billed"],
-    [{ kind: "missModelSwitch", values: { tokens: "125k", cost: "" }, shownUntil }, "Cache miss after model switch: 125k tokens re-billed"],
-    [{ kind: "missIdle", values: { tokens: "125k", cost: "", idle: "6" }, shownUntil }, "Cache miss after 6m idle: 125k tokens re-billed"],
-    [{ kind: "compaction", values: { tokens: "125k", cost: " (~$0.38)" }, shownUntil }, "Compaction: 125k tokens billed (~$0.38)"],
-    [{ kind: "branchSummary", values: { tokens: "125k", cost: "" }, shownUntil }, "Branch summary: 125k tokens billed"],
-    [{ kind: "thinking", values: { blocks: "2" }, shownUntil }, "Anthropic dropped 2 thinking blocks (details in session)"],
-    [{ kind: "thinkingOne", values: { blocks: "1" }, shownUntil }, "Anthropic dropped 1 thinking block (details in session)"],
+  const bound = instrumentBindings(fgCheck, lookupWith(), () => {})(named("notice"));
+  // The seed samples at 0 with every instant at the store's creation, so every case shows.
+  const cases: Array<[Notice, string]> = [
+    [{ kind: "miss", values: { tokens: "125k", cost: " (~$0.38)" } }, "Cache miss: 125k tokens re-billed (~$0.38)"],
+    [{ kind: "miss", values: { tokens: "125k", cost: "" } }, "Cache miss: 125k tokens re-billed"],
+    [{ kind: "missModelSwitch", values: { tokens: "125k", cost: "" } }, "Cache miss after model switch: 125k tokens re-billed"],
+    [{ kind: "missIdle", values: { tokens: "125k", cost: "", idle: "6" } }, "Cache miss after 6m idle: 125k tokens re-billed"],
+    [{ kind: "compaction", values: { tokens: "125k", cost: " (~$0.38)" } }, "Compaction: 125k tokens billed (~$0.38)"],
+    [{ kind: "branchSummary", values: { tokens: "125k", cost: "" } }, "Branch summary: 125k tokens billed"],
+    [{ kind: "thinking", values: { blocks: "2" } }, "Anthropic dropped 2 thinking blocks (details in session)"],
+    [{ kind: "thinkingOne", values: { blocks: "1" } }, "Anthropic dropped 1 thinking block (details in session)"],
   ];
   for (const [notice, text] of cases) {
     const shown: Readings = { ...seed, notice };
@@ -451,8 +451,8 @@ test("a notice's format colour beats warning while its text and columns are unch
   const { stripTerminalSequences, visibleWidth } = await import("@earendil-works/pi-tui");
   const theme = fakeTheme();
   const declaration = named("notice");
-  const shown: Readings = { ...seed, notice: { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" }, shownUntil: 1 } };
-  const draw = (format: string): string => instrumentBindings(fgCheck, lookupWith(), new Map([
+  const shown: Readings = { ...seed, notice: { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" } } };
+  const draw = (format: string): string => instrumentBindings(fgCheck, lookupWith(), () => {}, new Map([
     [declaration.name, { parsed: parseFormat(set, format, fgCheck), style: {} }],
   ]))(declaration).render(shown, 80, theme);
   const plain = draw("$notice");
@@ -467,7 +467,7 @@ test("the thinking level's own colour holds until the format names one", async (
   const { parseFormat } = await import("../extensions/jefferson/format.ts");
   const theme = fakeTheme();
   const declaration = named("thinking");
-  const draw = (format: string): string => instrumentBindings(fgCheck, lookupWith(), new Map([
+  const draw = (format: string): string => instrumentBindings(fgCheck, lookupWith(), () => {}, new Map([
     [declaration.name, { parsed: parseFormat(set, format, fgCheck), style: {} }],
   ]))(declaration).render(seed, 80, theme);
   assert.equal(draw("$thinking"), "Thinking: " + theme.style("high", { fg: "thinkingHigh" }), "the level keeps the input box's colour");
@@ -479,44 +479,25 @@ test("a label keeps the style while the value takes the format's colour", async 
   const { parseFormat } = await import("../extensions/jefferson/format.ts");
   const theme = fakeTheme();
   const declaration = named("model");
-  const bound = instrumentBindings(fgCheck, lookupWith(), new Map([[declaration.name, {
+  const bound = instrumentBindings(fgCheck, lookupWith(), () => {}, new Map([[declaration.name, {
     parsed: parseFormat(set, "$model|warning", fgCheck), style: { fg: "accent" }, label: "Model:",
   }]]))(declaration);
   assert.equal(bound.render(seed, 80, theme),
     theme.style("Model: ", { fg: "accent" }) + theme.style("claude-opus-4", { fg: "warning" }));
 });
 
-test("a timed declaration shows its text until its instant and nothing after it, label included", async () => {
-  const { instrumentBindings } = await import("../extensions/jefferson/components/instruments/instrument-binding.ts");
-  const theme = fakeTheme();
-  const declaration: InstrumentDeclaration = {
-    name: "timed",
-    defaultFormat: "$model",
-    defaultLabel: "Timed:",
-    shownUntil: readings => readings.notice?.shownUntil,
-    options: Object.freeze(["format", "label"]),
-  };
-  const bound = instrumentBindings(fgCheck, lookupWith())(declaration);
-  const held: Readings = { ...seed, notice: { kind: "miss", values: {}, shownUntil: 1 } };
-  assert.equal(bound.render(held, 80, theme), "Timed: claude-opus-4", "before the instant");
-  assert.equal(bound.render({ ...held, sampledAt: 1 }, 80, theme), "", "at the instant: no text, no label, no gap");
-  assert.equal(bound.render({ ...held, sampledAt: 2 }, 80, theme), "", "after it");
-  // The instant is the reading's, not the text's: a later one shows the same text again.
-  assert.equal(bound.render({ ...held, sampledAt: 1, notice: { kind: "miss", values: {}, shownUntil: 2 } }, 80, theme),
-    "Timed: claude-opus-4");
-  assert.equal(bound.render({ ...seed }, 80, theme), "", "an unknown instant hides the text");
-});
-
 test("the notice instrument shows its text until its instant and nothing after it", async () => {
+  // The default format's whole content is one timed piece of ten seconds, counted from the notice's
+  // last change, so the tenth second takes the label and its gap too (design D11).
   const { instrumentBindings } = await import("../extensions/jefferson/components/instruments/instrument-binding.ts");
   const { stripTerminalSequences } = await import("@earendil-works/pi-tui");
   const theme = fakeTheme();
-  const bound = instrumentBindings(fgCheck, lookupWith())(named("notice"));
-  const held: Readings = { ...seed, notice: { kind: "miss", values: { tokens: "125k", cost: "" }, shownUntil: 1 } };
-  assert.equal(stripTerminalSequences(bound.render(held, 80, theme)), "Notice: Cache miss: 125k tokens re-billed",
-    "before the instant");
-  assert.equal(bound.render({ ...held, sampledAt: 1 }, 80, theme), "", "at the instant: no label and no gap");
-  assert.equal(bound.render({ ...held, sampledAt: 2 }, 80, theme), "", "after it");
+  const bound = instrumentBindings(fgCheck, lookupWith(), () => {})(named("notice"));
+  const held: Readings = { ...seed, notice: { kind: "miss", values: { tokens: "125k", cost: "" } } };
+  assert.equal(stripTerminalSequences(bound.render({ ...held, sampledAt: 4_000 }, 80, theme)),
+    "Notice: Cache miss: 125k tokens re-billed", "four seconds after the notice it shows");
+  assert.equal(bound.render({ ...held, sampledAt: 10_000 }, 80, theme), "", "at the tenth second: no label and no gap");
+  assert.equal(bound.render({ ...held, sampledAt: 10_001 }, 80, theme), "", "after it");
 });
 
 test("an empty kind text silences that kind", async () => {
@@ -524,12 +505,12 @@ test("an empty kind text silences that kind", async () => {
   const { parseFormat } = await import("../extensions/jefferson/format.ts");
   const { stripTerminalSequences } = await import("@earendil-works/pi-tui");
   const theme = fakeTheme();
-  const boundWith = (formats: Record<string, string>, cell = "$notice") => instrumentBindings(fgCheck, lookupWith(), new Map([
+  const boundWith = (formats: Record<string, string>, cell = "$notice") => instrumentBindings(fgCheck, lookupWith(), () => {}, new Map([
     [named("notice").name, { parsed: parseFormat(set, cell, fgCheck), style: {},
       formats: Object.fromEntries(Object.entries(formats)
         .map(([kind, format]) => [kind, plainOf(format)])) }],
   ]))(named("notice"));
-  const held: Readings = { ...seed, notice: { kind: "miss", values: { tokens: "125k", cost: " (~$0.38)" }, shownUntil: 1 } };
+  const held: Readings = { ...seed, notice: { kind: "miss", values: { tokens: "125k", cost: " (~$0.38)" } } };
   assert.equal(boundWith({ miss: "" }).render(held, 80, theme), "", "an empty kind text renders nothing, label included");
   assert.equal(boundWith({ miss: "   " }).render(held, 80, theme), "", "whitespace alone trims to the same");
   assert.equal(boundWith({ miss: "$idle" }).render(held, 80, theme), "",
@@ -543,11 +524,11 @@ test("an empty kind text silences that kind", async () => {
 test("a configured kind's format renders the user's words around the declared values", async () => {
   const { instrumentBindings } = await import("../extensions/jefferson/components/instruments/instrument-binding.ts");
   const { parseFormat } = await import("../extensions/jefferson/format.ts");
-  const bound = instrumentBindings(fgCheck, set, new Map([
+  const bound = instrumentBindings(fgCheck, set, () => {}, new Map([
     [named("notice").name, { parsed: parseFormat(set, "$notice", fgCheck), style: {},
       formats: { miss: plainOf("Spent $tokens, paid$cost") } }],
   ]))(named("notice"));
-  const shown: Readings = { ...seed, notice: { kind: "miss", values: { tokens: "125k", cost: " (~$0.38)" }, shownUntil: 1 } };
+  const shown: Readings = { ...seed, notice: { kind: "miss", values: { tokens: "125k", cost: " (~$0.38)" } } };
   assert.equal((await import("@earendil-works/pi-tui")).stripTerminalSequences(bound.render(shown, 80, fakeTheme())),
     "Notice: Spent 125k, paid (~$0.38)");
 });
@@ -564,7 +545,7 @@ test("A48 a threshold's format decides whether the instrument fills, at any widt
   const declaration = named("context");
   const segments = (format: string) => parseFormat(set, format, fgCheck);
 
-  const adding = instrumentBindings(fgCheck, set, new Map([[declaration.name, {
+  const adding = instrumentBindings(fgCheck, set, () => {}, new Map([[declaration.name, {
     parsed: segments("$contextPercent"), style: {},
     thresholds: [{ activeAt: 70, settings: { parsed: segments("$contextPercent $bar(contextPercent)") } }],
   }]]))(declaration);
@@ -579,7 +560,7 @@ test("A48 a threshold's format decides whether the instrument fills, at any widt
     "at width 0 the same state renders its text, the format's own space, and no bar column");
   assert.equal(stripTerminalSequences(adding.render(at, 200, theme)).startsWith("Context: 70.0%"), true);
 
-  const hiding = instrumentBindings(fgCheck, set, new Map([[declaration.name, {
+  const hiding = instrumentBindings(fgCheck, set, () => {}, new Map([[declaration.name, {
     parsed: segments("$contextPercent $bar(contextPercent)"), style: {},
     thresholds: [{ activeAt: 90, settings: { parsed: segments("$contextPercent") } }],
   }]]))(declaration);
@@ -600,7 +581,7 @@ test("A49 a declared fill outlasts a state whose format drops the bar", async ()
     options: Object.freeze(["format", "style", "label"]),
   };
   const lookup = lookupWith({ percent: { text: () => "95.0%", number: () => 95 } });
-  const bound = instrumentBindings(fgCheck, lookup, new Map([[filler.name, {
+  const bound = instrumentBindings(fgCheck, lookup, () => {}, new Map([[filler.name, {
     parsed: parseFormat(lookup, "$percent $bar(percent)", fgCheck), style: {},
     thresholds: [{ activeAt: 90, settings: { parsed: parseFormat(lookup, "$percent", fgCheck) } }],
   }]]))(filler);
@@ -618,7 +599,7 @@ test("A55 the bar is never read when no state can change what the format renders
   const segments = (format: string) => parseFormat(lookup, format, fgCheck);
 
   // (i) No state can change what renders, so the number is never asked for.
-  const plain = instrumentBindings(fgCheck, lookup, new Map([[counted.name, {
+  const plain = instrumentBindings(fgCheck, lookup, () => {}, new Map([[counted.name, {
     parsed: segments("$counted"), style: {},
   }]]))(counted);
   const sample = pressured(75);
@@ -628,7 +609,7 @@ test("A55 the bar is never read when no state can change what the format renders
 
   // (ii) A threshold whose own format draws the bar changes what renders, so one reading serves it.
   reads = 0;
-  const drawn = instrumentBindings(fgCheck, lookup, new Map([[counted.name, {
+  const drawn = instrumentBindings(fgCheck, lookup, () => {}, new Map([[counted.name, {
     parsed: segments("$counted"), style: {},
     thresholds: [{ activeAt: 50, settings: { parsed: segments("$counted $bar(counted)") } }],
   }]]))(counted);
@@ -649,10 +630,10 @@ test("A56 a bound state carries its own label, format, composed choice and kind 
   const theme = fakeTheme();
   const declaration = named("context");
   const segments = (format: string) => parseFormat(set, format, fgCheck);
-  type Honoured = NonNullable<Parameters<typeof instrumentBindings>[2]> extends ReadonlyMap<string, infer E>
+  type Honoured = NonNullable<Parameters<typeof instrumentBindings>[3]> extends ReadonlyMap<string, infer E>
     ? E extends { thresholds?: infer T } ? T : never : never;
   const bound = (thresholds: NonNullable<Honoured>, format = "$contextPercent $bar(contextPercent)") =>
-    instrumentBindings(fgCheck, set, new Map([[declaration.name, { parsed: segments(format), style: {}, thresholds }]]))(declaration);
+    instrumentBindings(fgCheck, set, () => {}, new Map([[declaration.name, { parsed: segments(format), style: {}, thresholds }]]))(declaration);
 
   // (a) A state that gives an empty label renders its text alone.
   const blanked = bound([{ activeAt: 70, settings: { label: "" } }]);
@@ -676,7 +657,7 @@ test("A56 a bound state carries its own label, format, composed choice and kind 
     other: { text: () => "other" },
     pct: { text: r => String(r.contextUsage?.percent ?? ""), number: r => r.contextUsage?.percent },
   });
-  const composedBound = instrumentBindings(fgCheck, composedLookup, new Map([[composed.name, {
+  const composedBound = instrumentBindings(fgCheck, composedLookup, () => {}, new Map([[composed.name, {
     parsed: parseFormat(composedLookup, "$state $bar(pct)", fgCheck), style: {},
     thresholds: [{ activeAt: 70, settings: { parsed: parseFormat(composedLookup, "$other", fgCheck) } }],
   }]]))(composed);
@@ -696,7 +677,7 @@ test("A56 a bound state carries its own label, format, composed choice and kind 
     state: { composed: { select: () => chosen, values: {}, formats: { busy: "A", idle: "B" } } },
     pct: { text: r => String(r.contextUsage?.percent ?? ""), number: r => r.contextUsage?.percent },
   });
-  const statefulBound = instrumentBindings(fgCheck, statefulLookup, new Map([[stateful.name, {
+  const statefulBound = instrumentBindings(fgCheck, statefulLookup, () => {}, new Map([[stateful.name, {
     parsed: parseFormat(statefulLookup, "$state $bar(pct)", fgCheck), style: {}, label: "",
     thresholds: [{ activeAt: 70, settings: {
       parsed: parseFormat(statefulLookup, "$state $bar(pct)", fgCheck),
@@ -718,7 +699,7 @@ test("A50 one reading a sample: every render of one sample draws the reading it 
   const counted: InstrumentDeclaration = { ...named("context"), name: "sample.context" };
   // The first sample's read is 40, and every later one is 90: a second read would move the bar.
   const lookup = lookupWith({ counted: { text: () => "50.0%", number: () => (++reads === 1 ? 40 : 90) } });
-  const bound = instrumentBindings(fgCheck, lookup, new Map([[counted.name, {
+  const bound = instrumentBindings(fgCheck, lookup, () => {}, new Map([[counted.name, {
     parsed: parseFormat(lookup, "$bar(counted)", fgCheck), style: {}, label: "",
   }]]))(counted);
   const sample = pressured(50);

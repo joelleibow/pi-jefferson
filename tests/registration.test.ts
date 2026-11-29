@@ -3268,7 +3268,6 @@ test("A provided declaration's members", async (t) => {
   }, () => ({}) as ReadingsView, () => {}), [adapted]);
   const configuration = readConfiguration(source);
   const cell = configuration.rows[0]!.cells[1]!;
-  assert.equal(cell.name, "taiknr.status", "the provided name is the cell's");
   assert.equal(cell.holder.current.fills({} as Readings), true, "it takes the row's spare columns");
   assert.equal(stripTerminalSequences(cell.holder.current.render({} as Readings, 40, fakeTheme())), "Saved: Busy 12");
 });
@@ -3650,22 +3649,23 @@ test("A registration in session two leaves a footer held on its namespace untouc
   assert.equal(released(), placeholder(), "the released footer took nothing the new session registered");
 });
 
-// ---- `$notice` in a provider's default format (task 5.7) ------------------------------------------
+// ---- Two composed variables in a provider's default format (design D13) ---------------------------
 
 test("A provider's default format naming the notice", async () => {
+  // `$notice` is a shared name, so a provider's default format may name it and land unrefused.
   const { notices, registry } = await noticesOf({
     extension: "taiknr",
     variables: { saved: { text: () => "$4.10" } },
     instruments: [{ name: "savings", defaultFormat: "$taiknr.saved $notice" }],
   });
-  assert.deepEqual(notices,
-    ["pi-jefferson: \"taiknr.savings\"'s default format names $notice, which only the notice instrument shows"]);
-  assert.equal(registry.instrument("taiknr.savings"), undefined, "the registration never landed");
+  assert.deepEqual(notices, []);
+  assert.notEqual(registry.instrument("taiknr.savings"), undefined, "the registration landed");
 });
 
 test("A provider's default format naming the notice beside its composed variable", async () => {
-  // The notice comes first, so the sentence is the notice's and never the second composed variable's.
-  const { notices } = await noticesOf({
+  // One `formats` map can address one composed set, so the format's two composed variables —
+  // `$taiknr.state` and `$notice` — are one too many, and the refusal names the second.
+  const { notices, registry } = await noticesOf({
     extension: "taiknr",
     variables: {
       state: {
@@ -3675,5 +3675,22 @@ test("A provider's default format naming the notice beside its composed variable
     instruments: [{ name: "status", defaultFormat: "$taiknr.state $notice" }],
   });
   assert.deepEqual(notices,
-    ["pi-jefferson: \"taiknr.status\"'s default format names $notice, which only the notice instrument shows"]);
+    ["pi-jefferson: \"taiknr.status\"'s default format names two composed variables: $notice"]);
+  assert.equal(registry.instrument("taiknr.status"), undefined, "the registration never landed");
+});
+
+test("A provider's default format naming two of its own composed variables", async () => {
+  // The refusal is the inspector's, so it holds whatever the two composed variables are, and it
+  // names the second however many an extension declares.
+  const { notices, registry } = await noticesOf({
+    extension: "taiknr",
+    variables: {
+      state: { composed: { select: () => "busy", values: {}, formats: { busy: "Busy" } } },
+      mode: { composed: { select: () => "on", values: {}, formats: { on: "On" } } },
+    },
+    instruments: [{ name: "status", defaultFormat: "$taiknr.state $taiknr.mode" }],
+  });
+  assert.deepEqual(notices,
+    ["pi-jefferson: \"taiknr.status\"'s default format names two composed variables: $taiknr.mode"]);
+  assert.equal(registry.instrument("taiknr.status"), undefined, "the registration never landed");
 });

@@ -16,9 +16,6 @@ export interface UsageTotals {
   readonly cost: number;
 }
 
-/** A datum that shows until an instant: the store stamps the instant once, on arrival. */
-export type Timed<T> = T & { readonly shownUntil: number };
-
 /**
  * Every reading the store keeps a last-change instant for, in one list: the key set of
  * `Readings.instants`, and the one home of their names (design D11 point 1).
@@ -45,8 +42,8 @@ export interface Readings {
   readonly statuses: ReadonlyMap<string, string> | undefined;
   readonly contextUsage: ContextUsage | undefined;
   readonly totals: UsageTotals | undefined;
-  /** The notice a notice instrument shows, with the instant it shows until; unknown while none is held. */
-  readonly notice?: Timed<Notice>;
+  /** The notice the extension shows; unknown while none is held, and any format may read it. */
+  readonly notice?: Notice;
   /** Each reading's last-change instant, so a timed piece counts from the change it shows. */
   readonly instants: Instants;
   /** The instant this sample read, once per render; unknown after disposal. */
@@ -103,8 +100,6 @@ export function createSessionDataStore(options: {
   readBranch: () => SessionEntry[];
   now: () => number;
   schedule: (callback: () => void, delayMs: number) => () => void;
-  /** The visible time a notice takes from its arrival, or `undefined` when no row places a notice cell. */
-  noticeSeconds?: number;
 }): SessionDataStore {
   let provider = options.seed.provider;
   let model = options.seed.model;
@@ -121,11 +116,9 @@ export function createSessionDataStore(options: {
   let readBranch: (() => SessionEntry[]) | undefined = options.readBranch;
   let now: (() => number) | undefined = options.now;
   let schedule: ((callback: () => void, delayMs: number) => () => void) | undefined = options.schedule;
-  const noticeSeconds = options.noticeSeconds;
-  // One notice at a time: the slot, carrying the instant its arrival stamped, and the pending
-  // repaint's cancel. The instant lives on the datum, so the store has one home for it.
-  let notice: Timed<Notice> | undefined;
-  let cancelExpiry: (() => void) | undefined;
+  // One notice at a time: the slot, whose last change the instants carry. The store never hides it,
+  // and it arms nothing of its own: a render's commit is the one place a repaint is armed.
+  let notice: Notice | undefined;
 
   // Each reading's last-change instant, stamped as D11 point 1 states: a pushed value when it
   // differs, a pulled one at the first sample that reads a changed value, and every instant at the
@@ -144,29 +137,6 @@ export function createSessionDataStore(options: {
   let collected: number | undefined;
   let cancelRendered: (() => void) | undefined;
 
-  const cancelNotice = (): void => {
-    cancelExpiry?.();
-    cancelExpiry = undefined;
-  };
-
-  // A timer may not extend or shorten a notice: an early fire re-arms for the time left and
-  // requests nothing, and a fire at or past the instant requests the one repaint. The store never
-  // hides the datum, so the callback changes nothing it holds.
-  const armExpiry = (at: number): void => {
-    if (schedule === undefined || now === undefined) return;
-    cancelExpiry = schedule(() => {
-      if (now === undefined) return;
-      if (now() < at) {
-        armExpiry(at);
-        return;
-      }
-      // The handle has fired, so nothing is pending: the slot means a timer still to come, and a
-      // later cancel must call nothing that has already run.
-      cancelExpiry = undefined;
-      requestRender?.();
-    }, Math.max(0, at - now()));
-  };
-
   /** The one arm a committed repaint uses: early, it re-arms; at or after the instant, it repaints. */
   const armRendered = (at: number): void => {
     if (schedule === undefined || now === undefined) return;
@@ -182,16 +152,13 @@ export function createSessionDataStore(options: {
   };
 
   const showNotice = (next: Notice): void => {
-    if (noticeSeconds === undefined || now === undefined || schedule === undefined) return;
-    cancelNotice();
-    // The one home of the instant: stamped on arrival, from the document's seconds.
-    const shownUntil = now() + noticeSeconds * 1_000;
-    notice = { ...next, shownUntil };
+    if (now === undefined) return;
+    notice = next;
+    // The one home of the notice's last change: stamped on every arrival, an identical text
+    // included, and the timed piece counts from it (design D11 point 1).
     instants.notice = now();
-    armExpiry(shownUntil);
     // The arrival asks for its own repaint, as every push does: the living store spec has the store
-    // request it and forbids leaning on the host repainting for its own reasons. The instant's is a
-    // second, separate request.
+    // request it and forbids leaning on the host repainting for its own reasons.
     requestRender?.();
   };
 
@@ -331,7 +298,6 @@ export function createSessionDataStore(options: {
     },
     dispose() {
       // These callbacks capture the old session; the host disposes us before invalidating it.
-      cancelNotice();
       cancelRendered?.();
       cancelRendered = undefined;
       collected = undefined;

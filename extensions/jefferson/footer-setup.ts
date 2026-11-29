@@ -12,10 +12,12 @@ import type { Row } from "./components/row/row.ts";
 
 export function installFooter(
   ui: ExtensionUIContext,
-  { rows, rowGap, sample, dispose, receiveRepaint, attachFooterData }: {
+  { rows, rowGap, sample, rendered, dispose, receiveRepaint, attachFooterData }: {
     rows: Row[];
     rowGap: number;
     sample: () => Readings;
+    /** One footer render ended, so the store commits what that render collected (design D11). */
+    rendered: () => void;
     dispose: () => void;
     receiveRepaint: (requestRepaint: () => void) => void;
     attachFooterData: (footerData: ReadonlyFooterDataProvider) => void;
@@ -27,7 +29,13 @@ export function installFooter(
     const footer = createFooter(rows, sample, theme, rowGap);
     receiveRepaint(() => tui.requestRender());
     return {
-      render: (width: number) => footer.render(width),
+      // The commit comes after the render returns, never in a `finally`: a render that threw leaves
+      // the previous callback armed, so a showing piece keeps its repaint (design D11 point 3).
+      render: (width: number) => {
+        const lines = footer.render(width);
+        rendered();
+        return lines;
+      },
       invalidate: () => footer.invalidate(),
       dispose,
     };

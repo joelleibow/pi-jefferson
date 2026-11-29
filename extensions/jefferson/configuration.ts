@@ -33,7 +33,6 @@ import type { Fault } from "./faults.ts";
 import {
   foregroundCheck,
   inspectFormats,
-  namesJeffersonComposed,
   parseFormat,
   parsePlain,
   providerNameFault,
@@ -69,12 +68,14 @@ export interface ConfigurationSource {
   variable: VariableLookup;
   /** The declaration an entry renders when no registered name answers it: `blank`. */
   fallback: InstrumentDeclaration;
-  /** The notice declaration's registered name, and the visible time it takes when unconfigured. */
-  noticeGate: { name: string; seconds: number };
+  /** Open the notice path for a placed instrument that bound after the read and names `$notice`. */
+  noticeNamed(): void;
   /** Hold `apply` until the name registers, or until the install whose read asked is released. */
   watch(name: string, apply: (declaration: InstrumentDeclaration) => void): void;
   /** Hold `apply` until the extension registers, or until that same install is released. */
   watchExtension(extension: string, apply: () => void): void;
+  /** Keep a hide instant a render collected, which the composition root hands the live store. */
+  expireAt(instant: number): void;
   /** Record a fault this read found, which the composition root delivers after startup completes. */
   report(fault: Fault): void;
 }
@@ -102,10 +103,10 @@ export interface Configuration {
   /** The empty lines the footer renders between each pair of rows. */
   rowGap: number;
   /**
-   * The visible time a notice takes, or `undefined` when no row places a `notice` cell. The
-   * composition root passes it to the feed, which takes no notice and holds no timer without it.
+   * Whether some placed instrument's formats can name `$notice`. The composition root passes it to
+   * the feed, which subscribes to no notice event and scans no entry without it (design D10).
    */
-  noticeSeconds: number | undefined;
+  namesNotice: boolean;
   /** The document path this read chose, which is the one its warnings print. */
   path: string;
   /**
@@ -138,6 +139,9 @@ class RejectedConfiguration extends Error {}
 
 /** The namespace a document's own definitions live in: they never enter the registry (design D14). */
 const CUSTOM_PREFIX = "jefferson.custom.";
+
+/** The shared variable whose name opens the notice path, written once here (design D10). */
+const NOTICE_VARIABLE = "notice";
 
 /** The full name a written `instruments` key or row entry could define: its own when it is dotted. */
 function definitionName(written: string): string {
@@ -195,11 +199,10 @@ interface Refusal {
 /** What reading one instrument's settings answered. */
 type SettingsOutcome =
   | Refusal
-  /** Held for the join: the namespaces it waits on, and the reader's share it already earned. */
-  | { readonly pending: readonly string[]; readonly seconds?: number; readonly overFour?: string }
+  /** Held for the join: the namespaces it waits on, and the count's sentence it already earned. */
+  | { readonly pending: readonly string[]; readonly overFour?: string }
   | {
     readonly settings: InstrumentSettings;
-    readonly seconds?: number;
     readonly overFour?: string;
   };
 
@@ -259,7 +262,7 @@ function composedSetOf(composed: string | undefined, lookup: VariableLookup): Co
  * One instrument's settings, read on whichever channel it takes: the whole document for one of
  * Jefferson's own, that instrument alone on the ledger for a provided one. The formats are parsed
  * before the keys are checked, because the parse is what decides which keys the instrument supports
- * (design D8, D12, D20; J1(b)).
+ * (design D8, D12; J1(b)).
  */
 function settingsFor(
   declaration: InstrumentDeclaration,
@@ -374,12 +377,6 @@ function settingsFor(
 
   const top = values(entry, subject);
   if ("refuses" in top) return top;
-  // `seconds` is the reader's share, never the binding's, and it is judged only at the top level.
-  const seconds = entry.seconds;
-  if (seconds !== undefined
-    && (typeof seconds !== "number" || !Number.isInteger(seconds) || seconds < 1 || seconds > 60)) {
-    return refuse(provided ? "instrument" : "document", "settings-seconds", say(`seconds must be a whole number from 1 to 60: ${JSON.stringify(seconds)}`));
-  }
 
   // Every written threshold is judged in the order it was written, its own values parsed first.
   let honoured: readonly Threshold<ParsedSettings>[] | undefined;
@@ -427,14 +424,6 @@ function settingsFor(
   // an answer that refuses still leaves the bar question open, and this one cannot.
   const drawsBar = states.some(state => state.bar !== undefined);
 
-  // `$notice` is shown by the notice instrument alone, and the rule is judged before the inspector's
-  // answer so it comes first in either load order: Jefferson's own instrument rejects the document,
-  // and a provided one is refused alone. `$notice` is a bare name, so this holds while the
-  // instrument's other names are still pending (design D20's caller 1).
-  if (declaration.name !== source.noticeGate.name && namesJeffersonComposed(states, source.variable)) {
-    return refuse(own, "notice-outside",
-      `${provided ? `${quoted}'s` : `${subject}'s`} format names $notice, which only the notice instrument shows${consequence}`);
-  }
   if ("refused" in inspected && inspected.refused === "second-bar") {
     return refuse(own, "second-bar", `${subject} draws two bars: ${inspected.second}`);
   }
@@ -474,11 +463,7 @@ function settingsFor(
   // earned, because the join keeps only its settings (design D12).
   const pending = [...new Set(states.flatMap(state => state.pending))];
   if (pending.length > 0) {
-    return {
-      pending,
-      ...(seconds === undefined ? {} : { seconds }),
-      ...(overFour === undefined ? {} : { overFour }),
-    };
+    return { pending, ...(overFour === undefined ? {} : { overFour }) };
   }
 
   if ("refused" in inspected) {
@@ -547,15 +532,13 @@ function settingsFor(
       ...(topKinds.formats === undefined ? {} : { formats: topKinds.formats }),
       ...(honoured === undefined ? {} : { thresholds: boundThresholds }),
     },
-    ...(seconds === undefined ? {} : { seconds }),
     ...(overFour === undefined ? {} : { overFour }),
   };
 }
 
-/** What a document says about its instruments: the binding's inputs, and the reader's own share. */
+/** What a document says about its instruments: the binding's inputs, and nothing else. */
 interface InstrumentConfiguration {
   configured: Map<string, ConfiguredInstrument>;
-  declaredSeconds: Map<string, number>;
 }
 
 /**
@@ -567,8 +550,7 @@ function readInstruments(
   raw: unknown, source: ConfigurationSource, reading: Reading, check: ForegroundCheck,
 ): InstrumentConfiguration {
   const configured = new Map<string, ConfiguredInstrument>();
-  const declaredSeconds = new Map<string, number>();
-  if (raw === undefined) return { configured, declaredSeconds };
+  if (raw === undefined) return { configured };
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     throw new RejectedConfiguration("the instruments value is not an object");
   }
@@ -615,10 +597,7 @@ function readInstruments(
       reading.faults.push({ scope: normalized, kind: outcome.refuses.kind, part: outcome.refuses.part });
       continue;
     }
-    // The reader's share is recorded before the instrument is placed or held: a held notice's
-    // `seconds` opens the notice path at install, and the join keeps only its settings (design D12).
     // The count's sentence moves only for settings this name accepted (design DEC-11).
-    if (outcome.seconds !== undefined) declaredSeconds.set(normalized, outcome.seconds);
     if (outcome.overFour !== undefined) {
       reading.faults.push({ scope: normalized, kind: "thresholds-over-four", part: outcome.overFour });
     }
@@ -632,7 +611,7 @@ function readInstruments(
     }
     configured.set(normalized, outcome.settings);
   }
-  return { configured, declaredSeconds };
+  return { configured };
 }
 
 function defaultRow(bind: BindInstrument, fallback: InstrumentDeclaration): Row {
@@ -640,7 +619,7 @@ function defaultRow(bind: BindInstrument, fallback: InstrumentDeclaration): Row 
 }
 
 function blankCells(count: number, bind: BindInstrument, fallback: InstrumentDeclaration): Cell[] {
-  return Array.from({ length: count }, () => ({ name: fallback.name, holder: { current: bind(fallback) }, align: ALIGNMENTS[0] }));
+  return Array.from({ length: count }, () => ({ holder: { current: bind(fallback) }, align: ALIGNMENTS[0] }));
 }
 
 /**
@@ -719,9 +698,7 @@ function normalizeRow(
     if (cells.length < MAX_CELLS) {
       const resolved = declaration !== undefined && !held ? declaration : source.fallback;
       const holder = { current: bind(resolved) };
-      // A held instrument keeps its own name, which is the name the notice gate compares, so a held
-      // `notice` still opens the notice path at install (design D12).
-      cells.push({ name: held && declaration !== undefined ? declaration.name : resolved.name, holder, align });
+      cells.push({ holder, align });
       // An entry naming an instrument that is held joins its watch: when the key arrives, this
       // read's bind fills the holder (design D9, D12).
       if ((declaration === undefined || held) && !refused) {
@@ -734,11 +711,11 @@ function normalizeRow(
   return { distribution: DISTRIBUTIONS[0], cells };
 }
 
-/** A document's rows, the empty lines its footer renders between them, and its notice's time. */
+/** A document's rows, the empty lines its footer renders between them, and the notice's gate. */
 interface NormalizedDocument {
   rows: Row[];
   rowGap: number;
-  noticeSeconds: number | undefined;
+  namesNotice: boolean;
   pendingNamespaces: readonly PendingNamespace[];
 }
 
@@ -785,13 +762,21 @@ function normalizeDocument(
     rowGap = value;
   }
 
-  const { configured, declaredSeconds } = readInstruments(doc.instruments, source, reading, check);
-  const binding = instrumentBindings(check, source.variable, configured);
+  const { configured } = readInstruments(doc.instruments, source, reading, check);
+  const binding = instrumentBindings(check, source.variable, source.expireAt, configured);
+  // Every name a placed instrument's formats write, gathered as the cells bind: the read's notice
+  // gate is a function of the placed formats, and running it here is what keeps the gate and the
+  // placement from disagreeing (design D10).
+  const names: string[] = [];
+  /** Each declaration's bound names, for the join's hook: `bind` hands back the contained form. */
+  const boundNames = new Map<string, readonly string[]>();
   // Every instrument whose formats name an extension's variable is bound through the outer boundary,
   // at the reader's bind and the join's alike, so neither moment can miss it; Jefferson's own
   // instruments that name none stay unwrapped (design D12).
   const bind: BindInstrument = declaration => {
     const bound = binding(declaration);
+    boundNames.set(declaration.name, bound.names);
+    for (const name of bound.names) if (!names.includes(name)) names.push(name);
     return bound.namespaces.length === 0
       ? bound
       : containProvided(bound, bound.namespaces, fault => source.report(fault));
@@ -799,12 +784,9 @@ function normalizeDocument(
   const rows = rawRows.length === 0
     ? [defaultRow(bind, source.fallback)]
     : rawRows.map((raw, index) => normalizeRow(raw, index, reading, bind, source));
-  // Placement is read from the rows the root installs, inside the ceiling the cells already obey.
-  // The default row goes through it too, so the gate and the value cannot disagree about it.
-  const placesNotice = rows.some(row => row.cells.some(cell => cell.name === source.noticeGate.name));
-  const noticeSeconds = placesNotice
-    ? declaredSeconds.get(source.noticeGate.name) ?? source.noticeGate.seconds
-    : undefined;
+  // The placed formats decide it, the default row's included, and a held instrument counts only
+  // when the join binds it: an instrument no row places never opens the notice path (design D10).
+  const namesNotice = names.includes(NOTICE_VARIABLE);
   // Only now, with the whole document normalized: a rejected read registers no watch and reports no
   // fault, so a settings fault found above is delivered only for a document that installs.
   for (const fault of reading.faults) source.report(fault);
@@ -845,7 +827,11 @@ function normalizeDocument(
       }
       configured.set(name, outcome.settings);
       const bound = bind(declaration);
-      for (const holder of reading.holders.get(name) ?? []) holder.current = bound;
+      const holders = reading.holders.get(name) ?? [];
+      for (const holder of holders) holder.current = bound;
+      // A placed instrument that names `$notice` opens the notice path now, because the read could
+      // not see it: its settings were pending (design D10).
+      if (holders.length > 0 && (boundNames.get(name) ?? []).includes(NOTICE_VARIABLE)) source.noticeNamed();
       // A provider that registers after the read warns through the ledger, after its settings land.
       if (outcome.overFour !== undefined) {
         source.report({ scope: name, kind: "thresholds-over-four", part: outcome.overFour });
@@ -861,7 +847,7 @@ function normalizeDocument(
       else source.watchExtension(key, release(key));
     }
   }
-  return { rows, rowGap, noticeSeconds, pendingNamespaces: reading.pendingNamespaces };
+  return { rows, rowGap, namesNotice, pendingNamespaces: reading.pendingNamespaces };
 }
 
 /**
@@ -899,14 +885,14 @@ export function readConfiguration(source: ConfigurationSource): Configuration {
   // One check per read, built from the theme the read is handed: every parse below asks it, so the
   // language reads no host state and the theme is asked once per boundary, not once per name.
   const check = foregroundCheck(source.theme);
-  const bind = instrumentBindings(check, source.variable);
+  const bind = instrumentBindings(check, source.variable, source.expireAt);
   const path =
     source.projectTrusted && existsSync(source.projectPath) ? source.projectPath : source.agentPath;
   if (!existsSync(path)) {
     return {
       rows: [defaultRow(bind, source.fallback)],
       rowGap: DEFAULT_ROW_GAP,
-      noticeSeconds: undefined,
+      namesNotice: false,
       path,
       unknownNames: [],
       pendingNamespaces: [],
@@ -921,7 +907,7 @@ export function readConfiguration(source: ConfigurationSource): Configuration {
     return {
       rows: [defaultRow(bind, source.fallback)],
       rowGap: DEFAULT_ROW_GAP,
-      noticeSeconds: undefined,
+      namesNotice: false,
       path,
       unknownNames: [],
       pendingNamespaces: [],
@@ -934,9 +920,9 @@ export function readConfiguration(source: ConfigurationSource): Configuration {
       unknownNames: [], holders: new Map(), held: new Map(), waits: new Map(), writings: new Map(),
       definitions: new Map(), refused: new Set(), pendingNamespaces: [], faults: [],
     };
-    const { rows, rowGap, noticeSeconds, pendingNamespaces } = normalizeDocument(document, reading, source, check);
+    const { rows, rowGap, namesNotice, pendingNamespaces } = normalizeDocument(document, reading, source, check);
     return {
-      rows, rowGap, noticeSeconds, path,
+      rows, rowGap, namesNotice, path,
       unknownNames: reading.unknownNames, pendingNamespaces, warning: undefined,
     };
   } catch (error) {
@@ -944,7 +930,7 @@ export function readConfiguration(source: ConfigurationSource): Configuration {
       return {
         rows: [defaultRow(bind, source.fallback)],
         rowGap: DEFAULT_ROW_GAP,
-        noticeSeconds: undefined,
+        namesNotice: false,
         path,
         unknownNames: [],
         pendingNamespaces: [],

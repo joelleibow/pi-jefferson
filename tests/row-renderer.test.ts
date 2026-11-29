@@ -14,6 +14,7 @@ const zeroInstants = Object.fromEntries(INSTANT_NAMES.map(name => [name, 0])) as
 
 const fgCheck = foregroundCheck(fakeTheme());
 import { shippedInstrument } from "./shipped-instrument.ts";
+import type { InstrumentDeclaration } from "../extensions/jefferson/components/instruments/instrument.ts";
 import {
   createFooter,
 } from "../extensions/jefferson/components/row/row-renderer.ts";
@@ -48,7 +49,7 @@ const readings: Readings = {
 function rowOf(count: number, text = "Lorem ipsum dolor sit amet"): Row {
   return {
     distribution: "equal",
-    cells: Array.from({ length: count }, () => ({ name: "test", holder: { current: { fills: () => false, render: () => text } }, align: "left" as const })),
+    cells: Array.from({ length: count }, () => ({ holder: { current: { fills: () => false, render: () => text } }, align: "left" as const })),
   };
 }
 
@@ -95,8 +96,8 @@ test("an instrument resolving text wider than its cell is clipped and stays one 
   const row: Row = {
     distribution: "content",
     cells: [
-      { name: "test", holder: { current: { fills: () => false, render: () => "provider: a-very-long-model-name" } }, align: "left" },
-      { name: "test", holder: { current: { fills: () => false, render: () => "thinking: high" } }, align: "left" },
+      { holder: { current: { fills: () => false, render: () => "provider: a-very-long-model-name" } }, align: "left" },
+      { holder: { current: { fills: () => false, render: () => "thinking: high" } }, align: "left" },
     ],
   };
   const line = lineAt(row, 20);
@@ -157,8 +158,8 @@ test("text wider than its cell renders identically under any alignment", () => {
   const row: Row = {
     distribution: "equal",
     cells: [
-      { name: "test", holder: { current: { fills: () => false, render: () => "provider: a-very-long-model-name" } }, align: "left" },
-      { name: "test", holder: { current: { fills: () => false, render: () => "provider: a-very-long-model-name" } }, align: "left" },
+      { holder: { current: { fills: () => false, render: () => "provider: a-very-long-model-name" } }, align: "left" },
+      { holder: { current: { fills: () => false, render: () => "provider: a-very-long-model-name" } }, align: "left" },
     ],
   };
   const left = lineAt(row, 21);
@@ -183,11 +184,11 @@ test("A4 a holder swapped between two renders shows the new instrument under a f
   const leading: Instrument = { fills: () => false, render: () => "a" };
   const filling: Instrument = { fills: () => true, render: () => "A" };
   const plain: Instrument = { fills: () => false, render: () => "BBBB" };
-  const held: Row["cells"][number] = { name: "test", holder: { current: filling }, align: "left" };
+  const held: Row["cells"][number] = { holder: { current: filling }, align: "left" };
   // The sampler answers a fresh object every render, as the store does, so nothing is cached across
   // the swap but the plan and the fill flag the renderer keeps.
   const footer = createFooter(
-    [{ distribution: "content", cells: [{ name: "lead", holder: { current: leading }, align: "left" }, held] }],
+    [{ distribution: "content", cells: [{ holder: { current: leading }, align: "left" }, held] }],
     () => ({ ...readings }),
     fakeTheme(),
     0,
@@ -202,11 +203,11 @@ test("the notice cell's text sits at its alignment", async () => {
   const { instrumentBindings } = await import("../extensions/jefferson/components/instruments/instrument-binding.ts");
   const declaration = shippedInstrument("notice");
   assert.ok(declaration);
-  const notice = instrumentBindings(fgCheck, lookupWith())(declaration);
-  const live: Readings = { ...readings, notice: { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" }, shownUntil: 1 } };
+  const notice = instrumentBindings(fgCheck, lookupWith(), () => {})(declaration);
+  const live: Readings = { ...readings, notice: { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" } } };
   const text = "Notice: Cache miss: 20k tokens re-billed (~$0.10)";
   const at = (align: "left" | "center" | "right"): string => stripTerminalSequences(
-    createFooter([{ distribution: "equal", cells: [{ name: "notice", holder: { current: notice }, align }] }], () => live, fakeTheme(), 0)
+    createFooter([{ distribution: "equal", cells: [{ holder: { current: notice }, align }] }], () => live, fakeTheme(), 0)
       .render(80)[0] ?? "",
   );
   // The text takes 49 columns of the row's 80: the 31 spare columns are the pad's, and the
@@ -220,22 +221,47 @@ test("a fill cell gives up the notice's columns and takes them back when its ins
   const { instrumentBindings } = await import("../extensions/jefferson/components/instruments/instrument-binding.ts");
   const declaration = shippedInstrument("notice");
   assert.ok(declaration);
-  const notice = instrumentBindings(fgCheck, lookupWith())(declaration);
+  const notice = instrumentBindings(fgCheck, lookupWith(), () => {})(declaration);
   const text = "Notice: Cache miss: 20k tokens re-billed (~$0.10)";
   let current: Readings = { ...readings };
   const row: Row = {
     distribution: "content",
-    cells: [{ name: "test", holder: { current: { fills: () => true, render: () => "a" } }, align: "left" }, { name: "notice", holder: { current: notice }, align: "left" }],
+    cells: [{ holder: { current: { fills: () => true, render: () => "a" } }, align: "left" }, { holder: { current: notice }, align: "left" }],
   };
   const footer = createFooter([row], () => current, fakeTheme(), 0);
   const line = (): string => stripTerminalSequences(footer.render(80)[0] ?? "");
   // Nothing to show: the fill takes all 80 columns and the notice's cell takes none.
   assert.equal(line(), "a".padEnd(80), "the fill takes the row while the notice is unknown");
-  current = { ...readings, notice: { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" }, shownUntil: 1 } };
+  current = { ...readings, notice: { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" } } };
   assert.equal(line(), "a".padEnd(31) + text, "the fill gives up the notice's 49 columns");
   // The store still holds the notice; the timed visual is what stops showing it.
-  current = { ...readings, notice: { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" }, shownUntil: 0 } };
+  current = { ...readings, sampledAt: 10_000, notice: { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" } } };
   assert.equal(line(), "a".padEnd(80), "the fill takes the columns back when the instant passes");
+  assert.equal(visibleWidth(line()), 80);
+});
+
+test("The columns come back", async () => {
+  const { instrumentBindings } = await import("../extensions/jefferson/components/instruments/instrument-binding.ts");
+  const declaration: InstrumentDeclaration = { name: "jefferson.custom.llm", defaultFormat: "$model $timed(notice, 8)", options: [] };
+  const llm = instrumentBindings(fgCheck, lookupWith(), () => {})(declaration);
+  const row: Row = {
+    distribution: "content",
+    cells: [
+      { holder: { current: { fills: () => true, render: () => "a" } }, align: "left" },
+      { holder: { current: llm }, align: "left" },
+    ],
+  };
+  const notice = { kind: "miss" as const, values: { tokens: "20k", cost: " (~$0.10)" } };
+  const base: Readings = { ...readings, model: "claude-opus-4", notice } as Readings;
+  let current: Readings = base;
+  const footer = createFooter([row], () => current, fakeTheme(), 0);
+  const line = (): string => stripTerminalSequences(footer.render(80)[0] ?? "");
+  current = { ...base, sampledAt: 7_999 };
+  assert.equal(line(), "a".padEnd(25) + "claude-opus-4 Cache miss: 20k tokens re-billed (~$0.10)",
+    "the piece shows and the fill gives it the columns");
+  current = { ...base, sampledAt: 8_000 };
+  assert.equal(line(), "a".padEnd(67) + "claude-opus-4",
+    "the fill takes back the piece's columns and the space it left, in the render the piece hides in");
   assert.equal(visibleWidth(line()), 80);
 });
 
@@ -287,7 +313,7 @@ test("an ANSI-styled cell's pad carries no styling", () => {
   // one open per cell, and none between the cell's close and its pad.
   const styled = (text: string): Row => ({
     distribution: "equal",
-    cells: Array.from({ length: 3 }, () => ({ name: "test", holder: { current: { fills: () => false, render: () => text } }, align: "left" as const })),
+    cells: Array.from({ length: 3 }, () => ({ holder: { current: { fills: () => false, render: () => text } }, align: "left" as const })),
   });
   for (const text of ["\x1b[31mab\x1b[0m", "\x1b[4mab"]) {
     const line = lineAt(styled(text), 20);
@@ -304,8 +330,8 @@ test("the host closes an open style between cells", () => {
   const row: Row = {
     distribution: "equal",
     cells: [
-      { name: "test", holder: { current: { fills: () => false, render: () => "\x1b[4mabcdefghij" } }, align: "left" },
-      { name: "test", holder: { current: { fills: () => false, render: () => "cd" } }, align: "right" },
+      { holder: { current: { fills: () => false, render: () => "\x1b[4mabcdefghij" } }, align: "left" },
+      { holder: { current: { fills: () => false, render: () => "cd" } }, align: "right" },
     ],
   };
   const line = lineAt(row, 20);
@@ -320,8 +346,8 @@ test("wide glyphs and ANSI escapes are measured in visible columns, not string l
     distribution: "equal",
     // String.length would under-pad the styled cell mid-line; allocation cannot repair it.
     cells: [
-      { name: "test", holder: { current: { fills: () => false, render: () => "\x1b[31mab\x1b[0m" } }, align: "left" },
-      { name: "test", holder: { current: { fills: () => false, render: () => "😀" } }, align: "left" },
+      { holder: { current: { fills: () => false, render: () => "\x1b[31mab\x1b[0m" } }, align: "left" },
+      { holder: { current: { fills: () => false, render: () => "😀" } }, align: "left" },
     ],
   };
   const line = lineAt(row, 9);
@@ -406,7 +432,7 @@ test("the built-once tree keeps its cell memo when two renders share sample and 
   let resolves = 0;
   const footer = createFooter([{
     distribution: "equal",
-    cells: [{ name: "test", holder: { current: { fills: () => false, render: () => { resolves++; return "kept"; } } }, align: "left" }],
+    cells: [{ holder: { current: { fills: () => false, render: () => { resolves++; return "kept"; } } }, align: "left" }],
   }], () => readings, fakeTheme(), 0);
   assert.equal(footer.render(30)[0], composed("kept".padEnd(30)));
   assert.equal(footer.render(30)[0], composed("kept".padEnd(30)));
@@ -452,8 +478,8 @@ test("an instrument resolves once per (sample, width) within a render, and again
   };
   const footer = createFooter(
     [
-      { distribution: "equal", cells: [{ name: "capture", holder: { current: capture }, align: "left" }, { name: "capture", holder: { current: capture }, align: "left" }, { name: "capture", holder: { current: capture }, align: "left" }] },
-      { distribution: "equal", cells: [{ name: "capture", holder: { current: capture }, align: "left" }] },
+      { distribution: "equal", cells: [{ holder: { current: capture }, align: "left" }, { holder: { current: capture }, align: "left" }, { holder: { current: capture }, align: "left" }] },
+      { distribution: "equal", cells: [{ holder: { current: capture }, align: "left" }] },
     ],
     // A fresh object per call: identity can only hold if the render sampled once.
     () => ({ ...readings }),
@@ -480,7 +506,7 @@ test("invalidation drops cell memos and keeps the footer's three rows and their 
   const capture: Instrument = { fills: () => false, render: () => { resolves++; return "text"; } };
   const footer = createFooter([0, 1, 2].map(() => ({
     distribution: "equal",
-    cells: [{ name: "capture", holder: { current: capture }, align: "left" }],
+    cells: [{ holder: { current: capture }, align: "left" }],
   })), () => readings, fakeTheme(), 1);
   footer.invalidate();
   assert.equal(footer.render(20).length, 5, "three rows, an empty line between each pair");
@@ -496,10 +522,10 @@ test("two cells holding the model instrument resolve identical text", () => {
   assert.ok(declaration);
   const lookup = lookupWith();
   const segments = parseFormat(lookup, declaration.defaultFormat, fgCheck).segments;
-  const model: Instrument = { fills: () => false, render: (readings, width, theme) => resolveFormat(lookup, segments, {}, readings, width, theme) };
+  const model: Instrument = { fills: () => false, render: (readings, width, theme) => resolveFormat(lookup, segments, {}, readings, width, theme, { labelCount: 0 }).text };
   const live: Readings = { ...readings, provider: "anthropic", model: "claude-opus-4", thinkingLevel: "high" };
   const footer = createFooter(
-    [{ distribution: "equal", cells: [{ name: "model", holder: { current: model }, align: "left" }, { name: "model", holder: { current: model }, align: "left" }] }],
+    [{ distribution: "equal", cells: [{ holder: { current: model }, align: "left" }, { holder: { current: model }, align: "left" }] }],
     () => live,
     fakeTheme(),
     0,
@@ -530,7 +556,7 @@ test("a push between two renders shows up in the next render and not before", ()
     schedule: () => () => {},
   });
   const footer = createFooter(
-    [{ distribution: "equal", cells: [{ name: "capture", holder: { current: capture }, align: "left" }, { name: "capture", holder: { current: capture }, align: "left" }] }],
+    [{ distribution: "equal", cells: [{ holder: { current: capture }, align: "left" }, { holder: { current: capture }, align: "left" }] }],
     () => store.sample(),
     fakeTheme(),
     0,
@@ -554,7 +580,7 @@ function contentRowOf(count: number, text: string): Row {
 function contentRow(cells: Array<{ text: string; align?: "left" | "right" | "center" }>): Row {
   return {
     distribution: "content",
-    cells: cells.map(({ text, align = "left" }) => ({ name: "test", holder: { current: { fills: () => false, render: () => text } }, align })),
+    cells: cells.map(({ text, align = "left" }) => ({ holder: { current: { fills: () => false, render: () => text } }, align })),
   };
 }
 
@@ -612,7 +638,7 @@ test("the probe is taken at width 0, not at the row's width", () => {
   };
   const row: Row = {
     distribution: "content",
-    cells: [{ name: "spiky", holder: { current: spiky }, align: "left" }, { name: "test", holder: { current: { fills: () => false, render: () => "cd" } }, align: "right" }],
+    cells: [{ holder: { current: spiky }, align: "left" }, { holder: { current: { fills: () => false, render: () => "cd" } }, align: "right" }],
   };
   const line = lineAt(row, 40);
   // The final text is resolved at the cell's own allocated width (38), never at the row's.
@@ -626,7 +652,7 @@ function cellOf(
   text: string,
   { fills = false, align = "left" }: { fills?: boolean; align?: "left" | "right" | "center" } = {},
 ): Row["cells"][number] {
-  return { name: "test", holder: { current: { fills: () => fills, render: () => text } }, align };
+  return { holder: { current: { fills: () => fills, render: () => text } }, align };
 }
 
 function rowOfCells(cells: Row["cells"]): Row {
@@ -815,9 +841,9 @@ test("when the content needs more than the row, every cell can give up columns, 
   let size = 5;
   const growing: Instrument = { fills: () => false, render: () => "g".repeat(size) };
   const footer = createFooter([rowOfCells([
-    { name: "growing", holder: { current: growing }, align: "left" },
-    { name: "growing", holder: { current: growing }, align: "left" },
-    { name: "growing", holder: { current: growing }, align: "left" },
+    { holder: { current: growing }, align: "left" },
+    { holder: { current: growing }, align: "left" },
+    { holder: { current: growing }, align: "left" },
   ])], () => ({ ...readings }), fakeTheme(), 0);
   assert.equal(visibleWidth(footer.render(80)[0] ?? ""), 80);
   size = 40;
@@ -904,9 +930,9 @@ test("a second render of the same sample asks for nothing new", () => {
     },
   });
   const footer = createFooter([rowOfCells([
-    { name: "test", holder: { current: fake("a", "a".repeat(15)) }, align: "left" },
-    { name: "test", holder: { current: fake("b", "b".repeat(32)) }, align: "right" },
-    { name: "test", holder: { current: fake("c", "c".repeat(6)) }, align: "right" },
+    { holder: { current: fake("a", "a".repeat(15)) }, align: "left" },
+    { holder: { current: fake("b", "b".repeat(32)) }, align: "right" },
+    { holder: { current: fake("c", "c".repeat(6)) }, align: "right" },
   ])], () => readings, fakeTheme(), 0);
 
   footer.render(100);
@@ -932,7 +958,7 @@ test("a new sample, or invalidate(), drops every cached width", () => {
     },
   };
   let current: Readings = { ...readings, model: "first" };
-  const footer = createFooter([rowOfCells([{ name: "fake", holder: { current: fake }, align: "left" }])], () => current, fakeTheme(), 0);
+  const footer = createFooter([rowOfCells([{ holder: { current: fake }, align: "left" }])], () => current, fakeTheme(), 0);
 
   assert.equal(visible(footer.render(20)[0] ?? ""), "ab".padEnd(20));
   current = { ...readings, model: "second" };
@@ -958,9 +984,9 @@ test("the row re-seats when a cell's basis changes, not only when the window doe
   let thinking = "t".repeat(7);
   let current: Readings = readings;
   const cells = (): Row["cells"] => [
-    { name: "test", holder: { current: { fills: () => false, render: () => "a".repeat(15) } }, align: "left" },
-    { name: "test", holder: { current: { fills: () => false, render: () => "b".repeat(32) } }, align: "right" },
-    { name: "test", holder: { current: { fills: () => false, render: () => thinking } }, align: "right" },
+    { holder: { current: { fills: () => false, render: () => "a".repeat(15) } }, align: "left" },
+    { holder: { current: { fills: () => false, render: () => "b".repeat(32) } }, align: "right" },
+    { holder: { current: { fills: () => false, render: () => thinking } }, align: "right" },
   ];
   const footer = createFooter([rowOfCells(cells())], () => current, fakeTheme(), 0);
   // [60, 32, 8]: the path text absorbs 45 columns, the joint sits before the thinking text.
@@ -994,8 +1020,8 @@ test("the row re-seats when a cell's joint goes, not only when its basis changes
   let second = "b".repeat(8);
   let current: Readings = readings;
   const cells = (): Row["cells"] => [
-    { name: "test", holder: { current: { fills: () => false, render: () => "a".repeat(8) } }, align: "right" },
-    { name: "test", holder: { current: { fills: () => false, render: () => second } }, align: "right" },
+    { holder: { current: { fills: () => false, render: () => "a".repeat(8) } }, align: "right" },
+    { holder: { current: { fills: () => false, render: () => second } }, align: "right" },
   ];
   const footer = createFooter([rowOfCells(cells())], () => current, fakeTheme(), 0);
   assert.equal(visible(footer.render(17)[0] ?? ""), "a".repeat(8) + " " + "b".repeat(8), "the joint sits before the second text");

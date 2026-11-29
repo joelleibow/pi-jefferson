@@ -10,6 +10,7 @@ import toUpper from "lodash-es/toUpper.js";
 import upperFirst from "lodash-es/upperFirst.js";
 
 import { drawBar } from "./components/visuals/bar.ts";
+import { expiresAt, timed } from "./components/visuals/timed.ts";
 import {
   OWN_EXTENSION, splitVariableKey, type InternalVariable, type VariableLookup,
 } from "./components/variables/variable.ts";
@@ -20,7 +21,10 @@ import type { Readings } from "./data/session-data-store.ts";
 export type FormatSegment =
   | { kind: "literal"; text: string; modifiers: readonly Modifier[]; colour?: ThemeColor }
   | { kind: "variable"; name: string; form?: string; modifiers: readonly Modifier[]; colour?: ThemeColor }
-  | { kind: "bar"; name: string };
+  | { kind: "bar"; name: string }
+  // A chain after `$timed(...)` reads as one written after the variable, so the segment carries the
+  // variable's members plus the seconds the format writes (design D11; owner-rulings.md, 2026-11-30).
+  | { kind: "timed"; name: string; seconds: number; form?: string; modifiers: readonly Modifier[]; colour?: ThemeColor };
 
 /**
  * What one format's parse answered: what it renders, every name it writes by full name, the one
@@ -107,6 +111,24 @@ function barError(written: string): Error {
 }
 
 /**
+ * The timed piece's refusal, whichever shape the format wrote it in: the one accepted shape is
+ * `$timed(name, seconds)`, with seconds written with no leading zero, 1 to 60 (design D13; spec
+ * "$timed names the variable it shows and for how long").
+ */
+function timedError(written: string): Error {
+  return formatError(
+    `writes a timed piece it cannot read: ${JSON.stringify(written)}; a timed piece is written $timed(name, seconds), with seconds a whole number from 1 to 60, written with no leading zero`,
+  );
+}
+
+/** The one accepted shape of a timed piece's argument list: a name, one comma, one space, seconds. */
+const TIMED_ARGUMENT = /^([A-Za-z0-9_]+(?:\.[A-Za-z0-9][A-Za-z0-9_]*)?), ([1-9][0-9]?)$/;
+
+/** The most, and the fewest, seconds a timed piece may write. */
+const MAX_SECONDS = 60;
+const MIN_SECONDS = 1;
+
+/**
  * Parse a format against the shared set, or in plain mode a composed variable's kind text against
  * its values. A plain format carries no modifier, no form and no visual: its text is one colour,
  * styled at the cell (design D13, D18; ADR 0012).
@@ -162,7 +184,28 @@ export function parseFormat(lookup: VariableLookup, format: string, check: Foreg
     } else if (character === "$") {
       const name = nameAt(format, index, "format");
       flush();
-      if (name === "bar") {
+      if (name === "timed") {
+        // `$timed(name, seconds)` names exactly one variable and one whole number of seconds, and
+        // nothing else; the refusal quotes from the `$` to the first `)`, or to the format's end.
+        const open = index + "$timed".length;
+        const close = format.indexOf(")", open);
+        const written = close === -1 ? format.slice(index) : format.slice(index, close + 1);
+        if (format[open] !== "(" || close === -1) throw timedError(written);
+        const argument = format.slice(open + 1, close).match(TIMED_ARGUMENT);
+        const seconds = argument === null ? Number.NaN : Number(argument[2]);
+        if (argument === null || seconds < MIN_SECONDS || seconds > MAX_SECONDS) throw timedError(written);
+        const inner = argument[1]!;
+        // An extension's variable carries no last-change instant, so no piece can count from it,
+        // whether or not that extension has registered (design D13).
+        if (splitVariableKey(inner).extension !== OWN_EXTENSION) {
+          throw formatError(`times an extension's variable, which carries no change to count from: ${JSON.stringify(written)}`);
+        }
+        readName(inner);
+        note(inner);
+        segments.push({ kind: "timed", name: inner, seconds, modifiers: [] });
+        index = close;
+        afterName = true;
+      } else if (name === "bar") {
         // `$bar` is the visual and never a name: it carries exactly one name in the grammar, and the
         // refusal quotes what was written, from the `$` to the first `)` (design D13).
         const open = index + "$bar".length;
@@ -199,11 +242,12 @@ export function parseFormat(lookup: VariableLookup, format: string, check: Foreg
         index += name.length;
         // The first `|name` directly after a variable, before any modifier or colour, may be that
         // variable's declared form: a known variable's own forms decide it, in either namespace.
-        const first = afterName && subject?.kind === "variable" && subject.form === undefined
+        const formable = subject?.kind === "variable" || subject?.kind === "timed";
+        const first = afterName && formable && subject.form === undefined
           && subject.colour === undefined && subject.modifiers.length === 0;
-        const answer = subject?.kind === "variable" ? lookup(subject.name) : { kind: "unknown" as const };
-        const namespaced = subject?.kind === "variable" && subject.name.includes(".");
-        if (first && subject.kind === "variable") {
+        const answer = formable ? lookup(subject.name) : { kind: "unknown" as const };
+        const namespaced = formable && subject.name.includes(".");
+        if (first && formable) {
           const forms = answer.kind === "known" ? answer.variable.forms : undefined;
           if (forms !== undefined && Object.hasOwn(forms, name)) {
             segments[segments.length - 1] = { ...subject, form: name };
@@ -289,7 +333,7 @@ export function parsePlain(values: readonly string[], kind: string, format: stri
       const name = nameAt(format, index, subject);
       // Only `$bar(` is a visual here: a bare `$bar` is a name the set does not carry, and takes the
       // value row below like any other unknown name (design D13).
-      if (name === "bar" && format[index + "$bar".length] === "(") {
+      if ((name === "bar" || name === "timed") && format[index + name.length + 1] === "(") {
         const close = format.indexOf(")", index);
         const written = close === -1 ? format.slice(index) : format.slice(index, close + 1);
         throw new Error(`${subject} puts a visual in a plain format: ${JSON.stringify(written)}`);
@@ -419,6 +463,17 @@ export interface ResolveOptions {
   readonly preResolved?: Readonly<Record<string, string>>;
   /** The state in force's one number and fill, when that state draws the bar. */
   readonly bar?: { readonly number: number; readonly fill: ThemeStyle };
+  /**
+   * How many leading segments are the label the binding prepended, 0 or 1. The label is no content:
+   * the hidden piece's two rules never trim it and never take it away (design D11).
+   */
+  readonly labelCount: number;
+}
+
+/** What a resolution answered: the text it renders, and the hide instant of each timed piece it showed. */
+export interface ResolvedFormat {
+  readonly text: string;
+  readonly expiries: readonly number[];
 }
 
 export function resolveFormat(
@@ -428,8 +483,8 @@ export function resolveFormat(
   readings: Readings,
   width: number,
   theme: Theme,
-  options: ResolveOptions = {},
-): string {
+  options: ResolveOptions,
+): ResolvedFormat {
   /** The text a name arrives as: the composed text the binding handed in, else its own text or form. */
   const arrivedText = (variable: InternalVariable, name: string, form: string | undefined): string | undefined => {
     const pre = form === undefined && options.preResolved !== undefined && Object.hasOwn(options.preResolved, name)
@@ -446,19 +501,64 @@ export function resolveFormat(
     const answer = lookup(segment.name);
     // A name is unknown when its extension provides no such variable, and a format naming one
     // renders nothing at all (ADR 0020; design D13).
-    if (answer.kind !== "known") return "";
+    if (answer.kind !== "known") return { text: "", expiries: [] };
     const value = arrivedText(answer.variable, segment.name, segment.form);
-    if (value === undefined) return "";
+    if (value === undefined) return { text: "", expiries: [] };
     values.set(key, collapse(value));
   }
+  /**
+   * One timed piece: its text and the instant it hides at while it shows, and nothing when its
+   * variable is unknown, carries no instant, or its seconds have run out. The piece never blanks the
+   * instrument, because only what the format names outside `$timed(...)` can (design D11).
+   */
+  const timedPiece = (segment: Extract<FormatSegment, { kind: "timed" }>): { text: string; expiry: number } | undefined => {
+    const answer = lookup(segment.name);
+    if (answer.kind !== "known") return undefined;
+    const changedAt = answer.variable.changedAt?.(readings);
+    if (changedAt === undefined) return undefined;
+    const value = arrivedText(answer.variable, segment.name, segment.form);
+    if (value === undefined) return undefined;
+    const shown = timed(collapse(value), changedAt, segment.seconds, readings.sampledAt);
+    return shown === undefined ? undefined : { text: shown, expiry: expiresAt(changedAt, segment.seconds) };
+  };
+  const timedPieces = new Map<number, { text: string; expiry: number } | undefined>();
+  for (const [index, segment] of segments.entries()) {
+    if (segment.kind === "timed") timedPieces.set(index, timedPiece(segment));
+  }
   // The text a variable arrived as, before any modifier changed it: the colour reads this one.
-  const arrived = segments.map(segment => {
+  const arrived = segments.map((segment, index) => {
     if (segment.kind === "bar") return "";
+    if (segment.kind === "timed") return timedPieces.get(index)?.text ?? "";
     return segment.kind === "literal" ? segment.text
       : values.get(segment.form === undefined ? segment.name : `${segment.name}|${segment.form}`)!;
   });
-  const pieces = segments.map((segment, index) => segment.kind === "bar" ? ""
-    : segment.modifiers.reduce((piece, modifier) => "mutate" in modifier ? modifier.mutate(piece) : piece, arrived[index]!));
+  /** One segment's text before styling, with each modifier applied in the order the format writes it. */
+  const texts = segments.map((segment, index) => {
+    if (segment.kind === "bar" || segment.kind === "timed" && timedPieces.get(index) === undefined) return "";
+    return segment.modifiers.reduce((piece, modifier) => "mutate" in modifier ? modifier.mutate(piece) : piece, arrived[index]!);
+  });
+  // The content is every segment after the label, and a hidden piece's two rules are about it alone
+  // (design D11 (a), (b)). A format with no timed piece in its content keeps every byte it had.
+  const content = segments.map((_, index) => index).slice(options.labelCount);
+  const hidden = (index: number): boolean => segments[index]!.kind === "timed" && timedPieces.get(index) === undefined;
+  if (content.some(index => segments[index]!.kind === "timed")) {
+    /** One edge: drop the whitespace a hidden piece left there, one literal at a time. */
+    const trimEdge = (order: readonly number[], trim: (text: string) => string): void => {
+      for (const index of order) {
+        if (hidden(index)) continue;
+        if (segments[index]!.kind !== "literal") return;
+        texts[index] = trim(texts[index]!);
+        if (texts[index] !== "") return;
+      }
+    };
+    trimEdge(content, text => text.trimStart());
+    trimEdge([...content].reverse(), text => text.trimEnd());
+    // (b) When everything the content holds that is not whitespace is a timed piece that hid, the
+    // label and its gap go too: a known empty value, or a bar at no width, still keeps them.
+    const onlyHidden = content.every(index => hidden(index)
+      || segments[index]!.kind === "literal" && texts[index]!.trim() === "");
+    if (onlyHidden) return { text: "", expiries: [] };
+  }
   // A bar draws the one number the binding normalised, and never reads a text for it. Its variable
   // is a name the format writes, so an unknown one blanks the instrument as any other's does, and
   // it is known exactly as any name the format writes is: by the text it arrives as (design D7).
@@ -466,26 +566,31 @@ export function resolveFormat(
   let drawn = "";
   if (barSegment !== undefined) {
     const answer = lookup(barSegment.name);
-    if (answer.kind !== "known" || options.bar === undefined) return "";
-    if (arrivedText(answer.variable, barSegment.name, undefined) === undefined) return "";
-    const nonBar = pieces.reduce((sum, piece) => sum + visibleWidth(piece), 0);
+    if (answer.kind !== "known" || options.bar === undefined) return { text: "", expiries: [] };
+    if (arrivedText(answer.variable, barSegment.name, undefined) === undefined) return { text: "", expiries: [] };
+    const nonBar = texts.reduce((sum, piece) => sum + visibleWidth(piece), 0);
     const barWidth = Math.max(0, width - nonBar);
     drawn = drawBar(barWidth, options.bar.number, style, options.bar.fill)
       .map(part => styledPiece(part.text, part.style, theme))
       .join("");
   }
-  return segments.map((segment, index) => {
+  const text = segments.map((segment, index) => {
     if (segment.kind === "bar") return drawn;
+    if (segment.kind === "timed" && timedPieces.get(index) === undefined) return "";
     const merged = mergedStyle(style, segment.modifiers);
     // The format's own colour is the strongest, so the variable's foreground is asked only for a
     // piece the format does not colour: a provider's colour the user's format covers never runs,
     // and a colour it would have thrown about is never reported (owner-rulings.md, 2026-11-24).
-    const answer = segment.kind === "variable" ? lookup(segment.name) : { kind: "unknown" as const };
+    const answer = segment.kind === "variable" || segment.kind === "timed"
+      ? lookup(segment.name) : { kind: "unknown" as const };
     const declared = answer.kind === "known" ? answer.variable.foreground : undefined;
     const token = segment.colour === undefined && declared !== undefined ? declared(arrived[index]!, theme) : undefined;
     const foreground = segment.colour ?? token;
-    return styledPiece(pieces[index]!, foreground === undefined ? merged : { ...merged, fg: foreground }, theme);
+    return styledPiece(texts[index]!, foreground === undefined ? merged : { ...merged, fg: foreground }, theme);
   }).join("");
+  // The instants a showing piece hides at reach the store; a text of nothing has nothing to expire.
+  const expiries = text === "" ? [] : [...timedPieces.values()].flatMap(piece => piece === undefined ? [] : [piece.expiry]);
+  return { text, expiries };
 }
 
 /** What one instrument's parsed formats answer about it, or the one fault that refuses it. */
@@ -514,22 +619,6 @@ export function inspectFormats(parsed: readonly Parsed[], lookup: VariableLookup
   }
   if (composed.length > 1) return { refused: "second-composed", second: `$${composed[1]}` };
   return { names, bar, composed: composed[0] };
-}
-
-/**
- * Whether an instrument's formats name a composed variable that is Jefferson's own: a bare name the
- * lookup answers with a composed set. It reads the names, never the inspector's answer, so it holds
- * when that answer is a refusal (design D20).
- */
-export function namesJeffersonComposed(parsed: readonly Parsed[], lookup: VariableLookup): boolean {
-  for (const format of parsed) {
-    for (const name of format.names) {
-      if (name.includes(".")) continue;
-      const answer = lookup(name);
-      if (answer.kind === "known" && answer.variable.composed !== undefined) return true;
-    }
-  }
-  return false;
 }
 
 /**

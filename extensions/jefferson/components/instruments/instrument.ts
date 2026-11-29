@@ -26,11 +26,6 @@ export interface InstrumentDeclaration {
   readonly defaultLabel?: string;
   /** Whether the instrument takes the columns its row leaves, at every reading. */
   readonly fills?: boolean;
-  /**
-   * A timed datum's instant: the reading the timed visual compares against the render's instant.
-   * A declaration carrying it is timed, and the whole cell shows or hides with the datum.
-   */
-  readonly shownUntil?: (readings: Readings) => number | undefined;
   readonly options: readonly string[];
 }
 

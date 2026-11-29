@@ -9,7 +9,7 @@ import { context } from "./components/instruments/context.ts";
 import { cost } from "./components/instruments/cost.ts";
 import type { InstrumentDeclaration } from "./components/instruments/instrument.ts";
 import { model } from "./components/instruments/model.ts";
-import { NOTICE_SECONDS, notice } from "./components/instruments/notice.ts";
+import { notice } from "./components/instruments/notice.ts";
 import { path } from "./components/instruments/path.ts";
 import { session } from "./components/instruments/session.ts";
 import { status } from "./components/instruments/status.ts";
@@ -61,5 +61,3 @@ export const SHIPPED: {
 /** The declaration an entry renders when no registered name answers it. */
 export const FALLBACK: InstrumentDeclaration = blank;
 
-/** The notice declaration's registered name, and the visible time it takes when unconfigured. */
-export const NOTICE_GATE: { name: string; seconds: number } = { name: notice.name, seconds: NOTICE_SECONDS };

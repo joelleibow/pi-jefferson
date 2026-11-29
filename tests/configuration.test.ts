@@ -466,7 +466,7 @@ test("every cell carries an instrument and an alignment", () => {
     const cells = rows[0]?.cells;
     assert.ok(Array.isArray(cells) && cells.length === count);
     for (const cell of cells ?? []) {
-      assert.deepEqual(Object.keys(cell), ["name", "holder", "align"]);
+      assert.deepEqual(Object.keys(cell), ["holder", "align"]);
       assert.equal(cellText(cell), DEFAULT_CELL_TEXT);
       assert.equal(cell.holder.current, cells[0]?.holder.current);
       assert.equal(cell.align, "left");
@@ -483,7 +483,7 @@ test("the default row's cells carry the left alignment", () => {
   const { rows } = readDocument({});
   const cells = rows[0]?.cells ?? [];
   for (const cell of cells) {
-    assert.deepEqual(Object.keys(cell), ["name", "holder", "align"]);
+    assert.deepEqual(Object.keys(cell), ["holder", "align"]);
     assert.equal(cell.align, "left");
   }
 });
@@ -953,8 +953,8 @@ test("trusted project instruments replace the agent document whole and untrusted
 });
 
 test("A8 a bare name and jefferson.default.* name one instrument, with one configuration", () => {
-  const { rows, warning, noticeSeconds } = readDocument({
-    instruments: { path: { format: "at $path", label: "" }, notice: { seconds: 7 } },
+  const { rows, warning } = readDocument({
+    instruments: { path: { format: "at $path", label: "" }, notice: { format: "$timed(notice, 7)" } },
     rows: [
       [{ instrument: "path" }, { instrument: "jefferson.default.path" }],
       [{ instrument: "notice" }, { instrument: "jefferson.default.notice" }],
@@ -965,7 +965,6 @@ test("A8 a bare name and jefferson.default.* name one instrument, with one confi
     "the one configuration in the block reaches both spellings");
   assert.equal(rows[1]?.cells[0]?.holder.current, rows[1]?.cells[1]?.holder.current,
     "one instrument, so one visible time and one expiry");
-  assert.equal(noticeSeconds, 7, "the configured seconds, whichever spelling named the notice");
 });
 
 test("A8 both spellings in one block reject the document, quoting both keys", () => {
@@ -1368,34 +1367,12 @@ test("blank fills, and so does an instrument whose format takes the width", () =
   assert.deepEqual(escaped.rows[0]?.cells.map((cell) => cell.holder.current.fills(seed)), [false], "an escaped \\$bar is plain text");
 });
 
-test("a notice cell takes the declared seconds, or the declared default of ten", () => {
-  const configured = readDocument({ rows: [[{ instrument: "notice" }]], instruments: { notice: { seconds: 30 } } });
-  assert.equal(configured.noticeSeconds, 30);
-  assert.equal(configured.warning, undefined);
-  const defaulted = readDocument({ rows: [[{ instrument: "notice" }]] });
-  assert.equal(defaulted.noticeSeconds, 10, "the declared default");
-});
-
-test("a seconds value outside the bounds rejects the document and names the option and the value", () => {
-  for (const seconds of [0, 61, 1.5, "10", null]) {
-    const { rows, warning, noticeSeconds } = readDocument({
-      rows: [[{ instrument: "notice" }]], instruments: { notice: { seconds } },
-    });
-    assert.equal(rows.length, 1);
-    assert.equal(rows[0]?.cells.length, 10, "the default row renders");
-    assert.ok(warning, `${JSON.stringify(seconds)} rejects`);
-    assert.match(warning, /seconds must be a whole number from 1 to 60: /);
-    assert.ok(warning.includes(JSON.stringify(seconds)), `${JSON.stringify(seconds)} is named`);
-    assert.equal(noticeSeconds, undefined, "the default row places no notice cell");
-  }
-});
-
 test("a notice cell takes a configured format for its kind, in the document's words", () => {
   const { rows } = readDocument({
     rows: [[{ instrument: "notice" }]],
     instruments: { notice: { formats: { miss: "Spent $tokens, paid$cost" } } },
   });
-  const shown: Readings = { ...seed, notice: { kind: "miss", values: { tokens: "125k", cost: " (~$0.38)" }, shownUntil: 1 } };
+  const shown: Readings = { ...seed, notice: { kind: "miss", values: { tokens: "125k", cost: " (~$0.38)" } } };
   assert.equal(stripTerminalSequences(rows[0]!.cells[0]!.holder.current.render(shown, 80, fakeTheme())),
     "Notice: Spent 125k, paid (~$0.38)");
 });
@@ -1441,17 +1418,17 @@ test("a formats value that is not a string, and formats that is not an object, e
 });
 
 test("no notice cell, the default row and a rejected document each take no visible time", () => {
-  assert.equal(readDocument({ rows: [[{ instrument: "blank" }]] }).noticeSeconds, undefined, "no notice cell");
-  assert.equal(readDocument({ rows: [] }).noticeSeconds, undefined, "the default row");
-  assert.equal(readDocument({ cells: [{ instrument: "notice" }], rows: [{}] }).noticeSeconds, undefined, "a rejected document");
-  assert.equal(readDocument("not json").noticeSeconds, undefined, "an unparseable document");
+  assert.equal(readDocument({ rows: [[{ instrument: "blank" }]] }).namesNotice, false, "no placed format names it");
+  assert.equal(readDocument({ rows: [] }).namesNotice, false, "the default row");
+  assert.equal(readDocument({ cells: [{ instrument: "notice" }], rows: [{}] }).namesNotice, false, "a rejected document");
+  assert.equal(readDocument("not json").namesNotice, false, "an unparseable document");
 });
 
 test("a notice cell past the ten-cell ceiling does not count as placement", () => {
   const cells = Array.from({ length: 10 }, () => ({ instrument: "blank" }));
-  const { rows, noticeSeconds } = readDocument({ rows: [[...cells, { instrument: "notice" }]] });
+  const { rows, namesNotice } = readDocument({ rows: [[...cells, { instrument: "notice" }]] });
   assert.equal(rows[0]?.cells.length, 10, "the ceiling truncates the notice cell");
-  assert.equal(noticeSeconds, undefined, "the rows the root installs place no notice");
+  assert.equal(namesNotice, false, "the rows the root installs place no notice");
 });
 
 /** A read that also answers what it reported, for the checks about a warning's scope and kind. */
@@ -1803,7 +1780,7 @@ test("A name an instrument used to own", () => {
 test("A notice kind's own values stay local", () => {
   // A kind's text names the composed set's values, and they are no shared name: `$tokens` renders
   // the notice's own count in a kind's text, and is unknown in an instrument's format (design D18).
-  const miss: Readings = { ...seed, notice: { kind: "miss", values: { tokens: "1200", cost: "$0.03" }, shownUntil: 60_000 } };
+  const miss: Readings = { ...seed, notice: { kind: "miss", values: { tokens: "1200", cost: "$0.03" } } };
   const local = readDocument({
     instruments: { notice: { label: "", formats: { miss: "Cache miss: $tokens tokens$cost" } } },
     rows: [[{ instrument: "notice" }]],
@@ -1991,6 +1968,219 @@ test("A definition whose format is not a string", () => {
   for (const format of [5, null]) {
     rejected({ instruments: { llm: { format } } }, 'instrument "llm" has a format that is not a string');
   }
+});
+
+test("A custom instrument naming the notice", () => {
+  // `$notice` is a shared variable, so a document's own instrument shows it too, and only the timed
+  // piece hides (spec "A custom instrument naming the notice").
+  const { configuration } = readWithProvider({
+    instruments: { llm: { label: "", format: "$model $timed(notice, 8)" } },
+    rows: [[{ instrument: "llm" }]],
+  }, {});
+  assert.equal(configuration.warning, undefined);
+  const theme = fakeTheme();
+  const notice = { kind: "miss" as const, values: { tokens: "20k", cost: " (~$0.10)" } };
+  const shown: Readings = { ...seed, notice, sampledAt: 4_000 } as Readings;
+  assert.equal(configuration.rows[0]!.cells[0]!.holder.current.render(shown, 80, theme),
+    `claude-opus-4 ${theme.style("Cache miss: 20k tokens re-billed (~$0.10)", { fg: "warning" })}`);
+});
+
+test("A format's $timed number", () => {
+  // The visible time is the number the format writes, counted from the notice's last change.
+  const { configuration } = readWithProvider({
+    instruments: { llm: { label: "", format: "$timed(notice, 8)" } },
+    rows: [[{ instrument: "llm" }]],
+  }, {});
+  assert.equal(configuration.warning, undefined);
+  const theme = fakeTheme();
+  const notice = { kind: "miss" as const, values: { tokens: "20k", cost: " (~$0.10)" } };
+  const cell = configuration.rows[0]!.cells[0]!;
+  assert.equal(cell.holder.current.render({ ...seed, notice, sampledAt: 7_999 } as Readings, 80, theme),
+    theme.style("Cache miss: 20k tokens re-billed (~$0.10)", { fg: "warning" }), "one millisecond before eight seconds");
+  assert.equal(cell.holder.current.render({ ...seed, notice, sampledAt: 8_000 } as Readings, 80, theme), "",
+    "hidden at eight seconds");
+});
+
+test("A custom instrument words its own notice kinds", () => {
+  // Each instrument that names `$notice` words the kinds its own way, and the shipped instrument's
+  // own wording is untouched (design D18; owner-rulings.md, 2026-11-30).
+  const { configuration } = readWithProvider({
+    instruments: {
+      llm: { label: "", format: "$timed(notice, 8)", formats: { miss: "llm says: $tokens tokens" } },
+      notice: { label: "", format: "$notice" },
+    },
+    rows: [[{ instrument: "llm" }], [{ instrument: "notice" }]],
+  }, {});
+  assert.equal(configuration.warning, undefined);
+  const theme = fakeTheme();
+  const notice = { kind: "miss" as const, values: { tokens: "20k", cost: " (~$0.10)" } };
+  const shown: Readings = { ...seed, notice, sampledAt: 4_000 } as Readings;
+  assert.equal(configuration.rows[0]!.cells[0]!.holder.current.render(shown, 80, theme),
+    theme.style("llm says: 20k tokens", { fg: "warning" }));
+  assert.equal(configuration.rows[1]!.cells[0]!.holder.current.render(shown, 80, theme),
+    theme.style("Cache miss: 20k tokens re-billed (~$0.10)", { fg: "warning" }));
+});
+
+/** Read a document the way the composition root does, and answer every instant it handed the store. */
+function readExpiring(document: unknown): { configuration: Configuration; expired: number[] } {
+  const dir = mkdtempSync(join(tmpdir(), "jefferson-config-test-"));
+  const agentPath = join(dir, "pi-jefferson.json");
+  writeFileSync(agentPath, JSON.stringify(document));
+  const { source, expired } = configurationSource({
+    agentPath, projectPath: join(dir, "missing.json"), projectTrusted: false, theme: fakeTheme(),
+  });
+  return { configuration: readConfiguration(source), expired };
+}
+
+test("A timed piece hands its hide instant to the store", () => {
+  // The binding compares nothing: it forwards what the resolution answered (design D11 point 3).
+  const { configuration, expired } = readExpiring({
+    instruments: { llm: { label: "", format: "$timed(model, 8)" } },
+    rows: [[{ instrument: "llm" }]],
+  });
+  assert.equal(configuration.warning, undefined);
+  const cell = configuration.rows[0]!.cells[0]!;
+  const readings: Readings = { ...seed, instants: { ...zeroInstants, model: 1_000 } };
+  assert.equal(cell.holder.current.render({ ...readings, sampledAt: 8_999 }, 80, fakeTheme()), "claude-opus-4");
+  assert.deepEqual(expired, [9_000], "the instant the piece hides at");
+  assert.equal(cell.holder.current.render({ ...readings, sampledAt: 9_000 }, 80, fakeTheme()), "");
+  assert.deepEqual(expired, [9_000], "a piece that hid hands nothing");
+});
+
+test("A blank instrument hands no hide instant to the store", () => {
+  // A showing piece beside a variable that blanks the instrument has nothing to expire: the text is
+  // "", and `expiries` is empty whenever the text is (design D11 point 3).
+  const { configuration, expired } = readExpiring({
+    instruments: { llm: { label: "", format: "$timed(model, 8) $thinking" } },
+    rows: [[{ instrument: "llm" }]],
+  });
+  assert.equal(configuration.warning, undefined);
+  const readings: Readings = {
+    ...seed, thinkingLevel: undefined, instants: { ...zeroInstants, model: 1_000 },
+  };
+  assert.equal(configuration.rows[0]!.cells[0]!.holder.current.render({ ...readings, sampledAt: 2_000 }, 80, fakeTheme()), "");
+  assert.deepEqual(expired, []);
+});
+
+test("A document's own visible time", () => {
+  // The visible time is the number the format writes, counted from the notice's last change.
+  const result = readDocument({
+    instruments: { notice: { format: "$timed(notice, 3)" } },
+    rows: [[{ instrument: "notice" }]],
+  });
+  assert.equal(result.warning, undefined);
+  const theme = fakeTheme();
+  const notice = { kind: "miss" as const, values: { tokens: "20k", cost: " (~$0.10)" } };
+  const cell = result.rows[0]!.cells[0]!;
+  assert.equal(cell.holder.current.render({ ...seed, notice, sampledAt: 2_999 } as Readings, 80, theme),
+    `Notice: ${theme.style("Cache miss: 20k tokens re-billed (~$0.10)", { fg: "warning" })}`, "three seconds is not up");
+  assert.equal(cell.holder.current.render({ ...seed, notice, sampledAt: 3_000 } as Readings, 80, theme), "",
+    "and the third second hides it");
+});
+
+test("Two instruments hide the notice in one render", () => {
+  // The instant belongs to the datum, so one render hides every piece that counts from it.
+  const result = readDocument({
+    instruments: { llm: { label: "", format: "$timed(notice, 8)" } },
+    rows: [[{ instrument: "notice" }], [{ instrument: "llm" }]],
+  });
+  assert.equal(result.warning, undefined);
+  const theme = fakeTheme();
+  const notice = { kind: "miss" as const, values: { tokens: "20k", cost: " (~$0.10)" } };
+  const at = (sampledAt: number): string[] => result.rows.map(row =>
+    row.cells[0]!.holder.current.render({ ...seed, notice, sampledAt } as Readings, 80, theme));
+  assert.deepEqual(at(7_999).map(text => text === ""), [false, false], "both show one millisecond before the shorter time");
+  assert.deepEqual(at(10_000), ["", ""], "both have run their time by the tenth second");
+});
+
+test("A notice format with no timed piece", () => {
+  // Only a timed piece has a visible time, so a bare `$notice` keeps showing (design D11's accepted cost).
+  const result = readDocument({
+    instruments: { notice: { format: "$notice" } },
+    rows: [[{ instrument: "notice" }]],
+  });
+  assert.equal(result.warning, undefined);
+  const theme = fakeTheme();
+  const notice = { kind: "miss" as const, values: { tokens: "20k", cost: " (~$0.10)" } };
+  assert.equal(result.rows[0]!.cells[0]!.holder.current.render({ ...seed, notice, sampledAt: 10_000 } as Readings, 80, theme),
+    `Notice: ${theme.style("Cache miss: 20k tokens re-billed (~$0.10)", { fg: "warning" })}`);
+});
+
+test("The retired option", () => {
+  rejected({ instruments: { notice: { seconds: 8 } }, rows: [[{ instrument: "notice" }]] },
+    'instrument "notice" carries an option its declaration does not have: "seconds"');
+});
+
+test("A custom instrument alone hides the notice", () => {
+  // A document that places only its own instrument still runs the notice path, and the piece's own
+  // expiry reaches the store (design D10, D11).
+  const { configuration, expired } = readExpiring({
+    instruments: { llm: { label: "", format: "$timed(notice, 8)" } },
+    rows: [[{ instrument: "llm" }]],
+  });
+  assert.equal(configuration.warning, undefined);
+  assert.equal(configuration.namesNotice, true, "the placed format names the notice");
+  const theme = fakeTheme();
+  const notice = { kind: "miss" as const, values: { tokens: "20k", cost: " (~$0.10)" } };
+  const cell = configuration.rows[0]!.cells[0]!;
+  assert.equal(cell.holder.current.render({ ...seed, notice, sampledAt: 4_000 } as Readings, 80, theme),
+    theme.style("Cache miss: 20k tokens re-billed (~$0.10)", { fg: "warning" }));
+  assert.deepEqual(expired, [8_000], "the piece's instant reached the store");
+  assert.equal(cell.holder.current.render({ ...seed, notice, sampledAt: 8_000 } as Readings, 80, theme), "");
+  assert.deepEqual(expired, [8_000], "a hidden piece asks for nothing more");
+});
+
+test("An unplaced instrument binds later", () => {
+  // The hook fires only for an instrument a row holds: nothing placed renders the notice, so
+  // nothing opens the path (design D10).
+  const declaration = { name: "taiknr.savings", defaultFormat: "Savings", options: FOUNDATIONAL_OPTIONS };
+  const unplaced = readAwaiting({
+    instruments: { "taiknr.savings": { format: "$timed(notice, 8)" } },
+    rows: [[{ instrument: "model" }]],
+  });
+  assert.equal(unplaced.configuration.namesNotice, false);
+  unplaced.registry.accept("taiknr", {}, [declaration]);
+  assert.equal(unplaced.notices.named, 0, "the instrument that bound is placed in no row");
+
+  const placed = readAwaiting({
+    instruments: { "taiknr.savings": { format: "$timed(notice, 8)" } },
+    rows: [[{ instrument: "taiknr.savings" }]],
+  });
+  assert.equal(placed.configuration.namesNotice, false, "held at the read, so nothing names the notice yet");
+  placed.registry.accept("taiknr", {}, [declaration]);
+  assert.equal(placed.notices.named, 1, "the placed instrument's bind opened the notice path");
+});
+
+test("A held instrument binds later", () => {
+  const { configuration, registry, notices } = readAwaiting({
+    instruments: { llm: { format: "$timed(notice, 8) $taiknr.saved" } },
+    rows: [[{ instrument: "llm" }]],
+  });
+  assert.equal(configuration.namesNotice, false, "its settings wait on taiknr");
+  registry.accept("taiknr", { saved: { text: () => "$4.10" } }, []);
+  assert.equal(notices.named, 1, "the join opened the notice path");
+});
+
+test("A held instrument that never binds", () => {
+  // taiknr never registers, so the instrument never binds and the notice path never opens, however
+  // long the session runs. A refused registration reaches the same moment: it never binds either.
+  const { configuration, notices } = readAwaiting({
+    instruments: { llm: { format: "$timed(notice, 8) $taiknr.saved" } },
+    rows: [[{ instrument: "llm" }]],
+  });
+  assert.equal(configuration.namesNotice, false, "no placed format names the notice yet");
+  assert.equal(notices.named, 0, "and no bind opened it");
+});
+
+test("Text written before the timed notice", () => {
+  // Text outside the piece stays, and the whitespace the hidden piece leaves at the content's end
+  // does not (design D11 (a), (b)).
+  const result = readDocument({
+    instruments: { notice: { format: "⚠ $timed(notice, 10)" } },
+    rows: [[{ instrument: "notice" }]],
+  });
+  assert.equal(result.warning, undefined);
+  assert.deepEqual(result.rows[0]?.cells.map(cellText), ["Notice: ⚠"]);
 });
 
 test("a definition whose format names nothing, and one no row places", () => {
@@ -2264,14 +2454,15 @@ function readAwaiting(document: unknown): {
   configuration: Configuration;
   registry: ReturnType<typeof configurationSource>["registry"];
   reported: Fault[];
+  notices: { named: number };
 } {
   const dir = mkdtempSync(join(tmpdir(), "jefferson-config-test-"));
   const agentPath = join(dir, "pi-jefferson.json");
   writeFileSync(agentPath, JSON.stringify(document));
-  const { source, registry, reported } = configurationSource({
+  const { source, registry, reported, notices } = configurationSource({
     agentPath, projectPath: join(dir, "missing.json"), projectTrusted: false, theme: fakeTheme(),
   });
-  return { configuration: readConfiguration(source), registry, reported };
+  return { configuration: readConfiguration(source), registry, reported, notices };
 }
 
 /** The row's first cell as a reader sees it. */
@@ -2349,17 +2540,6 @@ test("A held instrument's own rules are judged at the read", () => {
   assert.match(offered.configuration.warning ?? "",
     /instrument "thinking" carries an option its declaration does not have: "bogus"/,
     "a key no declaration offers is judged at the read too");
-});
-
-test("A held notice keeps its seconds and opens the notice path", () => {
-  // The notice's `seconds` is the reader's share, so it is recorded for a held instrument as for an
-  // installed one, and a held `notice` still opens the notice path at install (design D12).
-  const { configuration } = readAwaiting({
-    instruments: { notice: { seconds: 8, format: "$notice $taiknr.saved" } },
-    rows: [[{ instrument: "notice" }]],
-  });
-  assert.equal(configuration.warning, undefined);
-  assert.equal(configuration.noticeSeconds, 8, "the held notice's own seconds");
 });
 
 test("A provided instrument naming a second pending namespace binds once both register", () => {
@@ -2648,7 +2828,7 @@ test("A bar of a composed variable", () => {
     rows: [[{ instrument: "notice" }]],
   });
   assert.equal(notice.warning, undefined);
-  const shown: Readings = { ...seed, notice: { kind: "miss", values: { tokens: "1200", cost: "$0.03" }, shownUntil: 60_000 } };
+  const shown: Readings = { ...seed, notice: { kind: "miss", values: { tokens: "1200", cost: "$0.03" } } };
   assert.equal(stripTerminalSequences(notice.rows[0]!.cells[0]!.holder.current.render(shown, 20, fakeTheme())),
     "░".repeat(20), "while a kind is selected the composed variable is known");
   assert.equal(notice.rows[0]!.cells[0]!.holder.current.render(seed, 20, fakeTheme()), "",
@@ -2721,128 +2901,3 @@ test("formats over a provider's variable that is not composed", () => {
   assert.equal(late.configuration.rows[1]?.cells[0]?.holder.current.render(seed, 80, fakeTheme()), "Path: pi-jefferson");
 });
 
-// ---- `$notice` stays with the notice instrument (task 5.7) ---------------------------------------
-
-test("Another instrument naming the notice", () => {
-  rejected({ instruments: { thinking: { format: "$thinking $notice" } } },
-    'instrument "thinking"\'s format names $notice, which only the notice instrument shows');
-});
-
-test("A threshold's own format naming the notice", () => {
-  rejected({
-    instruments: {
-      context: {
-        format: "$contextPercent $bar(contextPercent)",
-        thresholds: [{ activeAt: 70, format: "$notice $bar(contextPercent)" }],
-      },
-    },
-  }, 'instrument "context"\'s format names $notice, which only the notice instrument shows');
-});
-
-test("A provided instrument's format naming the notice", () => {
-  const { configuration, reported } = readWithProvider({
-    instruments: { "taiknr.savings": { format: "$notice" } },
-    rows: [[{ instrument: "taiknr.savings" }], [{ instrument: "path" }]],
-  }, { taiknr: { saved: { text: () => "$4.10" } } }, [
-    { name: "taiknr.savings", defaultFormat: "Savings: $taiknr.saved", options: FOUNDATIONAL_OPTIONS },
-  ]);
-  assert.deepEqual(configuration.rows[0]?.cells.map(cell => cell.holder.current.render(seed, 80, fakeTheme())),
-    [DEFAULT_CELL_TEXT]);
-  assert.deepEqual(configuration.rows[1]?.cells.map(cell => cell.holder.current.render(seed, 80, fakeTheme())),
-    ["Path: pi-jefferson"]);
-  assert.deepEqual(reported, [{
-    scope: "taiknr.savings",
-    kind: "notice-outside",
-    part: '"taiknr.savings"\'s format names $notice, which only the notice instrument shows; it renders blank',
-  }]);
-
-  // The after order: the instrument waits for its own name, and the join refuses it alone.
-  const late = readAwaiting({
-    instruments: { "taiknr.savings": { format: "$notice" } },
-    rows: [[{ instrument: "taiknr.savings" }], [{ instrument: "path" }]],
-  });
-  assert.equal(firstText(late.configuration), DEFAULT_CELL_TEXT);
-  late.registry.accept("taiknr", { saved: { text: () => "$4.10" } }, [
-    { name: "taiknr.savings", defaultFormat: "Savings: $taiknr.saved", options: FOUNDATIONAL_OPTIONS },
-  ]);
-  assert.deepEqual(late.reported, [{
-    scope: "taiknr.savings",
-    kind: "notice-outside",
-    part: '"taiknr.savings"\'s format names $notice, which only the notice instrument shows; it renders blank',
-  }]);
-  assert.equal(firstText(late.configuration), DEFAULT_CELL_TEXT, "the instrument stays on the fallback");
-  assert.equal(late.configuration.rows[1]?.cells[0]?.holder.current.render(seed, 80, fakeTheme()), "Path: pi-jefferson");
-});
-
-test("The notice instrument's own formats", () => {
-  // The notice instrument is the one that may name `$notice`, and a written format applies to it.
-  const theme = fakeTheme();
-  const shown: Readings = { ...seed, notice: { kind: "miss", values: { tokens: "1k" }, shownUntil: 60_000 } };
-  const result = readDocument({
-    instruments: { notice: { format: "⚠ $notice|accent" } },
-    rows: [[{ instrument: "notice" }]],
-  });
-  assert.equal(result.warning, undefined);
-  assert.equal(firstText(result, shown),
-    "Notice: ⚠ " + theme.style("Cache miss: 1k tokens re-billed", { fg: "accent" }),
-    "the notice instrument may name its own composed variable, and the format's colour wins");
-});
-
-test("A notice beside a provider's composed variable", () => {
-  // `$notice` is judged before the inspector's answer, so the refusal names the notice and not the
-  // second composed variable (design D20).
-  const before = readWithProvider({
-    instruments: { thinking: { format: "$taiknr.state $notice" } },
-    rows: [[{ instrument: "thinking" }]],
-  }, { taiknr: composedProvider });
-  assert.match(before.configuration.warning ?? "",
-    /instrument "thinking"'s format names \$notice, which only the notice instrument shows/,
-    "the refusal names the notice, never the second composed variable");
-  assert.deepEqual(before.reported, [], "a rejected document records nothing");
-
-  // The after order is the same order: `$notice` is a bare name, so it is judged at the read even
-  // while the instrument's other names are pending, and the document is rejected before it installs
-  // (design D20's caller 1).
-  const after = readAwaiting({
-    instruments: { thinking: { format: "$taiknr.state $notice" } },
-    rows: [[{ instrument: "thinking" }]],
-  });
-  assert.match(after.configuration.warning ?? "",
-    /instrument "thinking"'s format names \$notice, which only the notice instrument shows/,
-    "pending: the document is rejected all the same");
-  after.registry.accept("taiknr", composedProvider, []);
-  assert.deepEqual(after.reported, [], "an accepted document records nothing, and this one never installed");
-});
-
-test("A provided instrument naming the notice beside its composed variable", () => {
-  const { configuration, reported } = readWithProvider({
-    instruments: { "taiknr.status": { format: "$notice $taiknr.state" } },
-    rows: [[{ instrument: "taiknr.status" }]],
-  }, { taiknr: composedProvider }, [
-    { name: "taiknr.status", defaultFormat: "$taiknr.state", options: [...FOUNDATIONAL_OPTIONS, "formats"] },
-  ]);
-  assert.deepEqual(configuration.rows[0]?.cells.map(cell => cell.holder.current.render(seed, 80, fakeTheme())),
-    [DEFAULT_CELL_TEXT]);
-  assert.deepEqual(reported, [{
-    scope: "taiknr.status",
-    kind: "notice-outside",
-    part: '"taiknr.status"\'s format names $notice, which only the notice instrument shows; it renders blank',
-  }]);
-
-  // The after order: the notice wins over the second composed variable, from the join as at the read.
-  const late = readAwaiting({
-    instruments: { "taiknr.status": { format: "$notice $taiknr.state" } },
-    rows: [[{ instrument: "taiknr.status" }], [{ instrument: "path" }]],
-  });
-  assert.equal(firstText(late.configuration), DEFAULT_CELL_TEXT);
-  late.registry.accept("taiknr", composedProvider, [
-    { name: "taiknr.status", defaultFormat: "$taiknr.state", options: [...FOUNDATIONAL_OPTIONS, "formats"] },
-  ]);
-  assert.deepEqual(late.reported, [{
-    scope: "taiknr.status",
-    kind: "notice-outside",
-    part: '"taiknr.status"\'s format names $notice, which only the notice instrument shows; it renders blank',
-  }], "the notice, never the second composed variable");
-  assert.equal(firstText(late.configuration), DEFAULT_CELL_TEXT, "the instrument stays on the fallback");
-  assert.equal(late.configuration.rows[1]?.cells[0]?.holder.current.render(seed, 80, fakeTheme()), "Path: pi-jefferson");
-});

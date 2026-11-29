@@ -12,7 +12,7 @@ import type { InternalVariable, VariableLookup } from "./components/variables/va
 import { splitVariableKey } from "./components/variables/variable.ts";
 import {
   foregroundCheck,
-  namesJeffersonComposed,
+  inspectFormats,
   parseFormat,
   parsePlain,
   providerNameFault,
@@ -426,12 +426,13 @@ function vetRegistration(
         part: `${full}'s default format names $${foreign}; a default format names only ${extension}'s variables and Jefferson's`,
       } };
     }
-    // `$notice` is shown by the notice instrument alone, and a provider's default format names it
-    // never (design D20).
-    if (namesJeffersonComposed([parsed], lookup)) {
+    // One `formats` map can address one composed set, so a default format naming two composed
+    // variables is refused, and the refusal names the second (design D13).
+    const inspected = inspectFormats([parsed], lookup);
+    if ("refused" in inspected && inspected.refused === "second-composed") {
       return { refusal: {
-        scope: name, kind: "notice-outside",
-        part: `${full}'s default format names $notice, which only the notice instrument shows`,
+        scope: name, kind: "second-composed",
+        part: `${full}'s default format names two composed variables: ${inspected.second}`,
       } };
     }
     declarations.push(adapted);

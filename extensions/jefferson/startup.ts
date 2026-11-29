@@ -13,7 +13,7 @@ import { createFaultLedger } from "./faults.ts";
 import { installFooter } from "./footer-setup.ts";
 import { createRegistry } from "./registration.ts";
 import { createRegistrationListener } from "./registration-listener.ts";
-import { FALLBACK, NOTICE_GATE, SHIPPED } from "./shipped.ts";
+import { FALLBACK, SHIPPED } from "./shipped.ts";
 
 /** One timer, and the cancel that clears it: the scheduler the composition root supplies. */
 function schedule(callback: () => void, delayMs: number): () => void {
@@ -27,6 +27,14 @@ export function startUp(pi: ExtensionAPI): void {
   // shutdown clears it, so nothing asks a context the host has invalidated to render again. It is
   // declared before the listener, which reads it while it emits Jefferson's own payload.
   let requestRepaint: (() => void) | undefined;
+
+  // The one expiry slot, as the repaint slot is: the read runs before the store exists, so the
+  // instants a render collects reach the live store through here (design D11 point 3).
+  let expireAt: ((instant: number) => void) | undefined;
+
+  // The one notice slot, supplied the same way: a placed instrument that binds after the read is
+  // the read's only sight of a `$notice` it could not see (design D10).
+  let noticeNamed: (() => void) | undefined;
 
   // Registrations outlive a session: the registry is built here, and Jefferson registers its own
   // instruments by the same message a provider posts, before any `session_start` runs (design 6).
@@ -100,6 +108,8 @@ export function startUp(pi: ExtensionAPI): void {
     // `session_start` must queue rather than be dropped with the session before it.
     faults.close();
     requestRepaint = undefined;
+    expireAt = undefined;
+    noticeNamed = undefined;
   });
 
   pi.registerCommand("jefferson", {
@@ -128,8 +138,8 @@ export function startUp(pi: ExtensionAPI): void {
 
     releasePrevious?.();
 
-    // Read first: the store is built with the visible time the document's notice declaration
-    // names, so configuration cannot wait until after the feed exists.
+    // Read first, because the feed needs the read's answer: the store's own pending repaint needs
+    // nothing from the document, and the notice path opens on the placed formats (design D10).
     const configuration = readConfiguration({
       ...configurationPaths(ctx.cwd),
       projectTrusted: ctx.isProjectTrusted(),
@@ -137,17 +147,20 @@ export function startUp(pi: ExtensionAPI): void {
       resolve: name => registry.instrument(name),
       variable: name => registry.variable(name),
       fallback: FALLBACK,
-      noticeGate: NOTICE_GATE,
+      expireAt: (instant) => expireAt?.(instant),
+      noticeNamed: () => noticeNamed?.(),
       watch: registry.watch,
       watchExtension: registry.watchExtension,
       report: fault => faults.record(fault),
     });
     latest = configuration;
-    const { rows, rowGap, warning, noticeSeconds } = configuration;
+    const { rows, rowGap, warning, namesNotice } = configuration;
 
-    const { store, release, attachFooterData } = feedSessionData(
-      pi, ctx, repaint, homedir, () => performance.now(), schedule, noticeSeconds,
+    const { store, release, attachFooterData, openNotice } = feedSessionData(
+      pi, ctx, repaint, homedir, () => performance.now(), schedule, namesNotice,
     );
+    expireAt = (instant) => store.expireAt(instant);
+    noticeNamed = openNotice;
     // The release drops the store's subscriptions and this read's watches together: a later
     // session's registration never fills a released footer (design 19 item 3).
     releasePrevious = () => {
@@ -162,6 +175,7 @@ export function startUp(pi: ExtensionAPI): void {
       rows,
       rowGap,
       sample: () => store.sample(),
+      rendered: () => store.rendered(),
       dispose: release,
       receiveRepaint: (repaint) => {
         requestRepaint = repaint;

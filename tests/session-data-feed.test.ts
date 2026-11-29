@@ -79,7 +79,7 @@ function fakeContext(options: { sessionName?: string; entries?: SessionEntry[]; 
 
 /** The feed built over the fakes, its home read supplied as the composition root supplies it. */
 function feed(options: {
-  sessionName?: string; readHome?: () => string; noticeSeconds?: number;
+  sessionName?: string; readHome?: () => string; namesNotice?: boolean;
   entries?: SessionEntry[]; branch?: SessionEntry[]; cacheRead?: number;
 } = {}) {
   const host = fakePi();
@@ -87,7 +87,7 @@ function feed(options: {
   const readHome = options.readHome ?? (() => "/Users/joelleibow");
   const fed = feedSessionData(
     host.pi, fakeContext(options), () => void (repaints.count += 1), readHome,
-    () => 0, () => () => {}, options.noticeSeconds,
+    () => 0, () => () => {}, options.namesNotice ?? false,
   );
   return { ...fed, fire: host.fire, released: host.released, subscribed: host.subscribed, repaints: () => repaints.count };
 }
@@ -302,11 +302,11 @@ test("two status cells in one render ask the host once and read the same text", 
 
   const declaration = shippedInstrument("status");
   assert.ok(declaration);
-  const cell = instrumentBindings(fgCheck, lookupWith())(declaration);
+  const cell = instrumentBindings(fgCheck, lookupWith(), () => {})(declaration);
   const created = createFooter(
     [{
       distribution: "equal",
-      cells: [{ name: "test", holder: { current: cell }, align: "left" }, { name: "test", holder: { current: cell }, align: "left" }],
+      cells: [{ holder: { current: cell }, align: "left" }, { holder: { current: cell }, align: "left" }],
     }],
     () => store.sample(),
     fakeTheme(),
@@ -329,7 +329,8 @@ test("no notice cell placed takes no notice subscription", () => {
 });
 
 test("a notice cell placed takes the three notice subscriptions and releases them with the rest", () => {
-  const { subscribed, release, released } = feed({ noticeSeconds: 10 });
+  const { subscribed, release, released, openNotice } = feed({ namesNotice: true });
+  openNotice();
   assert.deepEqual(subscribed(), [
     "model_select", "thinking_level_select", "turn_end", "session_info_changed",
     "message_end", "session_compact", "session_tree",
@@ -341,20 +342,50 @@ test("a notice cell placed takes the three notice subscriptions and releases the
   ]);
 });
 
+test("openNotice opens the notice subscriptions once, and they release with the rest", () => {
+  const { openNotice, subscribed, release, released } = feed();
+  assert.deepEqual(subscribed(), [
+    "model_select", "thinking_level_select", "turn_end", "session_info_changed",
+  ], "a feed opened with no placed format naming the notice");
+
+  openNotice();
+  openNotice();
+  assert.deepEqual(subscribed(), [
+    "model_select", "thinking_level_select", "turn_end", "session_info_changed",
+    "message_end", "session_compact", "session_tree",
+  ], "seven, though the call was made twice");
+  // A second subscription to one event never shows in the handlers map, so idempotence is proved by
+  // the release: each of the seven is unsubscribed exactly once.
+  release();
+  assert.deepEqual(released, [
+    "model_select", "thinking_level_select", "turn_end", "session_info_changed",
+    "message_end", "session_compact", "session_tree",
+  ]);
+});
+
+test("openNotice after the release subscribes nothing", () => {
+  const { openNotice, subscribed, release } = feed();
+  release();
+  openNotice();
+  assert.deepEqual(subscribed(), [
+    "model_select", "thinking_level_select", "turn_end", "session_info_changed",
+  ], "a released feed opens nothing");
+});
+
 test("message_end carries a miss to the store's notice", () => {
-  const { store, fire } = feed({ noticeSeconds: 10, entries: [previousEntry()], branch: [previousEntry()] });
+  const { store, fire } = feed({ namesNotice: true, entries: [previousEntry()], branch: [previousEntry()] });
   fire("message_end", { type: "message_end", message: noticeMessage() });
-  assert.deepEqual(store.sample().notice, { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" }, shownUntil: 10_000 });
+  assert.deepEqual(store.sample().notice, { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" } });
 });
 
 test("message_end prices a turn that read no cache with the model's cache-read fallback", () => {
-  const { store, fire } = feed({ noticeSeconds: 10, entries: [previousEntry()], branch: [previousEntry()], cacheRead: 2 });
+  const { store, fire } = feed({ namesNotice: true, entries: [previousEntry()], branch: [previousEntry()], cacheRead: 2 });
   fire("message_end", { type: "message_end", message: noticeMessage({ cacheRead: 0 }) });
-  assert.deepEqual(store.sample().notice, { kind: "miss", values: { tokens: "20k", cost: " (~$0.06)" }, shownUntil: 10_000 });
+  assert.deepEqual(store.sample().notice, { kind: "miss", values: { tokens: "20k", cost: " (~$0.06)" } });
 });
 
 test("message_end carries no notice for a user message or a stopped message", () => {
-  const { store, fire } = feed({ noticeSeconds: 10, entries: [previousEntry()], branch: [previousEntry()] });
+  const { store, fire } = feed({ namesNotice: true, entries: [previousEntry()], branch: [previousEntry()] });
   fire("message_end", { type: "message_end", message: { role: "user", content: [], timestamp: 0 } });
   assert.equal(store.sample().notice, undefined);
   for (const stopReason of ["aborted", "error"] as const) {
@@ -364,18 +395,18 @@ test("message_end carries no notice for a user message or a stopped message", ()
 });
 
 test("session_compact and session_tree carry their usage to the store's notice", () => {
-  const { store, fire } = feed({ noticeSeconds: 10 });
+  const { store, fire } = feed({ namesNotice: true });
   const usage = { input: 100, output: 400, cacheRead: 200, cacheWrite: 300, totalTokens: 0, cost: { input: 0.38, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.38 } };
   fire("session_compact", { type: "session_compact", compactionEntry: { usage } });
-  assert.deepEqual(store.sample().notice, { kind: "compaction", values: { tokens: "1.0k", cost: " (~$0.38)" }, shownUntil: 10_000 });
+  assert.deepEqual(store.sample().notice, { kind: "compaction", values: { tokens: "1.0k", cost: " (~$0.38)" } });
   fire("session_tree", { type: "session_tree", summaryEntry: { usage } });
-  assert.deepEqual(store.sample().notice, { kind: "branchSummary", values: { tokens: "1.0k", cost: " (~$0.38)" }, shownUntil: 10_000 });
+  assert.deepEqual(store.sample().notice, { kind: "branchSummary", values: { tokens: "1.0k", cost: " (~$0.38)" } });
   fire("session_tree", { type: "session_tree", summaryEntry: undefined });
   assert.equal(store.sample().notice?.kind, "branchSummary", "a tree event carrying no summary leaves the held notice");
 });
 
 test("a message_end after the release takes no notice and requests no repaint", () => {
-  const { store, fire, release, repaints } = feed({ noticeSeconds: 10, entries: [previousEntry()], branch: [previousEntry()] });
+  const { store, fire, release, repaints } = feed({ namesNotice: true, entries: [previousEntry()], branch: [previousEntry()] });
   release();
   const before = repaints();
   fire("message_end", { type: "message_end", message: noticeMessage() });
