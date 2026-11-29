@@ -60,4 +60,3 @@ export const SHIPPED: {
 
 /** The declaration an entry renders when no registered name answers it. */
 export const FALLBACK: InstrumentDeclaration = blank;
-

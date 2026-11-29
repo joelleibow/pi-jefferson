@@ -61,7 +61,8 @@ const MODIFIERS: ReadonlyMap<string, Modifier> = new Map<string, Modifier>([
 
 /**
  * The one name grammar: a run of letters, digits and underscores, then at most one dot and a second
- * run that begins with a letter or a digit. One regex reads a name after `$` and inside `$bar(...)`.
+ * run that begins with a letter or a digit. One regex reads a name after `$`, inside `$bar(...)` and
+ * inside `$timed(...)`.
  */
 const NAME = /^[A-Za-z0-9_]+(?:\.[A-Za-z0-9][A-Za-z0-9_]*)?/;
 
@@ -112,17 +113,17 @@ function barError(written: string): Error {
 
 /**
  * The timed piece's refusal, whichever shape the format wrote it in: the one accepted shape is
- * `$timed(name, seconds)`, with seconds written with no leading zero, 1 to 60 (design D13; spec
- * "$timed names the variable it shows and for how long").
+ * `$timed(name, seconds)`, with seconds written with no leading zero, between the two bounds below
+ * (design D13; spec "$timed names the variable it shows and for how long").
  */
 function timedError(written: string): Error {
   return formatError(
-    `writes a timed piece it cannot read: ${JSON.stringify(written)}; a timed piece is written $timed(name, seconds), with seconds a whole number from 1 to 60, written with no leading zero`,
+    `writes a timed piece it cannot read: ${JSON.stringify(written)}; a timed piece is written $timed(name, seconds), with seconds a whole number from ${MIN_SECONDS} to ${MAX_SECONDS}, written with no leading zero`,
   );
 }
 
-/** The one accepted shape of a timed piece's argument list: a name, one comma, one space, seconds. */
-const TIMED_ARGUMENT = /^([A-Za-z0-9_]+(?:\.[A-Za-z0-9][A-Za-z0-9_]*)?), ([1-9][0-9]?)$/;
+/** What a timed piece writes after its name: one comma, one space, then the seconds. */
+const TIMED_SECONDS = /^, ([1-9][0-9]?)$/;
 
 /** The most, and the fewest, seconds a timed piece may write. */
 const MAX_SECONDS = 60;
@@ -191,10 +192,14 @@ export function parseFormat(lookup: VariableLookup, format: string, check: Foreg
         const close = format.indexOf(")", open);
         const written = close === -1 ? format.slice(index) : format.slice(index, close + 1);
         if (format[open] !== "(" || close === -1) throw timedError(written);
-        const argument = format.slice(open + 1, close).match(TIMED_ARGUMENT);
-        const seconds = argument === null ? Number.NaN : Number(argument[2]);
-        if (argument === null || seconds < MIN_SECONDS || seconds > MAX_SECONDS) throw timedError(written);
-        const inner = argument[1]!;
+        // The name is read by the one name grammar, as inside `$bar(...)`, and only the seconds after it
+        // are the timed piece's own.
+        const argument = format.slice(open + 1, close);
+        const inner = argument.match(NAME)?.[0];
+        const secondsWritten = inner === undefined ? undefined : argument.slice(inner.length).match(TIMED_SECONDS)?.[1];
+        if (inner === undefined || secondsWritten === undefined) throw timedError(written);
+        const seconds = Number(secondsWritten);
+        if (seconds < MIN_SECONDS || seconds > MAX_SECONDS) throw timedError(written);
         // An extension's variable carries no last-change instant, so no piece can count from it,
         // whether or not that extension has registered (design D13).
         if (splitVariableKey(inner).extension !== OWN_EXTENSION) {
