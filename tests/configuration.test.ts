@@ -292,7 +292,7 @@ test("one unknown name twice in one row is reported once", () => {
 });
 
 test("a name only the instruments block configures draws no warning", () => {
-  const { path, unknownNames, warning } = readDocument({ instruments: { other: {}, nope: 5 } });
+  const { path, unknownNames, warning } = readDocument({ instruments: { "taiknr.savings": {}, "taiknr.other": 5 } });
   assert.equal(warning, undefined, "the document is accepted");
   assert.equal(acceptedWarning(path, unknownNames, []), undefined,
     "no row holds the name, so nothing renders blank and nothing is reported");
@@ -300,12 +300,12 @@ test("a name only the instruments block configures draws no warning", () => {
 
 test("a name a row and the block both name is reported by its row alone", () => {
   const { path, unknownNames } = readDocument({
-    rows: [[{ instrument: "blank" }], [{ instrument: "nope" }]],
-    instruments: { nope: {} },
+    rows: [[{ instrument: "blank" }], [{ instrument: "taiknr.savings" }]],
+    instruments: { "taiknr.savings": {} },
   });
   assert.equal(
     acceptedWarning(path, unknownNames, []),
-    `pi-jefferson: ${path} row 2: "nope" is not a known instrument`,
+    `pi-jefferson: ${path} row 2: "taiknr.savings" is not a known instrument`,
     "the block's entry draws nothing: only the row renders blank",
   );
 });
@@ -313,7 +313,7 @@ test("a name a row and the block both name is reported by its row alone", () => 
 test("every placed part joins in row order", () => {
   const { path, unknownNames } = readDocument({
     rows: [[{ instrument: "aa" }], [{ instrument: "bb" }]],
-    instruments: { nope: {} },
+    instruments: { "taiknr.savings": {} },
   });
   assert.equal(
     acceptedWarning(path, unknownNames, []),
@@ -973,10 +973,6 @@ test("A8 both spellings in one block reject the document, quoting both keys", ()
     `the instruments block configures ${JSON.stringify(first)} and ${JSON.stringify(second)}, which are one instrument`;
   rejected({ instruments: { path: {}, "jefferson.default.path": {} } }, oneInstrument("path", "jefferson.default.path"));
   rejected({ instruments: { "jefferson.default.path": {}, path: {} } }, oneInstrument("jefferson.default.path", "path"));
-  // An instrument that never registers is never checked, so two spellings of one draw nothing.
-  const unregistered = readDocument({ instruments: { nope: {}, "jefferson.default.nope": {} } });
-  assert.equal(unregistered.warning, undefined);
-  assert.equal(acceptedWarning(unregistered.path, unregistered.unknownNames, unregistered.pendingNamespaces), undefined);
 });
 
 test("A8 a bare name does not reach a provided instrument", () => {
@@ -1013,16 +1009,17 @@ test("a configured name binds once across cells and rows while unconfigured name
 });
 
 test("an unknown name in the block draws no part, in a row it does, and its cell renders the configured blank", () => {
-  const onlySection = readDocument({ instruments: { nope: {} }, rows: [[{ instrument: "model" }]] });
+  const onlySection = readDocument({ instruments: { "taiknr.savings": {} }, rows: [[{ instrument: "model" }]] });
   assert.equal(acceptedWarning(onlySection.path, onlySection.unknownNames, onlySection.pendingNamespaces), undefined);
   assert.deepEqual(onlySection.rows[0]?.cells.map(cellText), ["Model: anthropic/claude-opus-4"]);
-  const both = readDocument({ instruments: { nope: {}, blank: { format: "configured blank" } }, rows: [[{ instrument: "model" }, { instrument: "nope" }, { instrument: "thinking" }]] });
-  assert.equal(acceptedWarning(both.path, both.unknownNames, both.pendingNamespaces), `pi-jefferson: ${both.path} row 1: "nope" is not a known instrument`);
+  const both = readDocument({ instruments: { "taiknr.savings": {}, blank: { format: "configured blank" } }, rows: [[{ instrument: "model" }, { instrument: "taiknr.savings" }, { instrument: "thinking" }]] });
+  assert.equal(acceptedWarning(both.path, both.unknownNames, both.pendingNamespaces), `pi-jefferson: ${both.path} row 1: "taiknr.savings" is not a known instrument`);
   assert.deepEqual(both.rows[0]?.cells.map(cellText), ["Model: anthropic/claude-opus-4", "configured blank", "Thinking: " + fakeTheme().style("High", { fg: "thinkingHigh" })]);
 });
 
 test("several unknown names in the instruments block draw no warning, beside the default row", () => {
-  const result = readDocument({ instruments: { nope: {}, other: {} } });
+  const result = readDocument({ instruments: { "taiknr.savings": {}, "taiknr.other": {} } });
+  assert.equal(result.warning, undefined, "a rejected document would also render the default row with no accepted warning");
   assert.equal(acceptedWarning(result.path, result.unknownNames, result.pendingNamespaces), undefined);
   assert.equal(result.rows[0]?.cells.length, DEFAULT_CELLS);
 });
@@ -1850,6 +1847,185 @@ test("An instrument's own variables", () => {
       assert.equal(new RegExp(`\\b${member}\\s*:`).test(source), false, `${name} declares ${member}`);
     }
   }
+});
+
+test("S3 The card's instrument", () => {
+  // Joel's card: a document defines `llm`, and the one format names data from three instruments
+  // (owner-rulings.md, 2026-11-07; design D14).
+  const result = readDocument({
+    instruments: { llm: { label: "", format: "$model via|dim $provider 🤔 $thinking|capitalize" } },
+    rows: [[{ instrument: "llm" }]],
+  });
+  assert.equal(result.warning, undefined);
+  const theme = fakeTheme();
+  assert.deepEqual(result.rows[0]?.cells.map(cellText), [
+    `claude-opus-4 ${theme.style("via", { dim: true })} anthropic 🤔 ${theme.style("High", { fg: "thinkingHigh" })}`,
+  ]);
+});
+
+test("S8a A definition with no format", () => {
+  // A bare key with no `format` writes no instrument: it is neither a shipped name nor a definition.
+  const accepted = readDocument({
+    instruments: { llm: { label: "", format: "$model" } },
+    rows: [[{ instrument: "llm" }]],
+  });
+  assert.equal(accepted.warning, undefined);
+  assert.deepEqual(accepted.rows[0]?.cells.map(cellText), ["claude-opus-4"]);
+  rejected({ instruments: { modle: { label: "" } } },
+    'instrument "modle" writes no format, and Jefferson ships no instrument by that name');
+});
+
+test("S8b A definition does not outlive its document", () => {
+  const first = readDocument({ instruments: { llm: { format: "$model" } }, rows: [[{ instrument: "llm" }]] });
+  assert.equal(first.warning, undefined);
+  assert.deepEqual(first.rows[0]?.cells.map(cellText), ["claude-opus-4"]);
+
+  const second = readDocument({ rows: [[{ instrument: "llm" }]] });
+  assert.equal(second.warning, undefined);
+  assert.deepEqual(second.unknownNames, [{ written: "llm", normalized: "jefferson.default.llm", row: 1 }],
+    "the definition ended with the read that carried it");
+  assert.deepEqual(second.rows[0]?.cells.map(cellText), [DEFAULT_CELL_TEXT]);
+});
+
+test("One definition, two rows", () => {
+  const result = readDocument({
+    instruments: { llm: { format: "$model" } },
+    rows: [[{ instrument: "llm" }], [{ instrument: "llm" }]],
+  });
+  assert.equal(result.warning, undefined);
+  assert.deepEqual(result.rows.map(row => row.cells.map(cellText)), [["claude-opus-4"], ["claude-opus-4"]]);
+});
+
+test("Both spellings of one definition", () => {
+  rejected({
+    instruments: { llm: { format: "$model" }, "jefferson.custom.llm": { format: "$provider" } },
+    rows: [[{ instrument: "llm" }]],
+  }, 'the instruments block configures "llm" and "jefferson.custom.llm", which are one instrument');
+});
+
+test("One definition, one configuration", () => {
+  const result = readDocument({
+    instruments: { llm: { label: "llm:", format: "$model" } },
+    rows: [[{ instrument: "llm" }], [{ instrument: "jefferson.custom.llm" }]],
+  });
+  assert.equal(result.warning, undefined);
+  assert.deepEqual(result.rows.map(row => row.cells.map(cellText)), [["llm: claude-opus-4"], ["llm: claude-opus-4"]],
+    "one definition, one configuration, whichever spelling placed it");
+});
+
+test("A custom instrument's thresholds", () => {
+  // A definition takes the keys a shipped instrument takes, and its thresholds watch the bar its
+  // format draws (design D8, D14; owner-rulings.md, 2026-11-30 Q2).
+  const result = readDocument({
+    instruments: {
+      llm: {
+        label: "",
+        format: "$contextPercent $bar(contextPercent)",
+        thresholds: [{ activeAt: 90, format: "$contextPercent|error $bar(contextPercent)" }],
+      },
+    },
+    rows: [[{ instrument: "llm" }]],
+  });
+  assert.equal(result.warning, undefined);
+  const theme = fakeTheme();
+  const cell = result.rows[0]!.cells[0]!;
+  const below = cell.holder.current.render(seed, 80, theme);
+  assert.ok(below.startsWith("43.2% "), below);
+  assert.equal(below.includes("\x1b[31m"), false, "below the threshold the percentage takes no error colour");
+
+  const high: Readings = { ...seed, contextUsage: { tokens: 190_000, percent: 95, contextWindow: 200_000 } };
+  const above = cell.holder.current.render(high, 80, theme);
+  assert.ok(above.startsWith(`${theme.style("95.0%", { fg: "error" })} `), above);
+});
+
+test("S2 A custom instrument naming an unregistered extension's variable", () => {
+  // A definition is held on the same terms a shipped instrument is: blank while the namespace is
+  // pending, and the value once it registers (design D12, D14).
+  const { configuration, registry } = readWithProvider({
+    instruments: { llm: { format: "$taiknr.saved" } },
+    rows: [[{ instrument: "llm" }]],
+  }, {});
+  assert.equal(configuration.warning, undefined);
+  const cell = configuration.rows[0]!.cells[0]!;
+  assert.equal(cell.holder.current.render(seed, 80, fakeTheme()), DEFAULT_CELL_TEXT, "blank while taiknr is pending");
+
+  registry.accept("taiknr", { saved: { text: () => "$4.10" } }, []);
+  assert.equal(cell.holder.current.render(seed, 80, fakeTheme()), "$4.10");
+});
+
+test("A definition refused for a provider's fault", () => {
+  // The one check that needs a registration refuses the definition alone, under its full name, and
+  // its rows render blank (design D13, D14).
+  const { configuration, reported } = readWithProvider({
+    instruments: { llm: { format: "$taiknr.nosuch" } },
+    rows: [[{ instrument: "llm" }]],
+  }, { taiknr: { saved: { text: () => "$4.10" } } });
+  assert.equal(configuration.warning, undefined);
+  assert.deepEqual(configuration.rows[0]?.cells.map(cellText), [DEFAULT_CELL_TEXT]);
+  assert.deepEqual(reported, [{
+    scope: "jefferson.custom.llm",
+    kind: "unknown-provider-name",
+    part: '"llm"\'s format names $taiknr.nosuch, which taiknr does not provide',
+  }]);
+});
+
+test("A bare name the document defines", () => {
+  const { configuration, registry } = readWithProvider({
+    instruments: { llm: { label: "", format: "$model" } },
+    rows: [[{ instrument: "llm" }]],
+  }, {});
+  assert.equal(configuration.warning, undefined);
+  assert.deepEqual(configuration.unknownNames, [], "the document provides that name");
+  assert.deepEqual(configuration.rows[0]?.cells.map(cellText), ["claude-opus-4"]);
+  assert.equal(registry.instrument("jefferson.custom.llm"), undefined, "a definition never enters the registry");
+  assert.equal(registry.instrument("jefferson.default.llm"), undefined);
+});
+
+test("A definition whose value is not an object", () => {
+  for (const entry of [5, null, []]) {
+    rejected({ instruments: { llm: entry } }, 'the instruments configuration for "llm" is not an object');
+  }
+});
+
+test("A definition whose format is not a string", () => {
+  for (const format of [5, null]) {
+    rejected({ instruments: { llm: { format } } }, 'instrument "llm" has a format that is not a string');
+  }
+});
+
+test("a definition whose format names nothing, and one no row places", () => {
+  // An empty format is a definition like any other, and defining one without placing it is silent:
+  // neither warns (design D14).
+  const empty = readDocument({ instruments: { llm: { format: "" } }, rows: [[{ instrument: "llm" }]] });
+  assert.equal(empty.warning, undefined);
+  assert.deepEqual(empty.rows[0]?.cells.map(cellText), [""]);
+
+  const unplaced = readDocument({ instruments: { llm: { format: "$model" } }, rows: [[{ instrument: "model" }]] });
+  assert.equal(unplaced.warning, undefined);
+  assert.deepEqual(unplaced.unknownNames, []);
+  assert.deepEqual(unplaced.rows[0]?.cells.map(cellText), ["Model: anthropic/claude-opus-4"]);
+});
+
+test("A name a shipped instrument has", () => {
+  // A shipped name configures the shipped instrument and defines nothing (design D14).
+  const { configuration, registry } = readWithProvider({
+    instruments: { model: { format: "$model" } },
+    rows: [[{ instrument: "model" }]],
+  }, {});
+  assert.equal(configuration.warning, undefined);
+  assert.deepEqual(configuration.rows[0]?.cells.map(cellText), ["Model: claude-opus-4"]);
+  assert.equal(registry.instrument("jefferson.custom.model"), undefined);
+});
+
+test("A dotted key", () => {
+  // A dotted key is an extension's instrument as it always was, and defines nothing (design D14).
+  const { configuration, reported } = readWithProvider({
+    instruments: { "taiknr.savings": { format: "$taiknr.saved" } },
+    rows: [[{ instrument: "model" }]],
+  }, {});
+  assert.equal(configuration.warning, undefined);
+  assert.deepEqual(reported, []);
+  assert.deepEqual(configuration.unknownNames, []);
 });
 
 test("each of Jefferson's variables counts from the instant of the reading it shows", () => {

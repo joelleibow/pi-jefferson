@@ -815,12 +815,12 @@ test("A5 a name only the block names draws no warning", async (t) => {
 test("A5 a name the block and a row both name warns once, by its row", async (t) => {
   const agentDir = useTempAgentDir(t);
   writeAgentDocument(agentDir, {
-    instruments: { nope: {} },
-    rows: [[{ instrument: "model" }], [{ instrument: "nope" }]],
+    instruments: { "taiknr.savings": {} },
+    rows: [[{ instrument: "model" }], [{ instrument: "taiknr.savings" }]],
   });
   const session = await harness().start({ model: { provider: "anthropic", id: "claude-opus-4" } });
   assert.deepEqual(session.notified, [{
-    message: `pi-jefferson: ${join(agentDir, "pi-jefferson.json")} row 2: "nope" is not a known instrument`,
+    message: `pi-jefferson: ${join(agentDir, "pi-jefferson.json")} row 2: "taiknr.savings" is not a known instrument`,
     type: "warning",
   }], "only the row renders blank, so only the row reports");
 });
@@ -2149,7 +2149,7 @@ test("A3 an instruments-block entry whose instrument never registers draws no wa
   // Silent, whatever the entry holds and whoever the name belongs to: its settings are checked only
   // when the instrument registers (owner-rulings.md, 2026-11-16).
   writeAgentDocument(agentDir, {
-    instruments: { "taiknr.savings": 5, nope: 5, "a.b.c": { format: "$x" }, "jefferson.custom.mine": [] },
+    instruments: { "taiknr.savings": 5, "a.b.c": { format: "$x" }, "jefferson.custom.mine": [] },
     rows: [[{ instrument: "model" }]],
   });
   const session = await harness().start({ model: { provider: "anthropic", id: "claude-opus-4" } });
@@ -3518,6 +3518,26 @@ test("A then getter that throws in a shipped instrument", async (t) => {
   assert.deepEqual(session.notified, [
     { message: "pi-jefferson: an instrument naming taiknr's variables failed to render", type: "warning" },
   ], "one fault, naming the extension");
+});
+
+test("A then getter that throws in a custom instrument", async (t) => {
+  // A document's own definition is contained on the same terms a shipped instrument is: the
+  // boundary follows the variable the format names (design D12, D14; M31).
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: { llm: { format: "$taiknr.saved" } },
+    rows: [[{ instrument: "llm" }], [{ instrument: "path" }]],
+  });
+  const h = harness();
+  h.events.emit("jefferson:registration", shippedNaming({}));
+  const session = await h.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
+  const lines = session.lines(80).map(drawn => stripTerminalSequences(drawn).trimEnd());
+  assert.equal(lines[0], "", "the definition renders nothing");
+  assert.ok(lines[2]?.startsWith("Path: "), `every other row renders: ${lines[2]}`);
+  await settle();
+  assert.deepEqual(session.notified, [
+    { message: "pi-jefferson: an instrument naming taiknr's variables failed to render", type: "warning" },
+  ], "one fault, naming the extension, and pi keeps running");
 });
 
 test("Two instruments and one escaping variable", async (t) => {

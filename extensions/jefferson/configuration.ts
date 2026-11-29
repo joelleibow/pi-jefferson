@@ -25,7 +25,7 @@ import {
   type ConfiguredInstrument,
   type InstrumentSettings,
 } from "./components/instruments/instrument-binding.ts";
-import type { InstrumentDeclaration } from "./components/instruments/instrument.ts";
+import { OFFERED_OPTIONS, type InstrumentDeclaration } from "./components/instruments/instrument.ts";
 import { ALIGNMENTS, DISTRIBUTIONS, type Cell, type CellAlign, type Row } from "./components/row/row.ts";
 import type { ComposedSet } from "./instrument-contract.ts";
 import { splitVariableKey, type VariableLookup } from "./components/variables/variable.ts";
@@ -136,6 +136,42 @@ const ROWS_FORM = '{"rows": [[{"instrument": "model"}]]}';
 /** A document the extension refused: the default row renders, none of it. */
 class RejectedConfiguration extends Error {}
 
+/** The namespace a document's own definitions live in: they never enter the registry (design D14). */
+const CUSTOM_PREFIX = "jefferson.custom.";
+
+/** The full name a written `instruments` key or row entry could define: its own when it is dotted. */
+function definitionName(written: string): string {
+  return written.includes(".") ? written : CUSTOM_PREFIX + written;
+}
+
+/** The sentence a settings value that is not an object takes: one home for the two paths that refuse it. */
+const notAnObjectSentence = (quoted: string): string => `the instruments configuration for ${quoted} is not an object`;
+
+/** The sentence a `format` that is not a string takes, at the place that wrote it. */
+const notAFormatSentence = (place: string): string => `${place} has a format that is not a string`;
+
+/**
+ * One definition's declaration, or the fault that refuses the document. A definition writes the
+ * format its declaration's default format is, offers every key a shipped declaration offers, and
+ * carries no default label (design D8, D14; owner-rulings.md, 2026-11-30).
+ */
+function definitionOf(written: string, raw: unknown): InstrumentDeclaration {
+  const quoted = JSON.stringify(written);
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new RejectedConfiguration(notAnObjectSentence(quoted));
+  }
+  const format = (raw as Record<string, unknown>).format;
+  if (format !== undefined && typeof format !== "string") {
+    throw new RejectedConfiguration(notAFormatSentence(`instrument ${quoted}`));
+  }
+  if (format === undefined) {
+    throw new RejectedConfiguration(
+      `instrument ${quoted} writes no format, and Jefferson ships no instrument by that name`,
+    );
+  }
+  return { name: definitionName(written), defaultFormat: format, options: OFFERED_OPTIONS };
+}
+
 /** One settings object's values as the document wrote them, before any composed set is known. */
 interface ParsedSettings {
   parsed?: Parsed;
@@ -176,6 +212,8 @@ interface Reading {
   held: Map<string, unknown>;
   /** Each held instrument's full name, the keys it waits on, and the spelling it was written with. */
   waits: Map<string, Set<string>>;
+  /** The document's own definitions, by full name: they last the read and never enter the registry. */
+  definitions: Map<string, InstrumentDeclaration>;
   writings: Map<string, string>;
   /** Each name whose settings were refused: its entries render the fallback instrument. */
   refused: Set<string>;
@@ -252,7 +290,7 @@ function settingsFor(
   if (raw !== undefined && (typeof raw !== "object" || raw === null || Array.isArray(raw))) {
     return refuse(provided ? "instrument" : "document", "settings-shape", provided
       ? say("is configured with a value that is not an object")
-      : `the instruments configuration for ${quoted} is not an object`);
+      : notAnObjectSentence(quoted));
   }
   const entry = (raw ?? {}) as Record<string, unknown>;
 
@@ -270,7 +308,10 @@ function settingsFor(
     let parsed: Parsed | undefined;
     const format = settings.format;
     if (format !== undefined) {
-      if (typeof format !== "string") return refuse(provided ? "instrument" : "document", "settings-format", carries("a format that is not a string"));
+      if (typeof format !== "string") {
+        return refuse(provided ? "instrument" : "document", "settings-format",
+          provided ? carries("a format that is not a string") : notAFormatSentence(place));
+      }
       try {
         parsed = parseFormat(source.variable, format, check);
       } catch (error) {
@@ -531,14 +572,24 @@ function readInstruments(
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     throw new RejectedConfiguration("the instruments value is not an object");
   }
+  // The document's own definitions are built before anything resolves, so both the block and the
+  // row's key consult them before the registry, and no known name is reported as unknown (D14).
+  for (const [name, value] of Object.entries(raw)) {
+    if (name.includes(".")) continue;
+    if (source.resolve(normalizeName(name)) !== undefined) continue;
+    reading.definitions.set(definitionName(name), definitionOf(name, value));
+  }
   // Each key as written, by the name it means: two registered spellings of one instrument are
   // refused, and two spellings of an unregistered one are two inert entries.
   const written = new Map<string, string>();
   for (const [name, value] of Object.entries(raw)) {
-    const normalized = normalizeName(name);
+    const definition = reading.definitions.get(definitionName(name));
+    // Both spellings of one definition answer the same normalized name, so the guard below refuses
+    // the document when the block writes both, as it does for a shipped instrument (design D14).
+    const normalized = definition === undefined ? normalizeName(name) : definition.name;
     const earlier = written.get(normalized);
     written.set(normalized, name);
-    const declaration = source.resolve(normalized);
+    const declaration = definition ?? source.resolve(normalized);
     // An entry whose instrument has not registered draws no warning, whatever it holds: its settings
     // are checked when that instrument registers (owner-rulings.md, 2026-11-16).
     if (declaration === undefined) {
@@ -635,13 +686,15 @@ function normalizeRow(
       throw new RejectedConfiguration(`${at} align is not ${orList(ALIGNMENTS)}: ${JSON.stringify(alignValue)}`);
     }
     const align: CellAlign = alignValue === undefined ? "left" : alignValue;
-    const normalized = normalizeName(instrumentValue);
+    // The document's own definition answers before the registry, by either spelling (design D14).
+    const definition = reading.definitions.get(definitionName(instrumentValue));
+    const normalized = definition === undefined ? normalizeName(instrumentValue) : definition.name;
     // A provided instrument whose settings were refused renders the fallback: the instrument
     // exists, its settings do not, and the one warning already named it (design 13). One held on an
     // unregistered namespace renders it too, until the join swaps the holder (design D12).
     const refused = reading.refused.has(normalized);
     const held = reading.waits.has(normalized);
-    const declaration = refused ? undefined : source.resolve(normalized);
+    const declaration = refused ? undefined : definition ?? source.resolve(normalized);
     // One typo does not take down the statusline: the cell renders the fallback and the warning
     // names the spelling the document wrote. Collect unknown names before truncating, so a typo past
     // the ceiling still warns though its cell is not rendered. A name joins once per row it is
@@ -765,7 +818,7 @@ function normalizeDocument(
     const keys = reading.waits.get(name) ?? new Set([name]);
     const written = reading.writings.get(name) ?? name;
     const join = (): void => {
-      const declaration = known.get(name) ?? source.resolve(name);
+      const declaration = known.get(name) ?? reading.definitions.get(name) ?? source.resolve(name);
       if (declaration === undefined) return;
       const outcome = settingsFor(declaration, written, reading.held.get(name), source, check);
       // A fault found at the join refuses that instrument alone and reaches the ledger: the document
@@ -879,7 +932,7 @@ export function readConfiguration(source: ConfigurationSource): Configuration {
   try {
     const reading: Reading = {
       unknownNames: [], holders: new Map(), held: new Map(), waits: new Map(), writings: new Map(),
-      refused: new Set(), pendingNamespaces: [], faults: [],
+      definitions: new Map(), refused: new Set(), pendingNamespaces: [], faults: [],
     };
     const { rows, rowGap, noticeSeconds, pendingNamespaces } = normalizeDocument(document, reading, source, check);
     return {
