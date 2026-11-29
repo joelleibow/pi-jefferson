@@ -73,7 +73,7 @@ One warning lists every row and name, in row order, joined with `; `. A name wri
 
 By default an instrument takes the columns its text needs, so its neighbours sit against it.
 
-An instrument that fills takes the columns the row leaves instead. `blank` fills, and so does an instrument whose format in force holds `$bar`, which is the format of the threshold that applies at the bar's current percentage. A threshold that adds or drops `$bar` therefore starts or ends the fill at its own number, and the row reflows there ([Thresholds and the fill](#thresholds-and-the-fill)). An instrument from another extension may also fill. Instruments that fill share the spare columns, and the earliest takes any odd one.
+An instrument that fills takes the columns the row leaves instead. `blank` fills, and so does an instrument whose format in force draws a bar, which is the format of the threshold that applies at the bar's current percentage. A threshold that adds or drops the bar therefore starts or ends the fill at its own number, and the row reflows there ([Thresholds and the fill](#thresholds-and-the-fill)). An instrument from another extension may also fill. Instruments that fill share the spare columns, and the earliest takes any odd one.
 
 When no instrument fills, the spare columns go to the last left-aligned instrument that has text. If no left-aligned instrument has text, they go to the first instrument that has text, or else to the first instrument, even when it has no text. An instrument with no text, because its data is unknown, takes no columns.
 
@@ -115,7 +115,7 @@ An instrument the block does not configure renders its defaults.
 
 ### Thresholds and the fill
 
-`context` draws a bar, so it takes two options the other instruments do not: `fill` and `thresholds`. An instrument from another extension takes them when its extension offers them ([Provide instruments from your extension](extension-authors.md#thresholds-and-fill)).
+`fill` and `thresholds` belong to a bar rather than to an instrument: any instrument whose formats draw one takes them, because any format may write `$bar(name)` ([The bar](formats.md#the-bar)). `context` draws a bar by default, so both apply to it out of the box. An instrument from another extension takes them when its extension offers them ([Provide instruments from your extension](extension-authors.md#thresholds-and-fill)).
 
 `fill` styles the bar's filled part and nothing else. It takes `style`'s shape, so it carries `fg`, `bg` and the six boolean attributes. `style` still covers the whole instrument, `fill` overrides the keys it names on the filled part, and the unfilled track takes `style` plus `dim` whatever the fill says.
 
@@ -123,7 +123,7 @@ An instrument the block does not configure renders its defaults.
 {
   "rows": [[{ "instrument": "context" }]],
   "instruments": {
-    "context": { "format": "$percent $bar", "fill": { "fg": "accent" } }
+    "context": { "format": "$contextPercent $bar(contextPercent)", "fill": { "fg": "accent" } }
   }
 }
 ```
@@ -135,21 +135,21 @@ An instrument the block does not configure renders its defaults.
   "rows": [[{ "instrument": "context" }]],
   "instruments": {
     "context": {
-      "format": "$percent $bar",
+      "format": "$contextPercent $bar(contextPercent)",
       "thresholds": [
         { "activeAt": 50, "fill": { "fg": "accent" } },
-        { "activeAt": 80, "label": "Tight:", "format": "$percent/$window $bar", "fill": { "fg": "error" } }
+        { "activeAt": 80, "label": "Tight:", "format": "$contextPercent/$contextWindow $bar(contextPercent)", "fill": { "fg": "error" } }
       ]
     }
   }
 }
 ```
 
-A threshold applies at its own percentage, so the threshold at 50 applies at exactly 50% and above. The percentage compared is the bar's own reading, not the rounded text `$percent` prints, so a reading of 69.99 does not reach a threshold at 70 although `$percent` shows `70.0%`. A bar whose usage the host has not reported counts as 0, so a threshold at 0 applies while nothing is known.
+A threshold applies at its own percentage, so the threshold at 50 applies at exactly 50% and above. The percentage compared is the number the bar's variable carries, not the rounded text `$contextPercent` prints, so a reading of 69.99 does not reach a threshold at 70 although the text shows `70.0%`. A bar whose usage the host has not reported counts as 0, so a threshold at 0 applies while nothing is known.
 
 A threshold depends on the top level and on no other threshold. A key it leaves out comes from the top-level settings, or else from the instrument's default. `style`, `fill` and `formats` layer key by key, a `formats` kind included, so a threshold that sets one kind keeps the top level's others; a `format` and a `label` replace whole.
 
-The state decides how the instrument is sized, so a threshold whose format adds or drops `$bar` reflows the row at that percentage. A threshold's `format` and `label` reach their own text and their own gap, and a threshold that changes a composed `formats` changes that kind's text alone.
+The state decides how the instrument is sized, so a threshold whose format adds or drops the bar reflows the row at that percentage. A threshold's `format` and `label` reach their own text and their own gap, and a threshold that changes a composed `formats` changes that kind's text alone.
 
 With no `thresholds` written, two defaults colour the filled part: the theme's `warning` from 70% and its `error` from 90%. They are thresholds like any other, so they layer on your top-level `fill` and change no other key, and they reach every instrument that draws a bar, wherever it comes from. A list of your own replaces them whole, and `"thresholds": []` sets none, so nothing colours the fill at any percentage.
 
@@ -163,7 +163,7 @@ A threshold above 100 applies at no percentage, and it drops without a warning. 
 
 `activeAt` must be a whole number at or above 0, and two thresholds must not share one. A malformed threshold rejects the configuration file, and so do a `thresholds` value that is not a list, a threshold that is not an object, and a key inside a threshold that the instrument does not take.
 
-`format`, `label` and `style` are the options every instrument takes. An instrument that cannot draw a bar takes neither of these two, so a `fill` or a `thresholds` written for one rejects the configuration file.
+`format`, `label` and `style` are the options every instrument takes. An instrument none of whose formats draws a bar takes neither of these two, so a `fill` or a `thresholds` written for one is refused: the configuration file is rejected for one of Jefferson's instruments, and that instrument alone is refused for an extension's.
 
 ### An extension's instrument
 
@@ -177,7 +177,10 @@ Jefferson reports the first fault it finds, once per session, after startup comp
 | A format that is not a string | `pi-jefferson: "taiknr.savings" is configured with a format that is not a string; it renders blank` |
 | A label that is not a string | `pi-jefferson: "taiknr.savings" is configured with a label that is not a string; it renders blank` |
 | An option the instrument does not take | `pi-jefferson: "taiknr.savings" is configured with "width", which the instrument does not declare; it renders blank` |
-| A format naming a variable the instrument does not have | `pi-jefferson: "taiknr.savings" is configured with a format naming "$spent", which the instrument does not declare; it renders blank` |
+| A format naming a variable the extension does not provide | `pi-jefferson: "taiknr.savings"'s format names $spent, which taiknr does not provide; it renders blank` |
+| A format naming `$notice` | `pi-jefferson: "taiknr.savings"'s format names $notice, which only the notice instrument shows; it renders blank` |
+| `thresholds` or `fill` where no format draws a bar | `pi-jefferson: "taiknr.savings"'s thresholds need a bar; it renders blank` |
+| Two different variables named by bars | `pi-jefferson: "taiknr.savings" draws two bars: $bar(total)` |
 | Any other format Jefferson cannot use | `pi-jefferson: "taiknr.savings"'s format names neither a modifier Jefferson implements nor a foreground colour of the theme: "\|acccent"; it renders blank` |
 | A style Jefferson cannot use | `pi-jefferson: "taiknr.savings" is configured with a style Jefferson cannot use; it renders blank` |
 | A fill Jefferson cannot use | `pi-jefferson: "taiknr.savings" is configured with a fill Jefferson cannot use; it renders blank` |
@@ -187,9 +190,10 @@ Jefferson reports the first fault it finds, once per session, after startup comp
 | Two thresholds at one number | `pi-jefferson: "taiknr.savings", thresholds 3: repeats the threshold at 70; it renders blank` |
 | A key inside a threshold that the instrument does not take | `pi-jefferson: "taiknr.savings", thresholds 1: is configured with "width", which the instrument does not declare; it renders blank` |
 | `formats` that is not an object | `pi-jefferson: "taiknr.savings" is configured with formats that is not an object; it renders blank` |
-| A kind the instrument does not have | `pi-jefferson: "taiknr.savings" is configured with a formats kind "sleepy", which the instrument does not carry; it renders blank` |
+| `formats` on an instrument whose written format names no composed variable | `pi-jefferson: "taiknr.savings"'s formats need a composed variable; it renders blank` |
+| A kind the composed variable does not have | `pi-jefferson: "taiknr.savings"'s formats names a kind $state does not carry: "sleepy"; it renders blank` |
 | A kind whose text is not a string | `pi-jefferson: "taiknr.savings" is configured with a formats kind "busy" whose format is not a string; it renders blank` |
-| A kind whose text Jefferson cannot parse | `pi-jefferson: "taiknr.savings" is configured with a formats kind "busy" whose format Jefferson cannot parse; it renders blank` |
+| A kind whose text Jefferson cannot parse | `pi-jefferson: "taiknr.savings"'s formats.busy names a value its composed variable does not carry: "$x"; it renders blank` |
 
 When several warnings are due at once, they print as one line, joined with `; `. A configuration file that is rejected for another reason reports none of these.
 
@@ -231,6 +235,7 @@ These faults reject the configuration file:
 - `rowGap` is not a whole number from 0 to 3.
 - One of Jefferson's instruments is configured with a `format` or a `label` that is not a string, an option it does not take, a format Jefferson cannot parse, a style or a `fill` Jefferson cannot use, `seconds` outside 1 to 60, or a `formats` kind it cannot use.
 - One of Jefferson's instruments is configured with a `thresholds` value that is malformed: not a list, a threshold that is not an object, an `activeAt` that is missing or not a whole number at or above 0, two thresholds at one number, or a key inside a threshold that the instrument does not take.
+- One of Jefferson's instruments is configured with a format that names `$notice` while the instrument is not `notice`, or with formats that name two different bar variables.
 - The `instruments` block configures one registered instrument under two spellings.
 
 A file that is not valid JSON renders the default row too, and its warning says the file could not be read or parsed.
@@ -238,6 +243,8 @@ A file that is not valid JSON renders the default row too, and its warning says 
 ## Upgrading
 
 0.13 makes a row a list of instruments. A configuration file written for an earlier version needs three changes.
+
+The current release renames nine variables and writes a bar as `$bar(name)`. [Formats](formats.md#upgrading-from-an-earlier-release) has that table; a file that keeps an old spelling is refused at its first one.
 
 **1. Write a row as a list.** Earlier versions wrote a row as an object that held a list of instruments. Write the list itself:
 

@@ -1,15 +1,17 @@
 # Provide instruments from your extension
 
-Your extension supplies the data: its fields, the variables they resolve to, and a default format. The user decides where the instrument goes and can change its format in `pi-jefferson.json`. Jefferson draws it.
+Your extension supplies the data: its fields, the variables they resolve to, and its instruments. The user decides where an instrument goes and can change its format in `pi-jefferson.json`. Jefferson draws it.
 
-This needs Jefferson 0.14.0 or later.
+This needs Jefferson 0.17.0 or later. Earlier releases accept a registration of a different shape, where each instrument carried its own variables; this page describes the shape that replaces it, and [A refused registration](#a-refused-registration) lists what Jefferson refuses from the old one.
 
 ## Fields and variables
 
 This page uses two words for two different things.
 
 - **Fields** are the values your extension posts, and Jefferson stores them.
-- **Variables** are what a user's format can print, such as `$saved`. Each variable is a function that reads your fields and returns text.
+- **Variables** are what a user's format can print, such as `$taiknr.saved`. Each variable is declared once, for your whole extension, and reads your fields.
+
+A variable is written `$<extension>.<name>`: your extension's name, a dot, and the variable's own name. **A bare name is Jefferson's**, so your default formats spell your variables in full — `$taiknr.saved`, never `$saved` — and so does a user's format.
 
 ## The contract
 
@@ -27,7 +29,7 @@ Your extension posts two messages on pi's event bus, `pi.events`:
 
 | Channel | What you post |
 | --- | --- |
-| `jefferson:registration` | A registration: your instruments and the fields they read. |
+| `jefferson:registration` | A registration: your variables, your instruments and the fields they read. |
 | `jefferson:update` | An update: the new value of one field. |
 
 Jefferson replies on neither channel. The contract names the two channels' types `RegistrationChannel` and `UpdateChannel`.
@@ -43,19 +45,15 @@ import type { Registration, Report } from "pi-jefferson/instruments";
 const registration: Registration<"taiknr"> = {
   extension: "taiknr",
   fields: { saved: "number" },
-  instruments: [
-    {
-      name: "savings",
-      variables: {
-        saved: (readings) => {
-          const value = readings["saved"];
-          return typeof value === "number" ? `$${value.toFixed(2)}` : undefined;
-        },
+  variables: {
+    saved: {
+      text: (readings) => {
+        const value = readings["saved"];
+        return typeof value === "number" ? `$${value.toFixed(2)}` : undefined;
       },
-      defaultFormat: "$saved",
-      defaultLabel: "Saved:",
     },
-  ],
+  },
+  instruments: [{ name: "savings", defaultFormat: "$taiknr.saved", defaultLabel: "Saved:" }],
 };
 
 export default function taiknr(pi: ExtensionAPI): void {
@@ -77,25 +75,28 @@ After the first turn, a row that names `taiknr.savings` shows `Saved: $0.25`.
 
 ## The registration
 
-A registration has three parts:
+A registration has four parts:
 
 - `extension`, your extension's name.
 - `fields`, the name and type of each value you post. It is optional.
-- `instruments`, the instruments you provide. An empty list is allowed, so a registration can declare fields alone.
+- `variables`, your variables, by their own names. It is optional.
+- `instruments`, the instruments you provide. An empty list is allowed, so a registration can declare fields or variables alone.
 
 Jefferson ignores a key it does not know, in a registration and in an update.
 
 ### Names
 
-Each instrument is named `<extension>.<name>`, so taiknr's `savings` is `taiknr.savings`. Either part may be any string. Names that start with `jefferson.` belong to Jefferson: a registration that claims one is refused, and the contract's types reject it at compile time.
+Each instrument is named `<extension>.<name>`, so taiknr's `savings` is `taiknr.savings`. The instrument's own name may be any string. Names that start with `jefferson.` belong to Jefferson: a registration that claims one is refused, and the contract's types reject it at compile time.
 
-`Registration` takes your extension's name as its type parameter, as in `Registration<"taiknr">`. When that name is `jefferson`, or starts with `jefferson.`, `tsc` fails with error TS2344 and the text `a name under jefferson. belongs to Jefferson`.
+Your extension's name, and each variable's and form's own name, is a run of letters, digits and underscores: `taiknr`, `sample_provider`, `tokensWithheld`. A name a format cannot spell — `taiknr-pro`, `Taiknr Pro`, `tokens.withheld` — is refused at registration with one warning, because a variable nothing can write is dead on arrival. `__proto__` is refused too: the grammar spells it, and no map can hold it as an entry.
+
+`Registration` takes your extension's name as its type parameter, as in `Registration<"taiknr">`. When that name is `jefferson`, or starts with `jefferson.`, `tsc` fails with error TS2344 and the text `a name under jefferson. belongs to Jefferson`. A name outside the grammar fails the same check. A name that arrives as a plain `string` compiles, and the runtime refusal is its only check.
 
 Users place your instrument by its full name, `taiknr.savings`.
 
 ### Fields
 
-Jefferson stores the values of the fields you declare. Your extension posts them, and your instruments' variables read them. Every instrument your extension registers reads all of your extension's fields. No extension reads another extension's fields, or pi's session data.
+Jefferson stores the values of the fields you declare. Your extension posts them, and your variables read them. Every variable your extension declares reads all of your extension's fields. No extension reads another extension's fields, or pi's session data.
 
 A field takes one of three types:
 
@@ -111,213 +112,165 @@ You may post more than one registration. Each must claim instrument names that n
 - A field declared again with the same type keeps the value it holds.
 - A field declared again with another type refuses the later registration, and the earlier one stays as it was.
 
+### Variables
+
+`variables` maps a name to the variable a user writes. Each variable hands out one of two things: a text, or a composed set. It is one or the other, never both.
+
+```ts
+import type { Registration } from "pi-jefferson/instruments";
+
+const dollars = (value: number): string => `$${value.toFixed(2)}`;
+
+export const registration: Registration<"taiknr"> = {
+  extension: "taiknr",
+  fields: { saved: "number", working: "boolean" },
+  variables: {
+    saved: {
+      text: (readings) => {
+        const value = readings["saved"];
+        return typeof value === "number" ? dollars(value) : undefined;
+      },
+      forms: {
+        cents: (readings) => {
+          const value = readings["saved"];
+          return typeof value === "number" ? `${Math.round(value * 100)}¢` : undefined;
+        },
+      },
+      number: (readings) => {
+        const value = readings["saved"];
+        return typeof value === "number" ? value : undefined;
+      },
+    },
+    state: {
+      foreground: (value) => (value.startsWith("Saving") ? "accent" : undefined),
+      composed: {
+        select: (readings) => {
+          const working = readings["working"];
+          return working === true ? "busy" : working === false ? "idle" : undefined;
+        },
+        values: {
+          saved: (readings) => {
+            const value = readings["saved"];
+            return typeof value === "number" ? dollars(value) : undefined;
+          },
+        },
+        formats: { busy: "Saving $saved", idle: "Idle" },
+      },
+    },
+  },
+  instruments: [
+    {
+      name: "budget",
+      defaultFormat: "$taiknr.saved $bar(taiknr.saved)",
+      defaultLabel: "taiknr:",
+      options: ["thresholds", "fill"],
+    },
+  ],
+};
+```
+
+A text variable's members:
+
+| Member | What it is |
+| --- | --- |
+| `text` | Required. A function of your fields returning text, or `undefined` when it has no value yet. |
+| `forms` | Optional. Named renderings of the same datum, keyed by the name a user writes after `\|` ([`forms`](#forms)). |
+| `number` | Optional. The number a `$bar(name)` draws of this variable ([`number`](#number)). |
+| `foreground` | Optional. The name of a theme colour token, chosen from the variable's text ([`foreground`](#foreground)). |
+
+A composed variable carries `composed` instead of `text`, and neither `forms` nor `number`; `foreground` may sit on either kind ([`composed`](#composed)).
+
+A function returns `undefined` when it has no value yet. A function that returns something other than text — `text`, a form, `select`, or one of a composed set's values — is a fault, and so is a `number` that returns anything but a finite number, `null` or `undefined` ([A fault costs one instrument](#a-fault-costs-one-instrument)).
+
+On each render, Jefferson calls only the functions a format names. When one of them returns `undefined`, the instrument renders nothing, label included. A variable a format does not name is never called, so it cannot blank the instrument.
+
+#### Declaring your variables once
+
+An extension's variables are fixed by its first accepted registration in a session. A later registration that carries `variables` is refused whole, with one warning naming your extension; one without them may still add instruments and fields, and its default formats may name the variables you declared. At `session_shutdown` Jefferson drops them with the rest of your extension's data, so your next session's first registration carries them again.
+
+#### `forms`
+
+A form is another rendering of a variable's value. `forms` maps a name to a function that receives your fields and returns text or `undefined`, as `text` does. Above, `saved` has the form `cents`, so a user who writes `$taiknr.saved|cents` sees `412¢`, and a bare `$taiknr.saved` still renders `$4.12`.
+
+A form comes directly after its variable, before any modifier ([Formats](formats.md#forms)). When a form returns `undefined`, the instrument renders nothing. A form is read before the theme's colours, so a form called `accent` renders its own text on the variable that declares it; written anywhere else, that name is the theme's colour. A form's own name must be a run of letters, digits and underscores, as a variable's is.
+
+#### `number`
+
+`number` is the number a bar draws of this variable. A user draws it with `$bar(taiknr.saved)` and no other way.
+
+- A finite number is drawn as a percentage of the track: below 0 fills nothing, above 100 fills it, and both are clamped before anything reads them.
+- `null`, or `undefined`, is no number: the bar draws 0, the instrument keeps its text and label, and no fault is recorded.
+- A value that is no finite number, or a promise, draws 0, keeps the text, and records one fault.
+- A throw leaves the bar unknown, so an instrument blanks when the format in force draws that bar, and renders as usual when it does not.
+
+A variable with no `number` draws an empty track when a format puts it in a bar: `$bar(taiknr.saved)` on a text-only variable is an unfilled track, not a refusal.
+
+Nine of Jefferson's own variables carry a number; [Instruments](instruments.md#the-shared-variables) says which. A bar of one of yours draws in as many instruments as a user cares to put it in, because a variable is shared.
+
+#### `foreground`
+
+`foreground` chooses the variable's foreground colour. The function receives the variable's text, before any modifier changed it, and returns the name of a theme colour token, or `undefined` for no colour of its own.
+
+That colour replaces the `fg` of the user's `style` on that variable's text only, unless the user's format names a colour for that variable: the format's colour is the stronger one, and your function is not called for that piece. The user's `bg` and attributes still apply, and the rest of the text keeps the user's `fg`. Above, `$taiknr.state` turns `accent` while taiknr is saving. A token the theme does not have is a fault, and the variable keeps the user's style.
+
+#### `composed`
+
+A composed variable gives the instrument one text for each kind of thing it shows, and your fields choose which one shows. It has three parts:
+
+- `select`, a function that receives your fields and returns the key of the kind to show, or `undefined` for none.
+- `values`, the values a kind's text may name, as functions in the same shape as `text`.
+- `formats`, the default text for each kind.
+
+A kind's text is plain: it takes no modifier and no form ([Formats](formats.md#composed-formats)). A value it names that returns `undefined` renders as nothing in its place. When `select` returns `undefined`, or the chosen text comes out empty, the variable has no value, so a format that names it renders nothing, label included, and a format that leaves it out is not affected.
+
+Above, while `working` is `true` the instrument reads `taiknr: $4.12` and a bar. While it is `false` it reads `taiknr: Idle` and a bar. Before `working` has a value it shows nothing.
+
+A variable name in a kind's text must be one of that set's `values`: a shared name such as `$model`, or the variable itself, is refused.
+
 ### An instrument
 
-Each instrument in `instruments` has four parts:
+Each instrument in `instruments` has two required parts and three optional ones:
 
 - `name`, the instrument's own name, without your extension's.
-- `variables`, an object of functions, one for each variable. The key is the variable's name, so `saved` is `$saved` in a format. Each function receives your fields and returns text.
-- `defaultFormat`, the format the instrument renders until the user configures one. It is written in Jefferson's [format language](formats.md), and it may name only your variables. A colour in it needs Jefferson 0.15.0 or later: an older Jefferson refuses the whole registration, so an author who must run on older releases keeps colours out of a default format and leaves them to the user's own format.
+- `defaultFormat`, the format the instrument renders until the user configures one. It is written in Jefferson's [format language](formats.md), it spells your variables in full, and it may name Jefferson's own bare names other than `$notice`, which only Jefferson's notice instrument shows for this release.
 - `defaultLabel`, optional: the text in front of the format until the user configures a label. [The label](instruments.md#the-label) says how Jefferson trims it and spaces it.
+- `fills`, optional: whether the instrument takes the row's spare columns at every reading, as Jefferson's `blank` does ([`fills`](#fills)).
+- `options`, optional: which keys the user may configure beyond `format`, `label` and `style` ([`options`](#options)).
 
-A variable returns text, or `undefined` when it has no value yet. Returning anything else is a fault.
+**A declaration carries no variables.** A declaration with `variables`, `variableForms`, `variableFg` or `composed` is refused with one warning naming the instrument and the member, because your extension's variables carry them now. `bar` is refused the same way: a bar's number is the `number` of the variable the format names.
 
-On each render, Jefferson calls only the variables the format names. When one of them returns `undefined`, the instrument renders nothing, label included. A variable the format does not name is never called, so it cannot blank the instrument.
+### `fills`
+
+`fills: true` makes the instrument take the row's spare columns, as `blank` does, whatever its format, so a user's thresholds cannot take that away. Without it, the instrument fills only when the format in force draws a bar, which a threshold can add or drop at its own percentage. [Configuration](configuration.md#how-a-row-fills-the-width) says how instruments that fill share the columns.
+
+### `options`
+
+`options` lists what the user may configure beyond `format`, `label` and `style`, set in the `instruments` block. Jefferson offers three keys:
+
+| Option name | What the user may write |
+| --- | --- |
+| `"thresholds"` | A `thresholds` list against the instrument ([`thresholds` and `fill`](#thresholds-and-fill)). |
+| `"fill"` | A `fill`, at the top level and inside a threshold. |
+| `"formats"` | One kind's text at a time, for an instrument whose formats name a composed variable. |
+
+Name the ones you want. Whether a key is usable follows the formats in force rather than your default: a user who writes a format drawing `$bar(name)` may then set `thresholds` and `fill` even where your default draws no bar, and a `formats` on an instrument whose written format names no composed variable is refused then, with that instrument alone refused.
+
+An option name Jefferson does not implement, `seconds` included, refuses the registration. `format`, `label` and `style` are options every instrument takes, so they need not be listed.
+
+### `thresholds` and `fill`
+
+A bar is a `$bar(name)` in a format, and the number it draws is that variable's `number`. The user sets where it changes colour, and what its filled part looks like:
+
+- `"thresholds"` lets the user write a `thresholds` list against your instrument. Each threshold carries an `activeAt` percentage and any option the instrument takes: `format`, `label` and `style` among them, a kind of a composed `formats` when you offered it, and `fill` when you offered that.
+- `"fill"` lets the user write a `fill` that styles your bar's filled part and nothing else.
+
+Jefferson applies what the user writes exactly as it applies `context`'s, because one set of threshold rules serves every bar, so [Thresholds and the fill](configuration.md#thresholds-and-the-fill) documents your instrument too. Every bar takes the default colours, the theme's `warning` from 70% and `error` from 90%, whether or not you offered the options; `"thresholds": []` is how a user keeps a colour of their own at every percentage, and an instrument that offered `thresholds` is the only place they can write it.
 
 ## Updates
 
 Post an update on `jefferson:update` whenever a field's value changes. An update carries your extension's name, the field, and its new value. The contract names its type `Report`.
 
 Jefferson keeps the latest value of each field. An update that changes the value repaints the footer. An update that repeats the value the field already holds costs nothing.
-
-## More an instrument can do
-
-An instrument can carry anything Jefferson's own instruments use. Each of these members is optional:
-
-| Member | What it adds |
-| --- | --- |
-| `variableForms` | Named forms of a variable, such as `$saved\|cents`. |
-| `bar` | The percentage `$bar` draws. |
-| `fills` | Whether the instrument takes the row's spare columns. |
-| `variableFg` | A foreground colour for a variable, chosen from its text. |
-| `composed` | A set of formats, one per kind, chosen from your fields. |
-| `options` | What the user may configure beyond `format`, `label` and `style`: `"formats"` for each kind's text, and `"thresholds"` or `"fill"` for an instrument that carries a `bar`. |
-
-This instrument uses all six:
-
-```ts
-import type { Registration } from "pi-jefferson/instruments";
-
-const dollars = (value: number): string => `$${value.toFixed(2)}`;
-
-export const registration: Registration<"taiknr"> = {
-  extension: "taiknr",
-  fields: { saved: "number", budget: "number", working: "boolean" },
-  instruments: [
-    {
-      name: "budget",
-      variables: {
-        saved: (readings) => {
-          const value = readings["saved"];
-          return typeof value === "number" ? dollars(value) : undefined;
-        },
-        state: () => undefined,
-      },
-      variableForms: {
-        saved: {
-          cents: (readings) => {
-            const value = readings["saved"];
-            return typeof value === "number" ? `${Math.round(value * 100)}¢` : undefined;
-          },
-        },
-      },
-      bar: (readings) => {
-        const value = readings["budget"];
-        return typeof value === "number" ? value : null;
-      },
-      fills: true,
-      variableFg: {
-        state: (value) => (value.startsWith("Saving") ? "accent" : undefined),
-      },
-      composed: {
-        variable: "state",
-        variables: {
-          saved: (readings) => {
-            const value = readings["saved"];
-            return typeof value === "number" ? dollars(value) : undefined;
-          },
-        },
-        select: (readings) => {
-          const working = readings["working"];
-          return working === true ? "busy" : working === false ? "idle" : undefined;
-        },
-        formats: { busy: "Saving $saved", idle: "Idle" },
-      },
-      options: ["formats"],
-      defaultFormat: "$state $bar",
-      defaultLabel: "taiknr:",
-    },
-  ],
-};
-```
-
-### `variableForms`
-
-A form is another rendering of a variable's value. `variableForms` maps a variable's name to its forms, and each form is a function that receives your fields and returns text or `undefined`, as a variable does. The variable itself must be in `variables`.
-
-Above, `saved` has the form `cents`. A user who writes `$saved|cents` sees `412¢`, and a bare `$saved` still renders `$4.12`. A form comes directly after its variable, before any modifier ([Formats](formats.md#forms)). When the form returns `undefined`, the instrument renders nothing.
-
-A form is read before the theme's colours, so a form called `accent` still renders its own text on the variable that declares it. Written anywhere else, that name is the theme's colour.
-
-### `bar`
-
-`bar` lets a format name `$bar`. It is a function that receives your fields and returns a percentage. `$bar` always means the bar, whatever your variables are called.
-
-- A number fills that share of the bar. Below 0 the bar is empty, and above 100 it is full.
-- `null` draws the bar's track unfilled.
-- `undefined` means no value, so an instrument whose format in force names `$bar` renders nothing.
-
-The user places `$bar` anywhere in the format, and it takes the width the rest of the format leaves. Its colours and its limits are in [Formats](formats.md#the-bar). An instrument whose format in force holds `$bar` fills the row, and a threshold the user wrote can add or drop the bar at its own percentage ([`thresholds` and `fill`](#thresholds-and-fill)).
-
-Jefferson reads your `bar` once for each sample, and only when the reading can change what renders: when the top-level format names `$bar`, or when a threshold the user wrote sets something other than a `fill`. So under a format that draws no bar and a list that only colours the fill, your `bar` is never called, and a `bar` that throws is not reported for a bar nobody draws.
-
-### `fills`
-
-`fills: true` makes the instrument take the row's spare columns, as `blank` does, whatever its format, so a user's thresholds cannot take that away. Without it, the instrument fills only when the format in force holds `$bar`, which a threshold can add or drop at its own percentage. [Configuration](configuration.md#how-a-row-fills-the-width) says how instruments that fill share the columns.
-
-### `variableFg`
-
-`variableFg` maps a variable's name to a function that chooses the variable's foreground colour. The function receives the variable's text, before any modifier changed it, and returns the name of a theme colour token, or `undefined` for no colour of its own.
-
-The token replaces the `fg` of the user's `style` on that variable's text only, unless the user's format names a colour for that variable: the format's colour is the stronger one, and your function is not called for that piece. The user's `bg` and attributes still apply, and the rest of the text keeps the user's `fg`. Above, `$state` turns `accent` while taiknr is saving. A token the theme does not have is a fault, and the variable keeps the user's style.
-
-### `composed`
-
-`composed` gives the instrument one text for each kind of thing it shows, and your fields choose which one shows. It has four parts:
-
-- `variable`, the variable the chosen text fills. The format names it like any other variable, so it must be in `variables` too. Above it is `state`, and Jefferson fills `$state` with the chosen text instead of calling the function in `variables`.
-- `variables`, the values a kind's text may name, as functions in the same shape as `variables`.
-- `select`, a function that receives your fields and returns the key of the kind to show, or `undefined` for none.
-- `formats`, the default text for each key.
-
-A kind's text is plain: it takes no modifier and no form ([Formats](formats.md#composed-formats)). A value it names that returns `undefined` renders as nothing in its place. When `select` returns `undefined`, or the chosen text comes out empty, Jefferson calls the function in `variables` for `$state` instead, so the `() => undefined` above leaves `$state` with no value. Then `$state` works like any variable with no value: a format that names it renders nothing, label included, and a format that leaves it out is not affected.
-
-Above, while `working` is `true` the instrument reads `taiknr: Saving $4.12` and a bar. While it is `false` it reads `taiknr: Idle` and a bar. Before `working` has a value it shows nothing.
-
-### `options`
-
-`options: ["formats"]` lets the user rewrite the text of each kind in the `instruments` block. It requires `composed`.
-
-```json
-{
-  "rows": [[{ "instrument": "taiknr.budget" }]],
-  "instruments": {
-    "taiknr.budget": { "formats": { "busy": "Économie de $saved" } }
-  }
-}
-```
-
-A kind the user leaves out keeps your default text. Without `options`, a user's `formats` refuses the instrument. `format`, `label` and `style` are options every instrument takes; beyond them Jefferson offers `formats`, and `thresholds` and `fill` for an instrument that carries a `bar` ([`thresholds` and `fill`](#thresholds-and-fill)).
-
-### `thresholds` and `fill`
-
-Two more option names let the user set where your bar changes colour and what its filled part looks like. Each is a separate opt-in, and each needs a `bar` on the declaration:
-
-- `"thresholds"` lets the user write a `thresholds` list against your instrument. A threshold sets the options your declaration lists, `format`, `label` and `style` among them, a kind of your composed `formats` when you also named `formats`, and `fill` when you also named that.
-- `"fill"` lets the user write a `fill`, at the top level and inside a threshold, which styles your bar's filled part and nothing else.
-
-Jefferson applies what the user writes exactly as it applies `context`'s, because one set of threshold rules serves every bar, so [Thresholds and the fill](configuration.md#thresholds-and-the-fill) documents your instrument too.
-
-```ts
-import type { Registration } from "pi-jefferson/instruments";
-
-const dollars = (value: number): string => `$${value.toFixed(2)}`;
-
-export const registration: Registration<"taiknr"> = {
-  extension: "taiknr",
-  fields: { saved: "number", budget: "number" },
-  instruments: [
-    {
-      name: "budget",
-      variables: {
-        saved: (readings) => {
-          const value = readings["saved"];
-          return typeof value === "number" ? dollars(value) : undefined;
-        },
-      },
-      bar: (readings) => {
-        const value = readings["budget"];
-        return typeof value === "number" ? value : null;
-      },
-      options: ["thresholds", "fill"],
-      defaultFormat: "$saved $bar",
-      defaultLabel: "taiknr:",
-    },
-  ],
-};
-```
-
-A user who wants the colour to turn at 50 and again at 90 writes this, and no change of yours is needed:
-
-```json
-{
-  "rows": [[{ "instrument": "taiknr.budget" }]],
-  "instruments": {
-    "taiknr.budget": {
-      "thresholds": [
-        { "activeAt": 50, "label": "Over half:", "fill": { "fg": "warning" } },
-        { "activeAt": 90, "fill": { "fg": "error" } }
-      ]
-    }
-  }
-}
-```
-
-A declaration that names either name without a `bar` is refused: `pi-jefferson: "taiknr.budget" declares "thresholds" without a bar`, and a row that places the instrument renders the placeholder. Naming neither is ordinary: your bar still takes the defaults, the theme's `warning` from 70% and `error` from 90%, because the defaults are the list in force for every bar.
-
-Those defaults are why `"thresholds": []` matters to a user: it is the one way to keep their own fill colour at every percentage, and an instrument that opted into `thresholds` is the only place they can write it.
-
-Both names need Jefferson 0.16.0 or later. An older Jefferson refuses a registration that names either, as it refuses any option it does not implement.
 
 ## What the user writes
 
@@ -327,29 +280,32 @@ The user places your instrument in a row and configures it in the `instruments` 
 {
   "rows": [[{ "instrument": "taiknr.savings", "align": "right" }]],
   "instruments": {
-    "taiknr.savings": { "format": "Saved $saved", "label": "🏦" }
+    "taiknr.savings": { "format": "Saved $taiknr.saved", "label": "🏦" }
   }
 }
 ```
 
-A setting your instrument cannot take refuses that instrument alone, and the rest of the user's footer renders as configured. [Configuration](configuration.md#an-extensions-instrument) lists those warnings.
+A user's format may name any shared variable, yours and Jefferson's alike: `"format": "🧠 $model $taiknr.saved"` renders both in one instrument. A setting your instrument cannot take refuses that instrument alone, and the rest of the user's footer renders as configured. [Configuration](configuration.md#an-extensions-instrument) lists those warnings.
 
 ## A fault costs one instrument
 
-Jefferson contains a fault in your functions to the instrument that has it:
+Jefferson contains a fault in your functions to the variable or the instrument that has it:
 
-- A function that throws costs the instrument its text.
-- A function that returns a promise costs the instrument its text. Jefferson observes the promise's rejection, so pi keeps running.
-- A function that returns a value of the wrong kind costs the instrument its text.
-- A `bar` that throws while Jefferson chooses the state costs the instrument its text for that sample, and every placement of the instrument renders nothing in the width the top-level settings give it.
-- A composed value that faults renders as nothing in its place, as its `undefined` does.
-- A `variableFg` function that faults costs only its colour, and the instrument still renders.
+- A function that throws makes its variable unknown, so an instrument whose format names it renders nothing.
+- A function that returns a promise does the same. Jefferson observes the promise's rejection, so pi keeps running.
+- A function that returns a value of the wrong kind does the same.
+- A `number` that throws leaves the bar unknown, so the instrument blanks only when the format in force draws that bar.
+- A `number` that returns no number draws 0, and the instrument keeps its text and label.
+- A composed `select` or value that faults composes nothing, as its `undefined` does.
+- A `foreground` function that faults costs only its colour, and the instrument still renders.
 
-The rest of the row renders, and so does every other row. The next render calls your function again.
+The rest of the row renders, and so does every other row. The next render calls your function again. One fault is one warning per session for the variable, naming your extension and the variable, however many instruments name it: no warning names an instrument for a variable's fault.
 
 ## A refused registration
 
-Jefferson checks a whole registration before it accepts any of it. The first fault refuses the registration: none of its instruments registers, and none of its fields is declared. [Warnings](#warnings) lists every fault, in the order Jefferson checks for them.
+Jefferson checks a whole registration before it accepts any of it. The first fault refuses the registration: none of its variables registers, none of its instruments registers, and none of its fields is declared. [Warnings](#warnings) lists every fault, in the order Jefferson checks for them.
+
+A declaration member this release retired is refused before the default format is read, so the warning names the cause rather than a fault in a format: `variables`, `variableForms`, `variableFg`, `composed` and `bar` are checked in that order, and the first one present decides.
 
 ## Warnings
 
@@ -362,21 +318,29 @@ Warnings about your registration and your updates carry no file path, because th
 | The registration is not an object | `pi-jefferson: a registration is not an object` |
 | It has no extension name | `pi-jefferson: a registration carries no extension name` |
 | The extension is `jefferson` or starts with `jefferson.` | `pi-jefferson: a registration claims "jefferson.custom", which belongs to Jefferson` |
+| The extension name cannot be written as a namespace | `pi-jefferson: "Taiknr Pro" cannot be written as a namespace` |
 | `instruments` is missing or not a list | `pi-jefferson: registration from "taiknr" carries no instruments` |
+| A later registration carries `variables` | `pi-jefferson: "taiknr"'s variables come only with its first registration this session` |
+| `variables` is not a map | `pi-jefferson: registration from "taiknr" carries variables Jefferson cannot use` |
+| A variable's name a format cannot write | `pi-jefferson: taiknr's variable tokens.withheld cannot be written in a format` |
+| A form's name a format cannot write | `pi-jefferson: taiknr's form tokens.withheld cannot be written in a format` |
+| A variable that is not an object | `pi-jefferson: taiknr's variable saved carries a value Jefferson cannot use` |
+| A variable member of the wrong shape | `pi-jefferson: taiknr's variable saved carries text Jefferson cannot use`, with `number`, `foreground`, `forms`, `composed`, `select`, `values` or `formats` in place of `text` |
+| A variable with both halves, or neither | `pi-jefferson: taiknr's variable state must carry exactly one of text and composed, and a composed variable carries no forms or number` |
+| A composed kind text Jefferson cannot parse | `pi-jefferson: taiknr's variable state carries a kind text "busy" Jefferson cannot parse` |
 | An instrument is not an object | `pi-jefferson: registration from "taiknr" carries an instrument that is not a declaration` |
 | An instrument has no name | `pi-jefferson: registration from "taiknr" carries a declaration with no name` |
 | The name is already registered | `pi-jefferson: "taiknr.savings" is already registered, so this registration is refused` |
 | The registration lists a name twice | `pi-jefferson: registration from "taiknr" carries "savings" twice` |
-| No `variables` object | `pi-jefferson: "taiknr.savings" carries no variables` |
+| A declaration carries a retired member | `pi-jefferson: "taiknr.savings" carries variables, which a declaration no longer has` |
 | No `defaultFormat` | `pi-jefferson: "taiknr.savings" carries no default format` |
-| An optional member of the wrong shape | `pi-jefferson: "taiknr.savings" carries fills Jefferson cannot use`, with `bar`, `variableForms`, `variableFg`, `composed` or `options` in place of `fills` |
+| An optional member of the wrong shape | `pi-jefferson: "taiknr.savings" carries fills Jefferson cannot use`, with `options` in place of `fills` |
 | An option Jefferson does not offer | `pi-jefferson: "taiknr.savings" declares the option "seconds", which Jefferson does not implement` |
-| `thresholds` or `fill` named without a `bar` | `pi-jefferson: "taiknr.savings" declares "thresholds" without a bar` |
-| `formats` without `composed` | `pi-jefferson: "taiknr.savings" declares "formats" without a composed format set` |
-| A default format Jefferson cannot use | `pi-jefferson: "taiknr.savings"'s default format names neither a modifier Jefferson implements nor a foreground colour of the theme: "\|notacolour"`, or `pi-jefferson: "taiknr.savings"'s default format names a variable it does not declare: "$spent"` |
 | A `defaultLabel` that is not a string | `pi-jefferson: "taiknr.savings" carries a default label that is not a string` |
-| A variable that is not a function | `pi-jefferson: "taiknr.savings" carries a variable "saved" that is not a function` |
-| A composed text Jefferson cannot parse | `pi-jefferson: "taiknr.savings" carries a composed format "busy" Jefferson cannot parse` |
+| A default format Jefferson cannot use | `pi-jefferson: "taiknr.savings"'s default format names neither a modifier Jefferson implements nor a foreground colour of the theme: "\|notacolour"`, or `pi-jefferson: "taiknr.savings"'s default format names a variable Jefferson does not provide: "$saved"` |
+| A default format naming a variable you do not declare | `pi-jefferson: "taiknr.savings"'s default format names $taiknr.spent, which taiknr does not provide` |
+| A default format naming another extension's variable | `pi-jefferson: "taiknr.savings"'s default format names $other.x; a default format names only taiknr's variables and Jefferson's` |
+| A default format naming the notice | `pi-jefferson: "taiknr.savings"'s default format names $notice, which only the notice instrument shows` |
 | A field type outside the three | `pi-jefferson: registration from "taiknr" declares "saved" as "array", which is not string, number or boolean` |
 | A field declared again with another type | `pi-jefferson: registration from "taiknr" declares "saved" as both string and number` |
 | An update that is not an object | `pi-jefferson: a report is not an object` |
@@ -386,12 +350,14 @@ Warnings about your registration and your updates carry no file path, because th
 | An update for a field you did not declare | `pi-jefferson: taiknr reports "spent", which it did not declare` |
 | An update of the wrong type | `pi-jefferson: taiknr reports "saved" as a string, and it declared number` |
 | An update of NaN or an infinity | `pi-jefferson: taiknr reports "saved" as a number that is not finite` |
-| A function that threw | `pi-jefferson: "taiknr.savings" failed to render: its variable threw` |
-| A function that returned a promise | `pi-jefferson: "taiknr.savings" failed to render: its variable returned a promise` |
-| A function that returned the wrong kind of value | `pi-jefferson: "taiknr.savings" failed to render: its variable returned a number, where text is declared` |
-| A `bar` that threw while Jefferson chose the state | `pi-jefferson: "taiknr.savings" failed to render: its bar threw` |
+| A function that threw | `pi-jefferson: taiknr's variable saved threw` |
+| A function that returned a promise | `pi-jefferson: taiknr's variable saved returned a promise` |
+| A function that returned the wrong kind of value | `pi-jefferson: taiknr's variable saved returned a number, where text is declared` |
+| A numeric reading that returned a value that is no number | `pi-jefferson: taiknr's variable saved's number returned "50", where a finite number or null is declared` |
+| A colour token the theme does not have | `pi-jefferson: taiknr's variable saved's foreground named "nope", which the theme does not have` |
+| A render that failed past the guard | `pi-jefferson: an instrument naming taiknr's variables failed to render` |
 
-The last four name the function that faulted: `variable` for a function in `variables`, `variableForms` or `composed.variables`; `select`; `bar`; or `colour` for a `variableFg` function. A `bar` that throws while Jefferson chooses the state prints `its bar threw`, and every placement of that instrument renders nothing for that sample. The wrong-value warning names what was declared: `text` for a variable or `select`, `a finite number or null` for `bar`, and `a theme colour` for a colour. A colour token the theme does not have is quoted: `its colour returned "nope", where a theme colour is declared`.
+A fault in a variable names the member it happened in, after the variable: `'s form cents` for a form, `'s select` or `'s value busy` for a composed set, `'s number` for a numeric reading, `'s foreground` for a colour. The wrong-kind warning names what was declared: `text` for a text, a form, a select and a value, `a finite number or null` for a number, and `a theme colour` for a colour.
 
 The wrong-type and wrong-value warnings name a value with one of these: `a string`, `a number`, `a boolean`, `a bigint`, `a symbol`, `a function`, `an object` (arrays included), `null`, or `nothing` when an update has no value.
 

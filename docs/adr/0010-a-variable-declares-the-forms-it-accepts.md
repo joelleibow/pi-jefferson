@@ -1,7 +1,7 @@
 # 10. A variable declares the forms it accepts
 
 Date: 2026-11-10
-Status: Accepted. Extends [ADR 0003](0003-a-format-carries-modifiers.md). Its modifier set stays global and stays in force, and a form is a second selection that belongs to one variable. No sentence of ADR 0003 changes.
+Status: Accepted. Extends [ADR 0003](0003-a-format-carries-modifiers.md). Its modifier set stays global and stays in force, and a form is a second selection that belongs to one variable. No sentence of ADR 0003 changes. The place a form is declared is superseded by [ADR 0023](0023-variables-are-one-shared-set.md): the variable declares its own forms, and an instrument declares none. Joel's ruling is in the `shared-variables` change's `owner-rulings.md` (2026-11-30), and the decision is that change's `design.md` (D2, D3).
 
 ## Context
 

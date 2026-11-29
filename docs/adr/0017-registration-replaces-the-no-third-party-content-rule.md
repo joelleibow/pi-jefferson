@@ -1,7 +1,7 @@
 # 17. Registration replaces the rule that no API lets third-party code supply content
 
 Date: 2026-11-15
-Status: Accepted. Retires the 2026-11-03 rule that the exported surface offers no way for third-party code to supply or replace the text a row shows.
+Status: Accepted. Retires the 2026-11-03 rule that the exported surface offers no way for third-party code to supply or replace the text a row shows. One sentence of its Decision is amended by [ADR 0025](0025-an-extension-declares-its-variables-once.md): a breaking change to the published contract keeps the channel name `jefferson:registration` and refuses a retired declaration member rather than opening a second channel. Every other sentence stays in force. Joel's ruling is in the `shared-variables` change's `owner-rulings.md` (2026-11-30, Q1), and the decision is that change's `design.md` (D15).
 
 ## Context
 

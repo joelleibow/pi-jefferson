@@ -48,6 +48,8 @@ The defaults read as pi's English, and no translations ship. To read a kind in y
 }
 ```
 
+The four values a kind's text may name are the notice's own, and they are not shared variables. No shared variable is called `$tokens`: the context window's total is `$contextTokens`, and an instrument's format names that one ([Instruments](instruments.md#the-shared-variables)). `$cost` is the one spelling both places use, and it means the session's cost in an instrument's format and the notice's own cost in a kind's text.
+
 The values are bare quantities, and the words around them belong to the kind:
 
 - `$tokens` is pi's count: `125k` for 125,300 and `20k` for 20,000.
@@ -58,6 +60,10 @@ The values are bare quantities, and the words around them belong to the kind:
 A kind that carries no value for a variable renders nothing in its place. A thinking notice has no cost, and a compaction has no block count.
 
 Each kind's text is a composed format, so it takes no modifier and no form ([Formats](formats.md#composed-formats)). The instrument's own format names `$notice`, the text composed for the kind that is showing. `$notice` takes the theme's `warning` colour, which replaces a configured `fg` on it — unless the format names a colour for `$notice`, which is the stronger one ([Formats](formats.md#colours)). A configured `bg` and the boolean attributes still apply.
+
+Only the `notice` instrument shows `$notice` for this release, because the notice's visible time is wired to this instrument. A format on any other instrument that names it is refused ([Formats](formats.md#composed-formats)).
+
+A `format` you write replaces the default one, so it still has to name `$notice` when you also write `formats`: otherwise the kinds' texts have nothing to arrive at, and the whole configuration file is refused.
 
 ## What rejects a notice
 

@@ -4,25 +4,53 @@ An instrument draws one piece of the footer from the pi session's data. A row li
 
 Jefferson ships these instruments:
 
-| Instrument | Variables | Default label | Default format |
-| --- | --- | --- | --- |
-| `blank` | None | None | `Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor` |
-| `model` | `$provider`, `$model` | `Model:` | `$provider/$model` |
-| `thinking` | `$level` | `Thinking:` | `$level\|capitalize` |
-| `path` | `$path` | `Path:` | `$path` |
-| `context` | `$tokens`, `$window`, `$percent`, `$bar` | `Context:` | `$percent/$window` |
-| `tokens` | `$input`, `$output`, `$cacheRead`, `$cacheWrite`, `$totalTokens` | `Tokens:` | `$totalTokens` |
-| `cost` | `$cost` | `Cost:` | `$cost` |
-| `branch` | `$branch` | `Branch:` | `$branch` |
-| `session` | `$name` | `Session:` | `$name` |
-| `status` | `$status` | `Status:` | `$status` |
-| `notice` | `$notice` | `Notice:` | `$notice` |
+| Instrument | Default label | Default format |
+| --- | --- | --- |
+| `blank` | None | `Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor` |
+| `model` | `Model:` | `$provider/$model` |
+| `thinking` | `Thinking:` | `$thinking\|capitalize` |
+| `path` | `Path:` | `$path` |
+| `context` | `Context:` | `$contextPercent/$contextWindow` |
+| `tokens` | `Tokens:` | `$totalTokens` |
+| `cost` | `Cost:` | `$cost` |
+| `branch` | `Branch:` | `$branch` |
+| `session` | `Session:` | `$sessionName` |
+| `status` | `Status:` | `$status` |
+| `notice` | `Notice:` | `$notice` |
 
 `blank` is the placeholder. Its text is the fixed lorem ipsum above, and the default row holds ten of them.
 
 Each of these is registered as `jefferson.default.<name>`, and a bare name such as `"model"` means that instrument. [Configuration](configuration.md#names) has the naming rule.
 
-[Formats](formats.md) explains the variables and the format language. `notice` has its own page, [Notices](notices.md).
+[Formats](formats.md) explains the format language. `notice` has its own page, [Notices](notices.md).
+
+## The shared variables
+
+A variable is shared: any instrument's format may name any of them, and no instrument owns one ([Formats](formats.md#variables) says how a name is written). Jefferson provides seventeen.
+
+| Variable | Shows | Carries a number |
+| --- | --- | --- |
+| `$provider` | The provider the session is running | No |
+| `$model` | The model the session is running | No |
+| `$thinking` | The thinking level, in pi's colour for that level | No |
+| `$contextTokens` | The tokens in the context window | Yes |
+| `$contextWindow` | The size of the context window | Yes |
+| `$contextPercent` | How full the context window is | Yes |
+| `$inputTokens` | The tokens sent | Yes |
+| `$outputTokens` | The tokens received | Yes |
+| `$cacheReadTokens` | The tokens read from cache | Yes |
+| `$cacheWriteTokens` | The tokens written to cache | Yes |
+| `$totalTokens` | The four token totals added | Yes |
+| `$cost` | What the session has spent, in dollars | Yes |
+| `$sessionName` | The session's name | No |
+| `$path` | The working directory's own name, with forms `base`, `absolute` and `relative` | No |
+| `$branch` | The git branch | No |
+| `$status` | The statuses other extensions set | No |
+| `$notice` | The notice showing, composed from its kind's text | No |
+
+Nine carry a number, and that number is what `$bar(name)` draws; the other eight show text alone ([The bar](formats.md#the-bar)). `$thinking` and `$notice` own a foreground colour, `$path` has three forms, and `$notice` is composed. An extension provides its own variables under its name, `$taiknr.saved` for taiknr's `saved`, and its documentation lists them.
+
+An earlier release gave these names to the instrument that showed them, and nine of them have new spellings. [Upgrading from an earlier release](formats.md#upgrading-from-an-earlier-release) has the table.
 
 ## Options
 
@@ -34,9 +62,17 @@ Every instrument takes three options, set in the `instruments` block ([Configura
 | `label` | Text in front of the format. See [The label](#the-label). |
 | `style` | Colours and attributes for the whole text. See [Formats](formats.md#styles). |
 
-`notice` also takes `seconds` and `formats`.
+Three more options depend on what the instrument's formats name. Any instrument's format may write `$bar(name)` or name a composed variable, so any instrument may take them:
 
-`context` draws a bar, so it also takes `thresholds` and `fill`: where the bar changes colour, and what its filled part looks like ([Configuration](configuration.md#thresholds-and-the-fill)). An instrument from another extension takes them when its extension offers them.
+| Option | Value | The instrument takes it when |
+| --- | --- | --- |
+| `thresholds` | Where the bar changes, and what each state sets | a format of it draws a bar |
+| `fill` | What the bar's filled part looks like | a format of it draws a bar |
+| `formats` | One text for each kind of a composed variable | its formats name a composed variable, as `notice`'s do |
+
+`notice` also takes `seconds`.
+
+`context` draws a bar by default, so `thresholds` and `fill` apply to it out of the box ([Configuration](configuration.md#thresholds-and-the-fill) says what they do). An instrument whose formats draw no bar takes neither, and writing one is refused. An instrument from another extension takes these three when its extension offers them ([Provide instruments from your extension](extension-authors.md#options)).
 
 Jefferson refuses a setting it cannot use, such as an option the instrument does not take. For one of Jefferson's instruments, a refused setting rejects the whole configuration file ([Configuration](configuration.md#what-a-rejected-configuration-file-renders)). For an instrument from another extension, it refuses that instrument alone ([Configuration](configuration.md#an-extensions-instrument)).
 
@@ -55,7 +91,7 @@ That renders `🤔 High`.
 
 `$` means nothing in a label, and `$label` is not a variable, so a format that names `$label` is refused. Jefferson turns each control character in a label into a space, then trims the whitespace from both ends. A label that is not a string is refused.
 
-Jefferson puts one space between a label and its format, so you never write it. The space takes the label's style, counts toward the instrument's width, and comes out of what `$bar` has left.
+Jefferson puts one space between a label and its format, so you never write it. The space takes the label's style, counts toward the instrument's width, and comes out of what `$bar(name)` has left.
 
 A label that is empty after the trim, `label: ""` included, shows no label and no space. A format that is empty or only whitespace leaves the label alone, with no space after it.
 
@@ -65,6 +101,6 @@ A configured label replaces the default, so `label: ""` removes it.
 
 ## Instruments from other extensions
 
-Another extension can add instruments to the footer. Place one by its full name, such as `taiknr.savings`. Configure it in the `instruments` block as you configure Jefferson's own: `format`, `label` and `style`, plus `formats`, `thresholds` and `fill` when its extension offers them. Its variables, default format and default label come from that extension's documentation.
+Another extension can add instruments to the footer. Place one by its full name, such as `taiknr.savings`. Configure it in the `instruments` block as you configure Jefferson's own: `format`, `label` and `style`, plus `formats`, `thresholds` and `fill` when its extension offers them. Its default format, default label and the variables it declares come from that extension's documentation; its variables are named `$<extension>.<name>`, and any instrument may name them.
 
 [Provide instruments from your extension](extension-authors.md) describes what the extension writes.
