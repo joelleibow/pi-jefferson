@@ -400,8 +400,7 @@ function settingsFor(
   if (namespaces.length > 0) {
     const fault = providerNameFault(states, source.variable, namespaces);
     if (fault !== undefined) {
-      return refuse("instrument", "unknown-provider-name",
-        `${provided ? `${quoted}'s` : subject} format ${fault}${consequence}`);
+      return refuse("instrument", "unknown-provider-name", sayForwarded(`format ${fault}`));
     }
   }
 

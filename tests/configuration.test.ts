@@ -1842,7 +1842,7 @@ test("The extension registered before the read", () => {
   assert.deepEqual(reported, [{
     scope: "jefferson.default.thinking",
     kind: "unknown-provider-name",
-    part: 'instrument "thinking" format names $taiknr.nosuch, which taiknr does not provide',
+    part: '"thinking"\'s format names $taiknr.nosuch, which taiknr does not provide',
   }]);
 });
 
@@ -1907,6 +1907,44 @@ test("One datum, three instruments", () => {
   assert.deepEqual(result.rows[0]?.cells.map(cellText), [
     `claude-opus-4 ${theme.style("via", { dim: true })} anthropic 🤔 ${theme.style("High", { fg: "thinkingHigh" })}`,
   ]);
+});
+
+test("A bar of a count", () => {
+  // A count's number is the count: 86,400 tokens of a 200,000-token window is over the whole track,
+  // so the one normaliser clamps it to 100 and every column fills (design D7).
+  const result = readDocument({
+    instruments: { context: { label: "", format: "$bar(contextTokens)" } },
+    rows: [[{ instrument: "context" }]],
+  });
+  assert.equal(result.warning, undefined);
+  const drawn = stripTerminalSequences(result.rows[0]!.cells[0]!.holder.current.render(seed, 80, fakeTheme()));
+  assert.equal(drawn, "█".repeat(80));
+});
+
+test("A bar of a cost", () => {
+  // The cost's number is the cost in dollars and nothing else, so 0.42% of 300 columns is floored to
+  // one filled column: the drawing floors, and it never rescales what the variable handed it (D7).
+  const spent: Readings = { ...seed, totals: { ...seed.totals!, cost: 0.42 } };
+  const result = readDocument({
+    instruments: { cost: { label: "", format: "$bar(cost)" } },
+    rows: [[{ instrument: "cost" }]],
+  });
+  assert.equal(result.warning, undefined);
+  const drawn = stripTerminalSequences(result.rows[0]!.cells[0]!.holder.current.render(spent, 300, fakeTheme()));
+  assert.equal(drawn, "█" + "░".repeat(299));
+});
+
+test("A bar of a value that is no number", () => {
+  // A variable with no `number` member has no number, and "no number" draws 0: the model's bar is a
+  // whole dim track beside a known text, never a blank cell (owner-rulings.md, 2026-11-30; design D7).
+  const result = readDocument({
+    instruments: { model: { label: "", format: "$bar(model)" } },
+    rows: [[{ instrument: "model" }]],
+  });
+  assert.equal(result.warning, undefined);
+  const drawn = stripTerminalSequences(result.rows[0]!.cells[0]!.holder.current.render(seed, 20, fakeTheme()));
+  assert.equal(drawn, "░".repeat(20));
+  assert.equal(visibleWidth(drawn), 20);
 });
 
 test("The bar's number beside the text", () => {
@@ -2029,7 +2067,7 @@ test("A |name after a provider's variable", () => {
   assert.deepEqual(registered.reported, [{
     scope: "jefferson.default.thinking",
     kind: "unknown-provider-name",
-    part: "instrument \"thinking\" format puts |bogus after $taiknr.saved, which is no form taiknr declares for it, no modifier and no colour of the theme",
+    part: "\"thinking\"'s format puts |bogus after $taiknr.saved, which is no form taiknr declares for it, no modifier and no colour of the theme",
   }]);
   assert.equal(firstText(registered.configuration), DEFAULT_CELL_TEXT, "the refused instrument renders blank");
 
@@ -2040,7 +2078,7 @@ test("A |name after a provider's variable", () => {
   });
   late.registry.accept("taiknr", { saved: { text: () => "$4.10" } }, []);
   assert.deepEqual(late.reported.map(fault => fault.part), [
-    "instrument \"thinking\" format puts |bogus after $taiknr.saved, which is no form taiknr declares for it, no modifier and no colour of the theme",
+    "\"thinking\"'s format puts |bogus after $taiknr.saved, which is no form taiknr declares for it, no modifier and no colour of the theme",
   ]);
   assert.equal(firstText(late.configuration), DEFAULT_CELL_TEXT);
 });

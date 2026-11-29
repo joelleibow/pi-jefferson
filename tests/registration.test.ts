@@ -3055,8 +3055,9 @@ test("S9a A format naming a registered variable", async (t) => {
 });
 
 test("A numeric reading that returns null", async (t) => {
-  // `null` is "no number", so the bar draws 0 and the text stays; `undefined` is unknown, and a state
-  // whose format draws the bar renders nothing at all (design D7).
+  // A returned `null` and a returned `undefined` are one answer: there is no number, so the bar draws
+  // 0 and the text stays, and neither records a fault. Only a throw, or a variable with no `number`
+  // member beside a text the store does not hold, is unknown (design D7).
   const payload = (number: () => number | null | undefined): Registration<"taiknr"> => ({
     extension: "taiknr",
     fields: { saved: "string" },
@@ -3068,10 +3069,10 @@ test("A numeric reading that returns null", async (t) => {
   await settle();
   assert.deepEqual(drawn.notified, []);
 
-  const unknown = await registeredRow(t, payload(() => undefined), [{ instrument: "model" }, { instrument: "taiknr.usage" }]);
-  assert.equal(line(unknown), "Model: anthropic/claude-opus-4", "an unknown number blanks the state's format");
+  const alsoNull = await registeredRow(t, payload(() => undefined), [{ instrument: "model" }, { instrument: "taiknr.usage" }]);
+  assert.match(line(alsoNull), /Used: x ░+$/, "a returned undefined is no number too");
   await settle();
-  assert.deepEqual(unknown.notified, []);
+  assert.deepEqual(alsoNull.notified, []);
 });
 
 // ---- The vet's order and its checks (task 4.3) ----------------------------------------------------

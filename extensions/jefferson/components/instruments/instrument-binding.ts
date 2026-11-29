@@ -264,10 +264,11 @@ export function adaptProvidedVariables(
         number: (): number | null | undefined => {
           const called = call("'s number", () => number(view()));
           // A throw leaves the bar unknown; a promise, a value that is no number and a non-finite
-          // number all draw 0, which is the difference the two answers carry (design D7).
+          // number all draw 0, which is the difference the two answers carry. A returned `null` and a
+          // returned `undefined` are that same "no number": only a throw is unknown (design D7).
           if ("fault" in called) return called.fault === "throw" ? undefined : null;
           const value = called.value;
-          if (value === undefined || value === null) return value;
+          if (value === undefined || value === null) return null;
           if (typeof value === "number" && Number.isFinite(value)) return value;
           record({
             scope, kind: "wrong-type",
@@ -426,9 +427,12 @@ export function instrumentBindings(
         } else {
           try {
             // The bar's slot reads that variable's number once per sample, and the one normaliser
-            // turns it into the single number both readers take (design D7).
+            // turns it into the single number both readers take. A variable with no `number` member
+            // has no number, which draws 0; only an unknown name or a throw is unknown (design D7).
             const answer = lookup(barName);
-            const reading = answer.kind === "known" ? answer.variable.number?.(readings) : undefined;
+            const reading = answer.kind !== "known" ? undefined
+              : answer.variable.number === undefined ? null
+              : answer.variable.number(readings);
             const number = percentDrawn(reading);
             outcome = {
               kind: "reading",

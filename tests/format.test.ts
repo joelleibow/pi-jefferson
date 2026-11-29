@@ -84,6 +84,9 @@ test("an unknown variable rejects naming the instrument and variable", () => {
 
 test("A full stop after a name", () => {
   assert.equal(rendered("model", "on $model."), "on claude-opus-4.");
+  // A dot joins a name only when a letter or a digit follows it, so an underscore after one is a
+  // full stop too (owner-rulings.md, 2026-11-30).
+  assert.equal(rendered("model", "on $model._x"), "on claude-opus-4._x");
 });
 
 test("An escaped dot", () => {

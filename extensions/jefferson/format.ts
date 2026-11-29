@@ -59,8 +59,12 @@ const MODIFIERS: ReadonlyMap<string, Modifier> = new Map<string, Modifier>([
  */
 const NAME = /^[A-Za-z0-9_]+(?:\.[A-Za-z0-9][A-Za-z0-9_]*)?/;
 
-/** The rest of a name that carries a second namespace, for the sentence that refuses it. */
-const DEEPER_NAME = /^(?:\.[A-Za-z0-9_]+)+/;
+/**
+ * The rest of a name that carries a second namespace, for the sentence that refuses it. A dot joins
+ * a name only when a letter or a digit follows it, so `$model._x` is a name and then literal text
+ * (owner-rulings.md, 2026-11-30; statusline, "A variable's name carries at most one namespace").
+ */
+const DEEPER_NAME = /^(?:\.[A-Za-z0-9][A-Za-z0-9_]*)+/;
 
 /**
  * The extension a bare name belongs to, which is the only extension whose names are bare. A name
