@@ -206,6 +206,35 @@ export function adaptProvidedVariables(
       return undefined;
     };
 
+    // One definition of the colour's guard, spread into whichever half the variable is: the D13
+    // `wrong-type` and `bad-colour` sentences for a foreground are written once.
+    const foreground: Pick<InternalVariable, "foreground"> = member.foreground === undefined ? {} : {
+      foreground: (value: string, theme: Theme): ThemeColor | undefined => {
+        const colour = member.foreground as (value: string) => unknown;
+        const called = call("'s foreground", () => colour(value));
+        if ("fault" in called) return undefined;
+        const token = called.value;
+        if (token === undefined) return undefined;
+        if (typeof token !== "string") {
+          record({
+            scope, kind: "wrong-type",
+            part: `${subject("'s foreground")} returned ${describeValue(token)}, where a theme colour is declared`,
+          });
+          return undefined;
+        }
+        // The language's own check, built from the theme this render is handed, so pi's
+        // `Theme.style` never meets a name it would throw on (design D13's `bad-colour` row).
+        if (!foregroundCheck(theme)(token)) {
+          record({
+            scope, kind: "bad-colour",
+            part: `${subject("'s foreground")} named ${JSON.stringify(token)}, which the theme does not have`,
+          });
+          return undefined;
+        }
+        return token;
+      },
+    };
+
     if (member.composed !== undefined) {
       const composed = member.composed as Record<string, unknown>;
       const select = composed.select as (readings: ReadingsView) => unknown;
@@ -220,32 +249,7 @@ export function adaptProvidedVariables(
           // A copy, so a provider's later change to its own object cannot reach the binding.
           formats: { ...(composed.formats as Readonly<Record<string, string>>) },
         },
-        ...(member.foreground === undefined ? {} : {
-          foreground: (value: string, theme: Theme): ThemeColor | undefined => {
-            const colour = member.foreground as (value: string) => unknown;
-            const called = call("'s foreground", () => colour(value));
-            if ("fault" in called) return undefined;
-            const token = called.value;
-            if (token === undefined) return undefined;
-            if (typeof token !== "string") {
-              record({
-                scope, kind: "wrong-type",
-                part: `${subject("'s foreground")} returned ${describeValue(token)}, where a theme colour is declared`,
-              });
-              return undefined;
-            }
-            // The language's own check, built from the theme this render is handed, so pi's
-            // `Theme.style` never meets a name it would throw on (design D13's `bad-colour` row).
-            if (!foregroundCheck(theme)(token)) {
-              record({
-                scope, kind: "bad-colour",
-                part: `${subject("'s foreground")} named ${JSON.stringify(token)}, which the theme does not have`,
-              });
-              return undefined;
-            }
-            return token;
-          },
-        }),
+        ...foreground,
       };
       continue;
     }
@@ -260,6 +264,7 @@ export function adaptProvidedVariables(
           () => text(`'s form ${form}`, () => resolver(view())),
         ])),
       }),
+      ...foreground,
       ...(number === undefined ? {} : {
         number: (): number | null | undefined => {
           const called = call("'s number", () => number(view()));
@@ -275,30 +280,6 @@ export function adaptProvidedVariables(
             part: `${subject("'s number")} returned ${describeValue(value)}, where a finite number or null is declared`,
           });
           return null;
-        },
-      }),
-      ...(member.foreground === undefined ? {} : {
-        foreground: (value: string, theme: Theme): ThemeColor | undefined => {
-          const colour = member.foreground as (value: string) => unknown;
-          const called = call("'s foreground", () => colour(value));
-          if ("fault" in called) return undefined;
-          const token = called.value;
-          if (token === undefined) return undefined;
-          if (typeof token !== "string") {
-            record({
-              scope, kind: "wrong-type",
-              part: `${subject("'s foreground")} returned ${describeValue(token)}, where a theme colour is declared`,
-            });
-            return undefined;
-          }
-          if (!foregroundCheck(theme)(token)) {
-            record({
-              scope, kind: "bad-colour",
-              part: `${subject("'s foreground")} named ${JSON.stringify(token)}, which the theme does not have`,
-            });
-            return undefined;
-          }
-          return token;
         },
       }),
     };

@@ -10,7 +10,7 @@ import { shippedInstrument } from "./shipped-instrument.ts";
 import type { Notice } from "../extensions/jefferson/data/notice.ts";
 import type { Readings, Timed } from "../extensions/jefferson/data/session-data-store.ts";
 import { foregroundCheck, parseFormat, parsePlain } from "../extensions/jefferson/format.ts";
-import { FOUNDATIONAL_OPTIONS, OFFERED_OPTIONS } from "../extensions/jefferson/components/instruments/instrument.ts";
+import { OFFERED_OPTIONS } from "../extensions/jefferson/components/instruments/instrument.ts";
 import { fakeTheme } from "./fake-theme.ts";
 import { lookupWith } from "./lookup.ts";
 
@@ -100,8 +100,7 @@ test("the eleven shipped declarations own their names, defaults and foundational
     const declaration = named(name);
     assert.equal(declaration.defaultFormat, format);
     // Every shipped declaration offers the same keys, and `notice` alone adds the notice's time.
-    assert.deepEqual(declaration.options, name === "blank" ? FOUNDATIONAL_OPTIONS
-      : name === "notice" ? [...OFFERED_OPTIONS, "seconds"] : OFFERED_OPTIONS);
+    assert.deepEqual(declaration.options, name === "notice" ? [...OFFERED_OPTIONS, "seconds"] : OFFERED_OPTIONS);
     declared[name] = declaration.defaultLabel;
     assert.equal(Object.isFrozen(declaration.options), true);
     return declaration;

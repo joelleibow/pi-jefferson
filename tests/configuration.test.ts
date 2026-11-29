@@ -262,6 +262,25 @@ test("one unknown name in two rows is reported once for each row, in row order",
   );
 });
 
+test("a configured unregistered instrument warns once per row it is placed in", () => {
+  // Whether the block configures it makes no difference to the warning: a name nothing answers is
+  // one part per row a user must fix, and that is the shape both halves of this case hold.
+  const configured = readDocument({
+    instruments: { "taiknr.savings": { format: "x" } },
+    rows: [[{ instrument: "taiknr.savings" }], [{ instrument: "taiknr.savings" }]],
+  });
+  assert.equal(
+    acceptedWarning(configured.path, configured.unknownNames, configured.pendingNamespaces),
+    `pi-jefferson: ${configured.path} row 1: "taiknr.savings" is not a known instrument; row 2: "taiknr.savings" is not a known instrument`,
+  );
+  const blank = readDocument({ rows: [[{ instrument: "taiknr.savings" }], [{ instrument: "taiknr.savings" }]] });
+  assert.equal(
+    acceptedWarning(blank.path, blank.unknownNames, blank.pendingNamespaces),
+    `pi-jefferson: ${blank.path} row 1: "taiknr.savings" is not a known instrument; row 2: "taiknr.savings" is not a known instrument`,
+    "the same parts, configured or not",
+  );
+});
+
 test("one unknown name twice in one row is reported once", () => {
   const { path, unknownNames } = readDocument({ rows: [[{ instrument: "taiknr.savings" }, { instrument: "taiknr.savings" }]] });
   assert.equal(acceptedWarning(path, unknownNames, []), `pi-jefferson: ${path} row 1: "taiknr.savings" is not a known instrument`);

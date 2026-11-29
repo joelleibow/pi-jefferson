@@ -615,19 +615,14 @@ function normalizeRow(
     // unregistered namespace renders it too, until the join swaps the holder (design D12).
     const refused = reading.refused.has(normalized);
     const held = reading.waits.has(normalized);
-    // A name is unregistered when nothing answers it, and a held instrument still binds nothing
-    // until its key arrives, so both render the fallback (design D12).
     const declaration = refused ? undefined : source.resolve(normalized);
-    const unregistered = declaration === undefined && (reading.waits.get(normalized)?.has(normalized) === true);
     // One typo does not take down the statusline: the cell renders the fallback and the warning
     // names the spelling the document wrote. Collect unknown names before truncating, so a typo past
     // the ceiling still warns though its cell is not rendered. A name joins once per row it is
-    // written in, and the first spelling of it is the one every message prints.
-    if (declaration === undefined && !refused && !held && !unregistered
+    // written in, and the first spelling of it is the one every message prints. A held Jefferson
+    // instrument has its declaration, so a name waiting on a namespace never joins here.
+    if (declaration === undefined && !refused
       && !reading.unknownNames.some((unknown) => unknown.row === index + 1 && unknown.normalized === normalized)) {
-      reading.unknownNames.push({ written: instrumentValue, normalized, row: index + 1 });
-    }
-    if (unregistered && !reading.unknownNames.some((unknown) => unknown.normalized === normalized)) {
       reading.unknownNames.push({ written: instrumentValue, normalized, row: index + 1 });
     }
     // A placed instrument naming a namespace that has not registered warns once per instrument and

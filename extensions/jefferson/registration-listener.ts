@@ -172,29 +172,24 @@ const REPORT_COPY = {
  * union, which are exclusive (design D4, D13).
  */
 function variableMemberFault(variable: Record<string, unknown>): string | undefined {
-  const carries = (member: string): string => member;
   const composed = variable.composed;
-  for (const member of ["text", "number", "foreground", "forms", "select"] as const) {
-    if (member === "select" || member === "forms") continue;
-    if (variable[member] !== undefined && typeof variable[member] !== "function") return carries(member);
+  for (const member of ["text", "number", "foreground"] as const) {
+    if (variable[member] !== undefined && typeof variable[member] !== "function") return member;
   }
-  if (variable.foreground !== undefined && typeof variable.foreground !== "function") return carries("foreground");
-  if (variable.text !== undefined && typeof variable.text !== "function") return carries("text");
-  if (variable.number !== undefined && typeof variable.number !== "function") return carries("number");
   const forms = variable.forms;
   if (forms !== undefined && !(isPlainObject(forms) && Object.values(forms).every(form => typeof form === "function"))) {
-    return carries("forms");
+    return "forms";
   }
   if (composed !== undefined) {
-    if (!isPlainObject(composed)) return carries("composed");
-    if (typeof composed.select !== "function") return carries("select");
+    if (!isPlainObject(composed)) return "composed";
+    if (typeof composed.select !== "function") return "select";
     const values = composed.values;
     if (!(isPlainObject(values) && Object.values(values).every(value => typeof value === "function"))) {
-      return carries("values");
+      return "values";
     }
     const formats = composed.formats;
     if (!(isPlainObject(formats) && Object.values(formats).every(format => typeof format === "string"))) {
-      return carries("formats");
+      return "formats";
     }
   }
   // The two halves are exclusive, and a composed variable carries no forms and no number.

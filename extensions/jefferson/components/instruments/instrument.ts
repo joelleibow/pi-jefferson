@@ -42,4 +42,4 @@ export const FOUNDATIONAL_OPTIONS = Object.freeze(["format", "style", "label"] a
  * One constant, read by the ten declarations that offer them all, by `notice`'s own list, and by
  * `adaptProvidedDeclaration`'s accepted option names (design D8).
  */
-export const OFFERED_OPTIONS = Object.freeze(["format", "style", "label", "thresholds", "fill", "formats"] as const);
+export const OFFERED_OPTIONS = Object.freeze([...FOUNDATIONAL_OPTIONS, "thresholds", "fill", "formats"] as const);
