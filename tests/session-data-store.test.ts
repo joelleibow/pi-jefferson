@@ -577,6 +577,30 @@ test("a newer notice replaces the shown one and takes its whole visible time fro
   assert.equal(store.sample().instants.notice, 8_000, "and the notice stays held with its own instant");
 });
 
+test("one message carrying a thinking drop and a miss keeps the miss", () => {
+  const { store } = newNoticeStore({ entries: [previousEntry()] });
+  store.messageEnded(noticeMessage({ dropped: 2 }), 0);
+  assert.equal(store.sample().notice?.kind, "miss");
+  assert.equal(store.sample().notice?.values.blocks, undefined, "the thinking notice is lost");
+});
+
+test("the thinking delta reads the branch, not the entries: a sibling's higher count stays silent", () => {
+  const sibling = previousEntry({ dropped: 2 });
+  const current = previousEntry();
+  // The turn reads no cache, so the entries yield no miss and the thinking step decides; the
+  // sibling dropped two blocks and the branch's previous message dropped none.
+  const turn = noticeMessage({ dropped: 1, cacheRead: 0 });
+  const { store } = newNoticeStore({ entries: [sibling], branch: [current] });
+  store.messageEnded(turn, 0);
+  assert.deepEqual(store.sample().notice, { kind: "thinkingOne", values: { blocks: "1" } });
+});
+
+test("the cache-warm entry is the previous request the miss rule measures", () => {
+  const { store } = newNoticeStore({ entries: [cacheWarmEntry()] });
+  store.messageEnded(noticeMessage(), 0);
+  assert.equal(store.sample().notice?.kind, "miss", "the warm measures the turn though no warm notice shows");
+});
+
 test("disposal clears the pending repaint, and a message after it takes no notice and repaints nothing", () => {
   const { store, timer, repaints } = newNoticeStore({ entries: [previousEntry()] });
   store.messageEnded(noticeMessage(), 0);
