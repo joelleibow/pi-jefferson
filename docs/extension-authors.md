@@ -232,7 +232,7 @@ A variable name in a kind's text must be one of that set's `values`: a shared na
 Each instrument in `instruments` has two required parts and three optional ones:
 
 - `name`, the instrument's own name, without your extension's.
-- `defaultFormat`, the format the instrument renders until the user configures one. It is written in Jefferson's [format language](formats.md), it spells your variables in full, and it may name Jefferson's own bare names other than `$notice`, which only Jefferson's notice instrument shows for this release.
+- `defaultFormat`, the format the instrument renders until the user configures one. It is written in Jefferson's [format language](formats.md), it spells your variables in full, and it may name any of Jefferson's own bare names. It may time the notice with `$timed(notice, n)`; `$timed` over one of your own variables is refused, because a provider's variable carries no last change to count from.
 - `defaultLabel`, optional: the text in front of the format until the user configures a label. [The label](instruments.md#the-label) says how Jefferson trims it and spaces it.
 - `fills`, optional: whether the instrument takes the row's spare columns at every reading, as Jefferson's `blank` does ([`fills`](#fills)).
 - `options`, optional: which keys the user may configure beyond `format`, `label` and `style` ([`options`](#options)).
@@ -255,7 +255,7 @@ Each instrument in `instruments` has two required parts and three optional ones:
 
 Name the ones you want. Whether a key is usable follows the formats in force rather than your default: a user who writes a format drawing `$bar(name)` may then set `thresholds` and `fill` even where your default draws no bar, and a `formats` on an instrument whose written format names no composed variable is refused then, with that instrument alone refused.
 
-An option name Jefferson does not implement, `seconds` included, refuses the registration. `format`, `label` and `style` are options every instrument takes, so they need not be listed.
+An option name Jefferson does not implement refuses the registration. `format`, `label` and `style` are options every instrument takes, so they need not be listed.
 
 ### `thresholds` and `fill`
 
@@ -335,12 +335,13 @@ Warnings about your registration and your updates carry no file path, because th
 | A declaration carries a retired member | `pi-jefferson: "taiknr.savings" carries variables, which a declaration no longer has` |
 | No `defaultFormat` | `pi-jefferson: "taiknr.savings" carries no default format` |
 | An optional member of the wrong shape | `pi-jefferson: "taiknr.savings" carries fills Jefferson cannot use`, with `options` in place of `fills` |
-| An option Jefferson does not offer | `pi-jefferson: "taiknr.savings" declares the option "seconds", which Jefferson does not implement` |
+| An option Jefferson does not offer | `pi-jefferson: "taiknr.savings" declares the option "border", which Jefferson does not implement` |
 | A `defaultLabel` that is not a string | `pi-jefferson: "taiknr.savings" carries a default label that is not a string` |
 | A default format Jefferson cannot use | `pi-jefferson: "taiknr.savings"'s default format names neither a modifier Jefferson implements nor a foreground colour of the theme: "\|notacolour"`, or `pi-jefferson: "taiknr.savings"'s default format names a variable Jefferson does not provide: "$saved"` |
 | A default format naming a variable you do not declare | `pi-jefferson: "taiknr.savings"'s default format names $taiknr.spent, which taiknr does not provide` |
 | A default format naming another extension's variable | `pi-jefferson: "taiknr.savings"'s default format names $other.x; a default format names only taiknr's variables and Jefferson's` |
-| A default format naming the notice | `pi-jefferson: "taiknr.savings"'s default format names $notice, which only the notice instrument shows` |
+| A default format naming two composed variables | `pi-jefferson: "taiknr.savings"'s default format names two composed variables: $notice` |
+| A default format timing one of your variables | `pi-jefferson: "taiknr.savings"'s default format times an extension's variable, which carries no change to count from: "$timed(taiknr.saved, 5)"` |
 | A field type outside the three | `pi-jefferson: registration from "taiknr" declares "saved" as "array", which is not string, number or boolean` |
 | A field declared again with another type | `pi-jefferson: registration from "taiknr" declares "saved" as both string and number` |
 | An update that is not an object | `pi-jefferson: a report is not an object` |

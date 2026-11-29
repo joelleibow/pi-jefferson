@@ -1,7 +1,7 @@
 # 6. A label gets one gap from the system, and a label's or format's outer whitespace is not text
 
 Date: 2026-11-07
-Status: Accepted.
+Status: Accepted. Narrowed in one case by [ADR 0027](0027-a-timed-piece-names-its-variable-in-the-format.md): a format whose content holds nothing that is not a timed piece that hid renders nothing, label and gap included, so the trailing gap this record's consequences describe holds wherever some piece of the content rendered. The ruling is Joel's of 2026-11-30, in the `custom-instruments` change's `owner-rulings.md`, and the decision is that change's `design.md` (D11).
 
 ## Context
 

@@ -16,7 +16,7 @@ Jefferson ships these instruments:
 | `branch` | `Branch:` | `$branch` |
 | `session` | `Session:` | `$sessionName` |
 | `status` | `Status:` | `$status` |
-| `notice` | `Notice:` | `$notice` |
+| `notice` | `Notice:` | `$timed(notice, 10)` |
 
 `blank` is the placeholder. Its text is the fixed lorem ipsum above, and the default row holds ten of them.
 
@@ -70,7 +70,7 @@ Three more options depend on what the instrument's formats name. Any instrument'
 | `fill` | What the bar's filled part looks like | a format of it draws a bar |
 | `formats` | One text for each kind of a composed variable | its formats name a composed variable, as `notice`'s do |
 
-`notice` also takes `seconds`.
+`notice`'s visible time is in its default format, `$timed(notice, 10)`: it takes no `seconds` option ([The timed piece](formats.md#the-timed-piece)).
 
 `context` draws a bar by default, so `thresholds` and `fill` apply to it out of the box ([Configuration](configuration.md#thresholds-and-the-fill) says what they do). An instrument whose formats draw no bar takes neither, and writing one is refused. An instrument from another extension takes these three when its extension offers them ([Provide instruments from your extension](extension-authors.md#options)).
 
@@ -78,7 +78,7 @@ Jefferson refuses a setting it cannot use, such as an option the instrument does
 
 ## The label
 
-`label` is literal text in front of the format, whether you configure the format or keep the default. Every instrument except `blank` has a default label, so `model` reads `Model: anthropic/claude-opus-4`.
+`label` is literal text in front of the format, whether you configure the format or keep the default. Every instrument Jefferson ships except `blank` has a default label, so `model` reads `Model: anthropic/claude-opus-4`; an instrument you define has none unless you write one ([Instruments you define](#instruments-you-define)).
 
 ```json
 {
@@ -98,6 +98,23 @@ A label that is empty after the trim, `label: ""` included, shows no label and n
 A configured label replaces the default, so `label: ""` removes it.
 
 [Formats](formats.md#variables) says when an instrument renders nothing, label included. With `"format": ""` the instrument shows its label alone.
+
+## Instruments you define
+
+A configuration file can define instruments of its own, built from the shared variables and the visuals. Write one as a bare key in the `instruments` block, and give it a `format`:
+
+```json
+{
+  "rows": [[{ "instrument": "llm" }]],
+  "instruments": {
+    "llm": { "format": "$model via|dim $provider 🤔 $thinking|capitalize" }
+  }
+}
+```
+
+That renders `claude-opus-4 via anthropic 🤔 High`: `via` dim, and the thinking level capitalized and in pi's colour for the level, all in the one instrument.
+
+A definition takes the options every instrument takes, and `thresholds`, `fill` and `formats` when its formats name a bar or a composed variable. Its full name is `jefferson.custom.<name>`, so a row may place either spelling, and it carries no default label. It is read with the configuration file and gone with it, so the next file that does not define `llm` has no instrument by that name. [Configuration](configuration.md#instruments-you-define) has the rules and the faults.
 
 ## Instruments from other extensions
 

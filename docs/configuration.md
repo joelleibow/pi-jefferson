@@ -51,7 +51,7 @@ An empty row rejects the configuration file.
 
 Every instrument has a full name.
 
-- A name with no dot is one of Jefferson's own. `"model"` means `jefferson.default.model`, so the two spellings name one instrument, take one configuration and render the same text.
+- A name with no dot is one of Jefferson's own, or an instrument this file defines ([Instruments you define](#instruments-you-define)). `"model"` means `jefferson.default.model`, so the two spellings name one instrument, take one configuration and render the same text.
 - An instrument from another extension has a name with a dot, such as `taiknr.savings`. Write that full name. It may hold more than one dot.
 - Every name that starts with `jefferson.` belongs to Jefferson.
 
@@ -109,9 +109,32 @@ With `rowGap: 0` the rows render with no empty line between them.
 
 The block follows the same naming rule as a row. Configure an instrument under one spelling only: once that instrument has registered, a block that configures both `"model"` and `"jefferson.default.model"` rejects the configuration file, and the warning quotes both keys as you wrote them.
 
-A key for an instrument that never registers draws no warning, whatever it holds. Jefferson checks it only when that instrument registers.
+A key with a dot for an instrument that never registers draws no warning, whatever it holds. Jefferson checks it only when that instrument registers. A key with no dot that is no shipped instrument's name is not a setting at all: it defines an instrument ([Instruments you define](#instruments-you-define)).
 
 An instrument the block does not configure renders its defaults.
+
+### Instruments you define
+
+A bare key that is no shipped instrument's name defines an instrument. Its value must write a `format`, and that format is what the instrument renders:
+
+```json
+{
+  "rows": [[{ "instrument": "llm" }]],
+  "instruments": {
+    "llm": { "format": "$model via|dim $provider 🤔 $thinking|capitalize" }
+  }
+}
+```
+
+That renders `claude-opus-4 via anthropic 🤔 High`, with `via` dim and the thinking level in pi's colour. The format may name any shared variable and write a bar or a timed piece ([Instruments](instruments.md#instruments-you-define)).
+
+Its full name is `jefferson.custom.<name>`, and a row may place either spelling: `"llm"` and `"jefferson.custom.llm"` are one instrument, so they render the same text and take one configuration, and configuring both in the block rejects the configuration file.
+
+A definition takes `format`, `label` and `style`, and `thresholds`, `fill` and `formats` when its formats draw a bar or name a composed variable, exactly as Jefferson's own do ([Instruments](instruments.md#options)). It carries no default label. It is read with the configuration file and gone with it: nothing of it survives the read, and a later file that does not define the name has no instrument by it.
+
+A key that names an instrument Jefferson ships configures that instrument and defines nothing. A name you define today may ship later, and then the shipped instrument wins: the key configures it, with its own defaults ([ADR 0026](adr/0026-a-document-defines-the-instruments-its-rows-place.md)).
+
+Three faults reject the whole configuration file: a definition that is not an object, a `format` that is not a string, and a definition that writes no `format`, whose warning reads `instrument "llm" writes no format, and Jefferson ships no instrument by that name`. A fault that depends on another extension's registration refuses that definition alone, and its rows render `blank` ([An extension's instrument](#an-extensions-instrument)).
 
 ### Thresholds and the fill
 
@@ -178,7 +201,7 @@ Jefferson reports the first fault it finds, once per session, after startup comp
 | A label that is not a string | `pi-jefferson: "taiknr.savings" is configured with a label that is not a string; it renders blank` |
 | An option the instrument does not take | `pi-jefferson: "taiknr.savings" is configured with "width", which the instrument does not declare; it renders blank` |
 | A format naming a variable the extension does not provide | `pi-jefferson: "taiknr.savings"'s format names $spent, which taiknr does not provide; it renders blank` |
-| A format naming `$notice` | `pi-jefferson: "taiknr.savings"'s format names $notice, which only the notice instrument shows; it renders blank` |
+| A format naming two composed variables | `pi-jefferson: "taiknr.savings" names two composed variables: $notice` |
 | `thresholds` or `fill` where no format draws a bar | `pi-jefferson: "taiknr.savings"'s thresholds need a bar; it renders blank` |
 | Two different variables named by bars | `pi-jefferson: "taiknr.savings" draws two bars: $bar(total)` |
 | Any other format Jefferson cannot use | `pi-jefferson: "taiknr.savings"'s format names neither a modifier Jefferson implements nor a foreground colour of the theme: "\|acccent"; it renders blank` |
@@ -233,10 +256,11 @@ These faults reject the configuration file:
 - `instrument` is not a non-empty string.
 - `align` is not `left`, `right` or `center`.
 - `rowGap` is not a whole number from 0 to 3.
-- One of Jefferson's instruments is configured with a `format` or a `label` that is not a string, an option it does not take, a format Jefferson cannot parse, a style or a `fill` Jefferson cannot use, `seconds` outside 1 to 60, or a `formats` kind it cannot use.
+- One of Jefferson's instruments is configured with a `format` or a `label` that is not a string, an option it does not take, a format Jefferson cannot parse, a style or a `fill` Jefferson cannot use, or a `formats` kind it cannot use.
 - One of Jefferson's instruments is configured with a `thresholds` value that is malformed: not a list, a threshold that is not an object, an `activeAt` that is missing or not a whole number at or above 0, two thresholds at one number, or a key inside a threshold that the instrument does not take.
-- One of Jefferson's instruments is configured with a format that names `$notice` while the instrument is not `notice`, or with formats that name two different bar variables.
-- The `instruments` block configures one registered instrument under two spellings.
+- One of Jefferson's instruments is configured with formats that name two different bar variables, or two composed variables.
+- A definition is not an object, has a `format` that is not a string, or writes no `format`.
+- The `instruments` block configures one instrument under two spellings, `"llm"` and `"jefferson.custom.llm"` included.
 
 A file that is not valid JSON renders the default row too, and its warning says the file could not be read or parsed.
 
@@ -244,7 +268,7 @@ A file that is not valid JSON renders the default row too, and its warning says 
 
 0.13 makes a row a list of instruments. A configuration file written for an earlier version needs three changes.
 
-The current release renames nine variables and writes a bar as `$bar(name)`. [Formats](formats.md#upgrading-from-an-earlier-release) has that table; a file that keeps an old spelling is refused at its first one.
+The current release renames nine variables and writes a bar as `$bar(name)`. [Formats](formats.md#upgrading-from-an-earlier-release) has that table; a file that keeps an old spelling is refused at its first one. The `notice` instrument's visible time is in its format, and its `seconds` option is gone: `"seconds": 20` becomes `"format": "$timed(notice, 20)"`, and a `notice` format that wrote `$notice` alone takes `$timed(notice, 10)` to keep hiding after ten seconds ([Notices](notices.md#how-long-it-shows)).
 
 **1. Write a row as a list.** Earlier versions wrote a row as an object that held a list of instruments. Write the list itself:
 

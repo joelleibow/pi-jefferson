@@ -8,7 +8,7 @@ The name is a nod to the lineage: Jefferson Airplane became Jefferson Starship b
 
 ## Status
 
-Pre-1.0. A configuration file written for an earlier version can be rejected, and [Upgrading](https://github.com/joelleibow/pi-jefferson/blob/main/docs/configuration.md#upgrading) says what to change. The current release renames nine variables and writes a bar as `$bar(name)`: [Formats](https://github.com/joelleibow/pi-jefferson/blob/main/docs/formats.md#upgrading-from-an-earlier-release) has the table.
+Pre-1.0. A configuration file written for an earlier version can be rejected, and [Upgrading](https://github.com/joelleibow/pi-jefferson/blob/main/docs/configuration.md#upgrading) says what to change. The current release renames nine variables and writes a bar as `$bar(name)`: [Formats](https://github.com/joelleibow/pi-jefferson/blob/main/docs/formats.md#upgrading-from-an-earlier-release) has the table. It also moves the `notice` instrument's visible time into its format, and a file can define instruments of its own ([Instruments](https://github.com/joelleibow/pi-jefferson/blob/main/docs/instruments.md#instruments-you-define)).
 
 ## Install
 
@@ -47,8 +47,8 @@ Write a `pi-jefferson.json` to choose your instruments. This one puts the model 
 ## Documentation
 
 - [Configuration](https://github.com/joelleibow/pi-jefferson/blob/main/docs/configuration.md): where the file lives, rows, names, alignment, the gap between rows, and what Jefferson rejects.
-- [Instruments](https://github.com/joelleibow/pi-jefferson/blob/main/docs/instruments.md): every instrument, with its options and defaults, and the variables Jefferson provides.
-- [Formats](https://github.com/joelleibow/pi-jefferson/blob/main/docs/formats.md): how an instrument's text is written, with variables, forms, modifiers, styles and the bar.
+- [Instruments](https://github.com/joelleibow/pi-jefferson/blob/main/docs/instruments.md): every instrument, with its options and defaults, the variables Jefferson provides, and how a file defines its own.
+- [Formats](https://github.com/joelleibow/pi-jefferson/blob/main/docs/formats.md): how an instrument's text is written, with variables, forms, modifiers, styles, the bar and the timed piece.
 - [Notices](https://github.com/joelleibow/pi-jefferson/blob/main/docs/notices.md): the `notice` instrument, its kinds, their words and how long they show.
 - [Provide instruments from your extension](https://github.com/joelleibow/pi-jefferson/blob/main/docs/extension-authors.md): put your own extension's instruments in the footer.
 

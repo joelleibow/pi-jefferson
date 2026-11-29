@@ -26,7 +26,7 @@ Every variable is shared. Jefferson's data and each extension's are one set, and
 
 A dot joins a name only when a letter or a digit follows it, so the dot is text when nothing nameable comes after. `on $model.` renders the model and a full stop, and `$model\.x` renders the model and `.x`. A second dot and a name after it is a second namespace, and Jefferson refuses it: a variable carries at most one. `$jefferson.x` is refused too, because a bare name is the only spelling of Jefferson's own.
 
-When a variable the format names has no value yet, the instrument renders nothing, label included. A variable the format does not name has no effect.
+When a variable the format names has no value yet, the instrument renders nothing, label included. A variable the format does not name has no effect. A variable named only inside `$timed(...)` is the exception: that piece renders nothing and the rest of the instrument renders ([The timed piece](#the-timed-piece)).
 
 An extension may register after your footer first renders. Until it does, an instrument whose format names one of its variables is held: it renders as `blank`'s placeholder, and one warning after startup reads `pi-jefferson: <path> "model" names v2, which has not registered`. It renders its own text from the next render on once the extension registers. Once that extension has registered, a name it does not provide is refused like any unknown name.
 
@@ -46,7 +46,7 @@ Nine names were renamed, and their old spellings are refused. Jefferson keeps no
 | `$name` | `$sessionName` |
 | `$bar` | `$bar(name)` ([The bar](#the-bar)) |
 
-The other eight names kept their spelling. A notice kind's text still writes `$tokens`, `$cost`, `$idle` and `$blocks`, and those are the notice's own values rather than shared names ([Notices](notices.md#the-words-are-yours)).
+The other eight names kept their spelling. A notice kind's text still writes `$tokens`, `$cost`, `$idle` and `$blocks`, and those are the notice's own values rather than shared names ([Notices](notices.md#the-words-are-yours)). The `notice` instrument's `seconds` option is retired, and its visible time is the format's `$timed(notice, n)` ([Notices](notices.md#how-long-it-shows)).
 
 ## Special characters
 
@@ -122,7 +122,21 @@ The bar takes the width the rest of the format leaves, and it shrinks to nothing
 
 An instrument draws at most one bar, and every format of it names the same variable — the top level's and each threshold's own. Two different names are refused. One variable name goes between the parentheses and nothing else: no space, no comma, no second name. A bare `$bar` is refused, and so is a modifier directly after a bar.
 
-The filled part takes the colour your settings give the fill: the theme's `warning` from 70% and its `error` from 90% unless you write a `thresholds` list of your own, and whatever colour you name for the percentages you choose ([Thresholds and the fill](configuration.md#thresholds-and-the-fill)). The bar's track is the instrument's `style` plus `dim`, and nothing you set for a fill reaches it. A known variable with no number to draw, such as `$contextPercent` with no estimate from the host, draws the unfilled, dim track. A variable whose text is unknown renders nothing, label included, as any name the format writes does.
+The filled part takes the colour your settings give the fill: the theme's `warning` from 70% and its `error` from 90% unless you write a `thresholds` list of your own, and whatever colour you name for the percentages you choose ([Thresholds and the fill](configuration.md#thresholds-and-the-fill)). The bar's track is the instrument's `style` plus `dim`, and nothing you set for a fill reaches it. A known variable with no number to draw, such as `$contextPercent` with no estimate from the host, draws the unfilled, dim track. A variable whose text is unknown renders nothing, label included, as any name the format writes outside `$timed(...)` does.
+
+## The timed piece
+
+`$timed(name, seconds)` shows the variable it names for `seconds`, counted from the moment that variable's value changed, and then hides it. `$timed(notice, 8)` shows the notice for eight seconds; `$timed(path, 5)` shows the directory's name for five seconds after you change directory. Any of [Jefferson's variables](instruments.md#the-shared-variables) may be timed, and any instrument may write one.
+
+The seconds are a whole number from 1 to 60, written with no leading zero, after one comma and one space. Nothing else goes between the parentheses: no second name, no second number, and no `|` inside them.
+
+The piece hides alone. The rest of the format and the label stay, so an instrument labelled `LLM:` with the format `$model $timed(notice, 8)` reads `LLM: claude-opus-4` once the notice's eight seconds are up. Two things at the edges belong to the format: the whitespace a hidden piece leaves at the start or the end of the text does not render, as a format's own outer whitespace does not, and when everything a format writes is a timed piece that hid, the whole instrument renders nothing — label and gap included.
+
+A value that changes restarts the count, so a newer notice shows for its own seconds from its own arrival. One format may hold more than one timed piece, and each counts from the variable it names. A value the session has not changed since it started counts from the moment the footer was installed, so a piece timed over such a value hides shortly after startup.
+
+A chain after `)` is read as one written after the variable the piece names: `$timed(notice, 8)|accent` colours the piece, and `$timed(path, 5)|relative` shows the relative form. The names are read in the one order [Colours](#colours) gives.
+
+A bar is the other visual a format may write, and the two sit in one format together: while the piece shows, the bar takes the columns the piece leaves, and once the piece has hidden at the format's edge the bar takes them all.
 
 ## Styles
 
@@ -136,7 +150,7 @@ A variable can own a foreground colour, and that colour replaces a configured `f
 
 A variable can be composed. Rather than one text, it has a set of formats, one for each kind of thing it shows, and the reading that picks the kind hands the chosen text to the variable. `$notice` is one, and an extension may declare its own. When there is nothing to compose, the variable has no value, so a format that names it renders nothing, label included, and a format that leaves it out renders as usual.
 
-`$notice` is shown by the `notice` instrument alone for this release, because the notice's visible time is wired to that instrument: another instrument whose format names `$notice` is refused rather than left unable to show it.
+Any instrument may name `$notice`, as it may name any shared variable. A format that writes `$notice` alone shows the notice until a newer one replaces it, and `$timed(notice, 8)` hides it after eight seconds ([The timed piece](#the-timed-piece)). The `notice` instrument is only the one that shows it by default.
 
 A kind's format is plain. It names the values that belong to the set, and it takes no modifier and no form — a colour included. Styling belongs to the instrument: `style` styles the composed variable as it styles any other, and the instrument's own format colours it like any other text.
 
@@ -156,8 +170,9 @@ Jefferson refuses a format with:
 - a `$name` nothing provides, or a name in an extension's namespace that extension does not provide;
 - a bar that is not `$bar(name)`: a bare `$bar`, an empty or unclosed argument, a space or a second name inside it, or a modifier directly after it;
 - a second bar, or two different variables named by bars in one instrument;
+- a timed piece that is not `$timed(name, seconds)`: a bare `$timed`, an empty or unclosed argument, a space before the comma or none after it, a second argument, seconds outside 1 to 60, or seconds written with a leading zero;
+- `$timed(...)` over a variable another extension provides, because such a variable carries no last change to count from;
 - a modifier with nothing before it;
-- a modifier inside a kind's format;
-- `$notice` in any instrument but `notice`.
+- a modifier or a visual inside a kind's format, `$timed(...)` and `$bar(...)` alike.
 
 For one of Jefferson's instruments, the footer then renders the default row, and one warning names the fault ([Configuration](configuration.md#what-a-rejected-configuration-file-renders)). For an instrument from another extension, only that instrument is refused ([Configuration](configuration.md#an-extensions-instrument)).

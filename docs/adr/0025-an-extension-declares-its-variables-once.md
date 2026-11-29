@@ -1,7 +1,7 @@
 # 25. An extension declares its variables once, at its registration
 
 Date: 2026-11-30
-Status: Accepted. Amends one sentence of [ADR 0017](0017-registration-replaces-the-no-third-party-content-rule.md), the one that says a breaking change to the published contract takes a new channel name. Every other sentence of ADR 0017 stays in force: registration is still the only way third-party code supplies content, Jefferson's own instruments still take that path, and the contract is still types only. The rulings are Joel's of 2026-11-30, in the `shared-variables` change's `owner-rulings.md` (Q1), and the decisions are that change's `design.md` (D4, D5, D9, D15).
+Status: Accepted. Amends one sentence of [ADR 0017](0017-registration-replaces-the-no-third-party-content-rule.md), the one that says a breaking change to the published contract takes a new channel name. Every other sentence of ADR 0017 stays in force: registration is still the only way third-party code supplies content, Jefferson's own instruments still take that path, and the contract is still types only. The rulings are Joel's of 2026-11-30, in the `shared-variables` change's `owner-rulings.md` (Q1), and the decisions are that change's `design.md` (D4, D5, D9, D15). Amended in one sentence by [ADR 0027](0027-a-timed-piece-names-its-variable-in-the-format.md): a default format may name `$notice`, because any instrument may name it now; what a default format may name no longer has an exception, and two composed variables in one default format are refused (design D13's `second-composed`). The ruling is Joel's of 2026-11-30, in the `custom-instruments` change's `owner-rulings.md`, and the decisions are that change's `design.md` (D13, D20).
 
 ## Context
 
