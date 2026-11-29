@@ -10,7 +10,9 @@ import toUpper from "lodash-es/toUpper.js";
 import upperFirst from "lodash-es/upperFirst.js";
 
 import { drawBar } from "./components/visuals/bar.ts";
-import { OWN_EXTENSION, splitVariableKey, type VariableLookup } from "./components/variables/variable.ts";
+import {
+  OWN_EXTENSION, splitVariableKey, type InternalVariable, type VariableLookup,
+} from "./components/variables/variable.ts";
 import type { ComposedSet } from "./instrument-contract.ts";
 import type { InstrumentDeclaration } from "./components/instruments/instrument.ts";
 import type { Readings } from "./data/session-data-store.ts";
@@ -78,6 +80,27 @@ function formatError(detail: string): Error {
   return new Error(`format ${detail}`);
 }
 
+/**
+ * The name a `$` at `index` starts, refused under `subject`: `format` for an instrument's format, the
+ * kind for a composed variable's text, so a refusal points at the key the user wrote (design D13).
+ */
+function nameAt(format: string, index: number, subject: string): string {
+  const name = format.slice(index + 1).match(NAME)?.[0];
+  if (name === undefined) {
+    throw new Error(`${subject} has a bare $; escape a literal dollar as \\$`);
+  }
+  const deeper = format.slice(index + 1 + name.length).match(DEEPER_NAME)?.[0];
+  if (deeper !== undefined) {
+    throw new Error(`${subject} names a variable more than one namespace deep: ${JSON.stringify("$" + name + deeper)}`);
+  }
+  return name;
+}
+
+/** The name a `|` at `index` starts, or nothing when what follows starts no name. */
+function pipeNameAt(format: string, index: number): string | undefined {
+  return format.slice(index + 1).match(/^[A-Za-z0-9_]+/)?.[0];
+}
+
 /** The bar's refusal, whichever shape the format wrote it in. */
 function barError(written: string): Error {
   return formatError(`writes a bar it cannot read: ${JSON.stringify(written)}; a bar is written $bar(name)`);
@@ -137,14 +160,7 @@ export function parseFormat(lookup: VariableLookup, format: string, check: Foreg
       afterName = false;
       index++;
     } else if (character === "$") {
-      const name = format.slice(index + 1).match(NAME)?.[0];
-      if (name === undefined) {
-        throw formatError("has a bare $; escape a literal dollar as \\$");
-      }
-      const deeper = format.slice(index + 1 + name.length).match(DEEPER_NAME)?.[0];
-      if (deeper !== undefined) {
-        throw formatError(`names a variable more than one namespace deep: ${JSON.stringify("$" + name + deeper)}`);
-      }
+      const name = nameAt(format, index, "format");
       flush();
       if (name === "bar") {
         // `$bar` is the visual and never a name: it carries exactly one name in the grammar, and the
@@ -174,7 +190,7 @@ export function parseFormat(lookup: VariableLookup, format: string, check: Foreg
         afterName = true;
       }
     } else if (character === "|") {
-      const name = format.slice(index + 1).match(/^[A-Za-z0-9_]+/)?.[0];
+      const name = pipeNameAt(format, index);
       const subject = segments[segments.length - 1];
       if (name === undefined) {
         literal += character;
@@ -270,14 +286,7 @@ export function parsePlain(values: readonly string[], kind: string, format: stri
       literal += format[index + 1];
       index++;
     } else if (character === "$") {
-      const name = format.slice(index + 1).match(NAME)?.[0];
-      if (name === undefined) {
-        throw formatError("has a bare $; escape a literal dollar as \\$");
-      }
-      const deeper = format.slice(index + 1 + name.length).match(DEEPER_NAME)?.[0];
-      if (deeper !== undefined) {
-        throw formatError(`names a variable more than one namespace deep: ${JSON.stringify("$" + name + deeper)}`);
-      }
+      const name = nameAt(format, index, subject);
       // Only `$bar(` is a visual here: a bare `$bar` is a name the set does not carry, and takes the
       // value row below like any other unknown name (design D13).
       if (name === "bar" && format[index + "$bar".length] === "(") {
@@ -292,7 +301,7 @@ export function parsePlain(values: readonly string[], kind: string, format: stri
       segments.push({ kind: "variable", name, modifiers: [] });
       index += name.length;
     } else if (character === "|") {
-      const name = format.slice(index + 1).match(/^[A-Za-z0-9_]+/)?.[0];
+      const name = pipeNameAt(format, index);
       if (name === undefined) {
         literal += character;
       } else {
@@ -421,6 +430,12 @@ export function resolveFormat(
   theme: Theme,
   options: ResolveOptions = {},
 ): string {
+  /** The text a name arrives as: the composed text the binding handed in, else its own text or form. */
+  const arrivedText = (variable: InternalVariable, name: string, form: string | undefined): string | undefined => {
+    const pre = form === undefined && options.preResolved !== undefined && Object.hasOwn(options.preResolved, name)
+      ? options.preResolved[name] : undefined;
+    return pre !== undefined ? pre : form === undefined ? variable.text?.(readings) : variable.forms?.[form]?.(readings);
+  };
   // Only what the format names is resolved, so only that can blank the instrument: a variable the
   // format leaves out has no bearing on this render (owner-rulings.md, 2026-11-16).
   const values = new Map<string, string>();
@@ -432,11 +447,7 @@ export function resolveFormat(
     // A name is unknown when its extension provides no such variable, and a format naming one
     // renders nothing at all (ADR 0020; design D13).
     if (answer.kind !== "known") return "";
-    const pre = segment.form === undefined && options.preResolved !== undefined
-      && Object.hasOwn(options.preResolved, segment.name) ? options.preResolved[segment.name] : undefined;
-    const value = pre !== undefined ? pre
-      : segment.form === undefined ? answer.variable.text?.(readings)
-      : answer.variable.forms?.[segment.form]?.(readings);
+    const value = arrivedText(answer.variable, segment.name, segment.form);
     if (value === undefined) return "";
     values.set(key, collapse(value));
   }
@@ -449,14 +460,14 @@ export function resolveFormat(
   const pieces = segments.map((segment, index) => segment.kind === "bar" ? ""
     : segment.modifiers.reduce((piece, modifier) => "mutate" in modifier ? modifier.mutate(piece) : piece, arrived[index]!));
   // A bar draws the one number the binding normalised, and never reads a text for it. Its variable
-  // is a name the format writes, so an unknown one blanks the instrument as any other's does
-  // (design D7; "The bar's slot reads").
+  // is a name the format writes, so an unknown one blanks the instrument as any other's does, and
+  // it is known exactly as any name the format writes is: by the text it arrives as (design D7).
   const barSegment = segments.find(segment => segment.kind === "bar");
   let drawn = "";
   if (barSegment !== undefined) {
     const answer = lookup(barSegment.name);
     if (answer.kind !== "known" || options.bar === undefined) return "";
-    if (answer.variable.text?.(readings) === undefined) return "";
+    if (arrivedText(answer.variable, barSegment.name, undefined) === undefined) return "";
     const nonBar = pieces.reduce((sum, piece) => sum + visibleWidth(piece), 0);
     const barWidth = Math.max(0, width - nonBar);
     drawn = drawBar(barWidth, options.bar.number, style, options.bar.fill)

@@ -2416,6 +2416,31 @@ test("A provider's composed variable, in either order", () => {
   assert.equal(firstText(after.configuration, busy), "working 12", "registered after the read");
 });
 
+test("A bar of a composed variable", () => {
+  // A composed variable's text is the kind it composes, and the bar judges its variable known by that
+  // text as it does any name a format writes: a known variable with no number draws 0
+  // (owner-rulings.md, 2026-11-30; design D7).
+  const notice = readDocument({
+    instruments: { notice: { label: "", format: "$bar(notice)" } },
+    rows: [[{ instrument: "notice" }]],
+  });
+  assert.equal(notice.warning, undefined);
+  const shown: Readings = { ...seed, notice: { kind: "miss", values: { tokens: "1200", cost: "$0.03" }, shownUntil: 60_000 } };
+  assert.equal(stripTerminalSequences(notice.rows[0]!.cells[0]!.holder.current.render(shown, 20, fakeTheme())),
+    "░".repeat(20), "while a kind is selected the composed variable is known");
+  assert.equal(notice.rows[0]!.cells[0]!.holder.current.render(seed, 20, fakeTheme()), "",
+    "with no notice shown there is no text, so the bar blanks the instrument");
+
+  const state = readWithProvider({
+    instruments: { model: { label: "", format: "$bar(taiknr.state)" } },
+    rows: [[{ instrument: "model" }]],
+  }, { taiknr: composedProvider });
+  assert.equal(state.configuration.warning, undefined);
+  assert.equal(stripTerminalSequences(state.configuration.rows[0]!.cells[0]!.holder.current.render(seed, 20, fakeTheme())),
+    "░".repeat(20), "a provider's composed variable is known while it composes a text");
+  assert.deepEqual(state.reported, []);
+});
+
 test("A second composed variable from a provider", () => {
   // `$notice` is Jefferson's one composed variable, and a provider's state is another: the notice
   // instrument may name both, and the second is what refuses it (design D8, D13).

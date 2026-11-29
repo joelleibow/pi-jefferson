@@ -267,11 +267,12 @@ The width rule lives in "$bar takes the width the rest of the format leaves". So
 
 ### Requirement: A bar of a value that is no number draws empty
 
-A variable is known when its text answers something. A known variable whose number is `null`,
-missing, not a number or not finite MUST draw 0: the whole track unfilled in `dim`, with no
-rejection. One function turns the reading into the clamped number — `NaN` and non-numbers to 0, below
-0 to 0, above 100 to 100 — and both readers read it. Source: `owner-rulings.md`, 2026-11-30;
-`michael-orientation.md` S4, T6; `michael-council-rulings.md` M2, M26.
+A variable is known when its text answers something; a composed variable's text is the kind text it
+composes. A known variable whose number is `null`, missing, not a number or not finite MUST draw 0:
+the whole track unfilled in `dim`, with no rejection. One function turns the reading into that
+number — `NaN` to 0, below 0 to 0, above 100 to 100 — and both readers read it. Source:
+`owner-rulings.md`, 2026-11-30; `michael-orientation.md` S4, T6; `michael-council-rulings.md` M2,
+M26.
 
 #### Scenario: A bar of a value that is no number
 
@@ -279,6 +280,14 @@ rejection. One function turns the reading into the clamped number — `NaN` and 
   `claude-opus-4`
 - **THEN** the bar draws its whole track unfilled in `dim`, the instrument's text renders, and no
   warning is drawn, because a known value that is no number is an empty bar
+
+#### Scenario: A bar of a composed variable
+
+- **WHEN** `notice` is configured with `label: ""` and the format `$bar(notice)`, and a cache-miss
+  notice is shown
+- **THEN** the bar draws its whole track unfilled in `dim`, and while no notice is shown the
+  instrument renders nothing, because a composed variable is known while it composes a text and
+  carries no number
 
 #### Scenario: A number the store holds
 

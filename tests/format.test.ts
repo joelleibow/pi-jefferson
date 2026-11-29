@@ -758,6 +758,15 @@ test("a plain format rejects a modifier, a form, the cell's own variable and the
   }
 });
 
+test("a kind's text names its kind when a $ starts no name or a name is two levels deep", () => {
+  for (const [format, detail] of [
+    ["cost $ 5", "formats.miss has a bare $; escape a literal dollar as \\$"],
+    ["$tokens.a.b", 'formats.miss names a variable more than one namespace deep: "$tokens.a.b"'],
+  ] as const) {
+    assert.throws(() => parsePlain(noticeValues, "miss", format), { message: detail }, format);
+  }
+});
+
 test("A bar in a kind's text", () => {
   assert.throws(() => parsePlain(noticeValues, "miss", "$bar(contextPercent)"),
     { message: 'formats.miss puts a visual in a plain format: "$bar(contextPercent)"' });
