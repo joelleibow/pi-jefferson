@@ -306,10 +306,7 @@ function settingsFor(
     const formats = settings.formats;
     if (formats !== undefined) {
       if (typeof formats !== "object" || formats === null || Array.isArray(formats)) {
-        // Each path keeps the sentence it has always written: the provided one says what the entry is
-        // configured with, and Jefferson's own says what its settings carry.
-        return refuse(provided ? "instrument" : "document", "settings-formats",
-          sentence(provided ? "is configured with formats that is not an object" : "has formats that is not an object"));
+        return refuse(provided ? "instrument" : "document", "settings-formats", carries("formats that is not an object"));
       }
       rawFormats = {};
       for (const [kind, text] of Object.entries(formats)) {

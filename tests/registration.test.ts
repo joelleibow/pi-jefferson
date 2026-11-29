@@ -719,7 +719,7 @@ test("A2 a change made after registering does not reach the render or the check"
   posted.name = "renamed";
   posted.defaultFormat = "Hijacked $taiknr.saved";
   posted.defaultLabel = "Hijacked:";
-  payload.variables = { saved: { text: () => "hijacked" }, added: { text: () => "later" } };   
+  payload.variables = { saved: { text: () => "hijacked" }, added: { text: () => "later" } };
 
   assert.equal(line(await h.start()), "Savings: $4.10", "what Jefferson renders is what it accepted");
 
