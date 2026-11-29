@@ -261,7 +261,7 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/startup.ts", ["startUp"]],
     ["../extensions/jefferson/components/instruments/instrument.ts",
       ["DEFAULT_CELL_TEXT", "FOUNDATIONAL_OPTIONS", "OFFERED_OPTIONS"]],
-    ["../extensions/jefferson/components/variables/variable.ts", ["splitVariableKey", "variableKey"]],
+    ["../extensions/jefferson/components/variables/variable.ts", ["OWN_EXTENSION", "splitVariableKey", "variableKey"]],
     ["../extensions/jefferson/components/variables/compact-count.ts", ["compactCount"]],
     ["../extensions/jefferson/components/variables/model.ts", ["modelVariables"]],
     ["../extensions/jefferson/components/variables/thinking.ts", ["thinkingVariables"]],

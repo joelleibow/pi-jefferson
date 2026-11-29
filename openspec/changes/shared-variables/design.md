@@ -155,6 +155,14 @@ only**, and the types of `components/variables/`, `components/instruments/` and 
 `ComposedSet` from `instrument-contract.ts`, which `resolvePlain`'s signature names (tasks.md, Exports
 and signatures; D4).
 
+One exception, ruled at the implementation gate: `format.ts` also imports the variable model's pure key
+functions as values — `OWN_EXTENSION`, which is the one home of the extension a bare name means, and
+`splitVariableKey`, which answers the namespace and the bare name a full name carries. Both are pure,
+hold no state and import nothing, which is the standing the bar visual's value import already has. The
+parse needs the fact to refuse `$jefferson.x` and to leave a provider's name to D12's check, and a
+second copy of the namespace split in `format.ts` would be the second home D16 refuses. Readers of that
+row's exports are listed in tasks.md's Exports and signatures section.
+
 ### Tests
 
 - **`tests/format.test.ts`:** its case “inherited object properties are unknown format variables”

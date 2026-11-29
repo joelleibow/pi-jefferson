@@ -5,18 +5,16 @@
  */
 import type { InstrumentDeclaration } from "./components/instruments/instrument.ts";
 import {
+  OWN_EXTENSION,
   splitVariableKey,
   variableKey,
   type Answer,
   type InternalVariable,
 } from "./components/variables/variable.ts";
 
-/** The first part of every name Jefferson's own instruments carry. */
-const OWN_NAMESPACE = "jefferson";
-
 /** A written name as the registered name it means: a bare name is the `jefferson.default.*` one. */
 export function normalizeName(written: string): string {
-  return written.includes(".") ? written : `${OWN_NAMESPACE}.default.${written}`;
+  return written.includes(".") ? written : `${OWN_EXTENSION}.default.${written}`;
 }
 
 /**
@@ -24,7 +22,7 @@ export function normalizeName(written: string): string {
  * parts. Everything under `jefferson.` is Jefferson's (owner-rulings.md, 2026-11-16).
  */
 export function isProvidedName(name: string): boolean {
-  return !name.startsWith(`${OWN_NAMESPACE}.`);
+  return !name.startsWith(`${OWN_EXTENSION}.`);
 }
 
 export interface Registry {
@@ -117,10 +115,10 @@ export function createRegistry(): Registry {
         if (isProvidedName(name)) declarations.delete(name);
       }
       for (const extension of [...registered]) {
-        if (extension !== OWN_NAMESPACE) registered.delete(extension);
+        if (extension !== OWN_EXTENSION) registered.delete(extension);
       }
       for (const extension of [...variables.keys()]) {
-        if (extension !== OWN_NAMESPACE) variables.delete(extension);
+        if (extension !== OWN_EXTENSION) variables.delete(extension);
       }
     },
   };

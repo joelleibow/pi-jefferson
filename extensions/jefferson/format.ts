@@ -10,7 +10,7 @@ import toUpper from "lodash-es/toUpper.js";
 import upperFirst from "lodash-es/upperFirst.js";
 
 import { drawBar } from "./components/visuals/bar.ts";
-import { splitVariableKey, type VariableLookup } from "./components/variables/variable.ts";
+import { OWN_EXTENSION, splitVariableKey, type VariableLookup } from "./components/variables/variable.ts";
 import type { ComposedSet } from "./instrument-contract.ts";
 import type { InstrumentDeclaration } from "./components/instruments/instrument.ts";
 import type { Readings } from "./data/session-data-store.ts";
@@ -66,12 +66,6 @@ const NAME = /^[A-Za-z0-9_]+(?:\.[A-Za-z0-9][A-Za-z0-9_]*)?/;
  */
 const DEEPER_NAME = /^(?:\.[A-Za-z0-9][A-Za-z0-9_]*)+/;
 
-/**
- * The extension a bare name belongs to, which is the only extension whose names are bare. A name
- * written under it is no spelling of anything, so it is refused like an unknown bare name.
- */
-const OWN = splitVariableKey("").extension;
-
 export function collapse(text: string): string {
   return text.replace(/[\u0000-\u001F\u007F-\u009F]/g, " ");
 }
@@ -122,7 +116,9 @@ export function parseFormat(lookup: VariableLookup, format: string, check: Foreg
    * what it declares refuses an unknown one later (design D12).
    */
   const readName = (name: string): void => {
-    const own = name.includes(".") ? splitVariableKey(name).extension === OWN : true;
+    // A bare name is Jefferson's own, and so is one written under its namespace: the only spelling
+    // of Jefferson's own is the bare one, so a dotted one is refused like an unknown bare name.
+    const own = name.includes(".") ? splitVariableKey(name).extension === OWN_EXTENSION : true;
     if (own) {
       if (answerOf(name).kind !== "known") {
         throw formatError(`names a variable Jefferson does not provide: ${JSON.stringify("$" + name)}`);

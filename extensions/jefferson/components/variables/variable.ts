@@ -9,8 +9,11 @@ import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import type { ContractVariable } from "../../instrument-contract.ts";
 import type { Readings } from "../../data/session-data-store.ts";
 
-/** The extension whose variables a bare name means. */
-const OWN_EXTENSION = "jefferson";
+/**
+ * The extension whose variables a bare name means. It is the one home of that fact: the key builder
+ * below, the format language's own-name rule, and the registry's reserved prefix all read it.
+ */
+export const OWN_EXTENSION = "jefferson";
 
 /**
  * One half of the contract's union with the theme put back into `foreground`, so a provider's
