@@ -1985,7 +1985,7 @@ test("A custom instrument naming the notice", () => {
     `claude-opus-4 ${theme.style("Cache miss: 20k tokens re-billed (~$0.10)", { fg: "warning" })}`);
 });
 
-test("A format's $timed number", () => {
+test("A format's `$timed` number", () => {
   // The visible time is the number the format writes, counted from the notice's last change.
   const { configuration } = readWithProvider({
     instruments: { llm: { label: "", format: "$timed(notice, 8)" } },
@@ -2060,6 +2060,19 @@ test("A blank instrument hands no hide instant to the store", () => {
   };
   assert.equal(configuration.rows[0]!.cells[0]!.holder.current.render({ ...readings, sampledAt: 2_000 }, 80, fakeTheme()), "");
   assert.deepEqual(expired, []);
+});
+
+test("A timed piece whose text is empty hands no hide instant to the store", () => {
+  // The piece shows, but its text is the empty base name of `/`, so the instrument renders "" and
+  // there is nothing on screen to expire (design D11 point 3; task 3.5's empty-text boundary case).
+  const { configuration, expired } = readExpiring({
+    instruments: { llm: { label: "", format: "$timed(path, 5)" } },
+    rows: [[{ instrument: "llm" }]],
+  });
+  assert.equal(configuration.warning, undefined);
+  const readings: Readings = { ...seed, cwd: "/", sampledAt: 1_000 };
+  assert.equal(configuration.rows[0]!.cells[0]!.holder.current.render(readings, 80, fakeTheme()), "");
+  assert.deepEqual(expired, [], "a text of nothing has nothing to expire");
 });
 
 test("A document's own visible time", () => {
@@ -2900,4 +2913,3 @@ test("formats over a provider's variable that is not composed", () => {
   assert.equal(firstText(late.configuration), DEFAULT_CELL_TEXT);
   assert.equal(late.configuration.rows[1]?.cells[0]?.holder.current.render(seed, 80, fakeTheme()), "Path: pi-jefferson");
 });
-

@@ -185,13 +185,16 @@ export function createSessionDataStore(options: {
       const context = contextUsage === undefined ? undefined : {
         tokens: contextUsage.tokens, percent: contextUsage.percent, window: contextUsage.contextWindow,
       };
-      if (context !== undefined) {
-        const previous = pulled.context;
-        if (previous === undefined || previous.tokens !== context.tokens) instants.contextTokens = sampledAt;
-        if (previous === undefined || previous.window !== context.window) instants.contextWindow = sampledAt;
-        if (previous === undefined || previous.percent !== context.percent) instants.contextPercent = sampledAt;
-        pulled.context = context;
-      }
+      // Unknown is a value too, so a usage that goes unknown, or comes back from it, is a change.
+      const previousContext = pulled.context;
+      const contextChanged = (key: "tokens" | "window" | "percent"): boolean =>
+        previousContext === undefined || context === undefined
+          ? previousContext !== context
+          : previousContext[key] !== context[key];
+      if (contextChanged("tokens")) instants.contextTokens = sampledAt;
+      if (contextChanged("window")) instants.contextWindow = sampledAt;
+      if (contextChanged("percent")) instants.contextPercent = sampledAt;
+      pulled.context = context;
       const totals = scanCache.totals;
       const previousTotals = pulled.totals;
       if (previousTotals === undefined || previousTotals.input !== totals.input) instants.inputTokens = sampledAt;

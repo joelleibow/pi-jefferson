@@ -625,7 +625,7 @@ test("disposal clears the pending repaint, and a message after it takes no notic
 // Group 1: one last-change instant per reading (design D11 point 1, spec "A timed datum carries the
 // instant its value last changed").
 
-test("S10a a status changed in place in the host's map stamps the statuses' instant", () => {
+test("S10a A status changed in place", () => {
   const statuses = new Map([["job", "running"]]);
   const timer = clock();
   const { store } = newStore(seed, { now: timer.now, schedule: timer.schedule });
@@ -640,7 +640,7 @@ test("S10a a status changed in place in the host's map stamps the statuses' inst
   assert.equal(store.sample().instants.statuses, 60_000, "a value read again unchanged keeps its instant");
 });
 
-test("S10b one number of a reading changes and the other keeps its instant", () => {
+test("S10b One number of a reading changes", () => {
   const timer = clock();
   const { store, host } = newStore(seed, { now: timer.now, schedule: timer.schedule });
   assert.equal(store.sample().instants.contextTokens, 0);
@@ -651,6 +651,25 @@ test("S10b one number of a reading changes and the other keeps its instant", () 
   const changed = store.sample();
   assert.equal(changed.instants.contextTokens, 5_000, "the token count changed");
   assert.equal(changed.instants.contextWindow, 0, "the window did not");
+});
+
+test("A pulled value that goes unknown and returns stamps each change", () => {
+  // An unknown value is a value: the instant is when the store first held its current one, so a
+  // count that goes unknown and comes back unchanged counts from its return (design D11 point 1).
+  const timer = clock();
+  const { store, host } = newStore(seed, { now: timer.now, schedule: timer.schedule });
+  timer.move(1_000);
+  assert.equal(store.sample().instants.contextTokens, 1_000, "the first known count");
+  timer.move(1_000);
+  host.contextUsage = undefined;
+  const unknown = store.sample().instants;
+  assert.deepEqual([unknown.contextTokens, unknown.contextWindow, unknown.contextPercent], [2_000, 2_000, 2_000],
+    "known to unknown is a change");
+  timer.move(1_000);
+  host.contextUsage = seed.contextUsage;
+  const back = store.sample().instants;
+  assert.deepEqual([back.contextTokens, back.contextWindow, back.contextPercent], [3_000, 3_000, 3_000],
+    "unknown to the same numbers is a change");
 });
 
 test("S10c a model selection stamps the model's instant, and a repeat keeps it", () => {
@@ -666,7 +685,7 @@ test("S10c a model selection stamps the model's instant, and a repeat keeps it",
   assert.equal(store.sample().instants.model, 100, "an unchanged value keeps its instant");
 });
 
-test("S10d the store still holds a notice past its time, with the instant it arrived at", () => {
+test("S10d The instant passes", () => {
   const { store, timer } = newNoticeStore({ entries: [previousEntry()] });
   store.messageEnded(noticeMessage(), 0);
   timer.move(60_000);
@@ -719,7 +738,7 @@ test("a reading the host never supplies keeps its creation instant", () => {
 // The one pending repaint: `expireAt` collects, `rendered` commits (design D11 point 3, spec "The
 // store requests one repaint at a timed datum's instant").
 
-test("S11a one collected instant arms one callback, and firing it requests one repaint", () => {
+test("S11a One repaint at the instant", () => {
   const { store, timer, repaints } = newNoticeStore();
   store.expireAt(5_000);
   store.rendered();
@@ -730,7 +749,7 @@ test("S11a one collected instant arms one callback, and firing it requests one r
   assert.equal(timer.pending(), 0, "and the handle is spent");
 });
 
-test("S11b a render that collected nothing cancels the pending repaint", () => {
+test("S11b No timed datum, no timer", () => {
   const { store, timer } = newNoticeStore();
   store.expireAt(5_000);
   store.rendered();
@@ -739,7 +758,7 @@ test("S11b a render that collected nothing cancels the pending repaint", () => {
   assert.equal(timer.pending(), 0, "nothing is showing, so nothing is pending");
 });
 
-test("S11c an early fire re-arms for the time left and requests nothing", () => {
+test("S11c An early fire", () => {
   const { store, timer, repaints } = newNoticeStore();
   store.expireAt(5_000);
   store.rendered();

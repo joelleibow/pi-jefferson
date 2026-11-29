@@ -917,7 +917,7 @@ test("The label of a format whose only content hid", () => {
   assert.equal(rendered(llm, "$timed(notice, 10)", { label: "Notice:", readings: past }), "");
 });
 
-test("A known empty value keeps the label", () => {
+test("S6d A known empty value keeps the label", () => {
   // The pin CR9-1 guards: `$path` is known and empty, and no timed piece hid, so the label stays.
   assert.equal(rendered("path", "$path", { label: "Path:", readings: { ...seed, cwd: "/" } }), "Path: ");
 });
@@ -932,6 +932,14 @@ test("A hidden piece between two that show", () => {
   const past = { ...seed, notice: engineNotice, sampledAt: 8_000 } as Readings;
   assert.equal(rendered(llm, "$model $timed(notice, 8) $provider", { label: "LLM:", readings: past }),
     "LLM: claude-opus-4  anthropic", "the two spaces as written");
+});
+
+test("A hidden piece trims only the literal at the content's edge", () => {
+  // The whitespace the piece leaves goes, and the whitespace between two literals that render stays.
+  const theme = fakeTheme();
+  const past = { ...seed, notice: engineNotice, sampledAt: 8_000 } as Readings;
+  assert.equal(rendered(llm, "$model a b|dim $timed(notice, 8)", { readings: past }),
+    `claude-opus-4 a ${theme.style("b", { dim: true })}`);
 });
 
 test("Literal text beside a hidden piece at an edge", () => {
