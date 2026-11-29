@@ -764,11 +764,11 @@ function normalizeDocument(
 
   const { configured } = readInstruments(doc.instruments, source, reading, check);
   const binding = instrumentBindings(check, source.variable, source.expireAt, configured);
-  // Every name a placed instrument's formats write, gathered as the cells bind: the read's notice
-  // gate is a function of the placed formats, and running it here is what keeps the gate and the
-  // placement from disagreeing (design D10).
-  const names: string[] = [];
-  /** Each declaration's bound names, for the join's hook: `bind` hands back the contained form. */
+  /**
+   * Every name a placed instrument's formats write, gathered as the cells bind: the read's notice
+   * gate and the join's hook both read this one map, and gathering the names here is what keeps the
+   * gate and the placement from disagreeing (design D10). `bind` hands back the contained form.
+   */
   const boundNames = new Map<string, readonly string[]>();
   // Every instrument whose formats name an extension's variable is bound through the outer boundary,
   // at the reader's bind and the join's alike, so neither moment can miss it; Jefferson's own
@@ -776,7 +776,6 @@ function normalizeDocument(
   const bind: BindInstrument = declaration => {
     const bound = binding(declaration);
     boundNames.set(declaration.name, bound.names);
-    for (const name of bound.names) if (!names.includes(name)) names.push(name);
     return bound.namespaces.length === 0
       ? bound
       : containProvided(bound, bound.namespaces, fault => source.report(fault));
@@ -786,7 +785,7 @@ function normalizeDocument(
     : rawRows.map((raw, index) => normalizeRow(raw, index, reading, bind, source));
   // The placed formats decide it, the default row's included, and a held instrument counts only
   // when the join binds it: an instrument no row places never opens the notice path (design D10).
-  const namesNotice = names.includes(NOTICE_VARIABLE);
+  const namesNotice = [...boundNames.values()].some(names => names.includes(NOTICE_VARIABLE));
   // Only now, with the whole document normalized: a rejected read registers no watch and reports no
   // fault, so a settings fault found above is delivered only for a document that installs.
   for (const fault of reading.faults) source.report(fault);

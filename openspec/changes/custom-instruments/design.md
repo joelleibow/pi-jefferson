@@ -131,10 +131,10 @@ because the resolution applies the timed piece the format parsed.
   leaves the helper's `notices.named` at 0; the same document with
   `"rows": [[{"instrument": "taiknr.savings"}]]` leaves it at 1. The session harness cannot carry this:
   its `subscriptions` is a slice taken at `session_start` (`tests/session-harness.ts`).
-- **`tests/jefferson.test.ts`, the export pin:** its rows change for four files:
+- **`tests/jefferson.test.ts`, the export pin:** its rows change for five files:
   `components/visuals/timed.ts` (`expiresAt` and `timed`), `format.ts` (without
-  `namesJeffersonComposed`), `components/instruments/notice.ts` (without `NOTICE_SECONDS`) and
-  `shipped.ts` (without `NOTICE_GATE`).
+  `namesJeffersonComposed`), `components/instruments/notice.ts` (without `NOTICE_SECONDS`),
+  `shipped.ts` (without `NOTICE_GATE`), and `data/session-data-store.ts` (with `INSTANT_NAMES`).
 - **`tests/configuration-source.ts`:** gains `expired` (every instant `expireAt` received, in order),
   `notices.named` (a `noticeNamed` count), and drops `noticeGate`.
 - **New `tests/clock.ts`:** `clock()`, moved verbatim from `tests/session-data-store.test.ts`.

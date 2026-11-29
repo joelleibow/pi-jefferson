@@ -96,6 +96,8 @@ part 1's; this part adds and changes only what is listed here.
     (3.9), and loses `noticeGate` (3.9).
   - `Configuration` loses `noticeSeconds` and gains `namesNotice: boolean` (3.9).
 - `data/session-data-store.ts`
+  - `INSTANT_NAMES`, the one list of `InstantName`, whose members are the key set of
+    `Readings.instants` (1.1).
   - `SessionDataStore` gains `expireAt(instant: number): void` and `rendered(): void` (group 1).
   - `Readings` gains `instants` (1.2); its `notice` becomes `readonly notice?: Notice`, and `Timed` is
     deleted (3.7). The options lose `noticeSeconds`.
@@ -207,7 +209,7 @@ print("\n".join(misses)); sys.exit(1 if misses else 0)
 | A hidden piece at the front | 3.4 | A hidden piece at the front |
 | A hidden piece between two that show | 3.4 | A hidden piece between two that show |
 | **A document defines a custom instrument** | 2.11 | `tests/configuration.test.ts` |
-| The card's instrument | 2.11 | The card's instrument |
+| The card's instrument | 2.11 | S3 The card's instrument |
 | A definition with no format | 2.11 | S8a A definition with no format |
 | One definition, two rows | 2.11, 2.12 | One definition, two rows |
 | A name a shipped instrument has | 2.12 | A name a shipped instrument has |

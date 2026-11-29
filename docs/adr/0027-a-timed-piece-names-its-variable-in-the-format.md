@@ -33,7 +33,7 @@ Joel's 2026-11-30 rulings replaced the shape: *"another visual that has the abil
 
 ## Consequences
 
-- A footer can show one datum for a time in any instrument it likes: `$timed(notice, 8)` beside `$model`, `$timed(path, 5)` after a directory change, two instruments hiding the same datum in one render.
+- A footer can show one datum for a time in any instrument it likes: `$timed(notice, 8)` beside `$model`, `$timed(model, 5)` after a model switch, two instruments hiding the same datum in one render.
 - A format that names `$notice` without a timed piece shows the notice until a newer one replaces it, and text written beside a timed piece stays and shows before any notice arrives. Both are accepted: only a timed piece has a time.
 - A document that sets `"seconds"` on `notice` is refused for an option the declaration does not have, so the upgrade is one edit per file and [Notices](../notices.md#how-long-it-shows) carries the replacement spelling.
 - Splitting the rule left two homes on purpose: the store holds instants and commits a repaint, the visual compares, and the format language is the only place that decides which pieces show.

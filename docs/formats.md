@@ -126,7 +126,7 @@ The filled part takes the colour your settings give the fill: the theme's `warni
 
 ## The timed piece
 
-`$timed(name, seconds)` shows the variable it names for `seconds`, counted from the moment that variable's value changed, and then hides it. `$timed(notice, 8)` shows the notice for eight seconds; `$timed(path, 5)` shows the directory's name for five seconds after you change directory. Any of [Jefferson's variables](instruments.md#the-shared-variables) may be timed, and any instrument may write one.
+`$timed(name, seconds)` shows the variable it names for `seconds`, counted from the moment that variable's value changed, and then hides it. `$timed(notice, 8)` shows the notice for eight seconds; `$timed(model, 5)` shows the model for five seconds after you switch model. Any of [Jefferson's variables](instruments.md#the-shared-variables) may be timed, and any instrument may write one.
 
 The seconds are a whole number from 1 to 60, written with no leading zero, after one comma and one space. Nothing else goes between the parentheses: no second name, no second number, and no `|` inside them.
 

@@ -530,6 +530,8 @@ export function resolveFormat(
   for (const [index, segment] of segments.entries()) {
     if (segment.kind === "timed") timedPieces.set(index, timedPiece(segment));
   }
+  /** Whether this render hid a segment's text, which only a timed piece can do. */
+  const hidden = (index: number): boolean => segments[index]!.kind === "timed" && timedPieces.get(index) === undefined;
   // The text a variable arrived as, before any modifier changed it: the colour reads this one.
   const arrived = segments.map((segment, index) => {
     if (segment.kind === "bar") return "";
@@ -539,13 +541,12 @@ export function resolveFormat(
   });
   /** One segment's text before styling, with each modifier applied in the order the format writes it. */
   const texts = segments.map((segment, index) => {
-    if (segment.kind === "bar" || segment.kind === "timed" && timedPieces.get(index) === undefined) return "";
+    if (segment.kind === "bar" || hidden(index)) return "";
     return segment.modifiers.reduce((piece, modifier) => "mutate" in modifier ? modifier.mutate(piece) : piece, arrived[index]!);
   });
   // The content is every segment after the label, and a hidden piece's two rules are about it alone
   // (design D11 (a), (b)). A format with no timed piece in its content keeps every byte it had.
   const content = segments.map((_, index) => index).slice(options.labelCount);
-  const hidden = (index: number): boolean => segments[index]!.kind === "timed" && timedPieces.get(index) === undefined;
   if (content.some(index => segments[index]!.kind === "timed")) {
     /** One edge: drop the whitespace a hidden piece left there, one literal at a time. */
     const trimEdge = (order: readonly number[], trim: (text: string) => string): void => {
@@ -581,7 +582,7 @@ export function resolveFormat(
   }
   const text = segments.map((segment, index) => {
     if (segment.kind === "bar") return drawn;
-    if (segment.kind === "timed" && timedPieces.get(index) === undefined) return "";
+    if (hidden(index)) return "";
     const merged = mergedStyle(style, segment.modifiers);
     // The format's own colour is the strongest, so the variable's foreground is asked only for a
     // piece the format does not colour: a provider's colour the user's format covers never runs,
