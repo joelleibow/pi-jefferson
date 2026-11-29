@@ -1763,7 +1763,7 @@ function readWithProvider(
   return { configuration: readConfiguration(source), reported, registry, source };
 }
 
-test("S1a a retired name rejects the document and names the variable", () => {
+test("S1a A retired name", () => {
   rejected({ instruments: { thinking: { format: "$level" } } },
     '"thinking"\'s format names a variable Jefferson does not provide: "$level"');
 });
@@ -1979,6 +1979,61 @@ test("The bar's number beside the text", () => {
   assert.equal(visibleWidth(drawn), 80);
 });
 
+test("A threshold whose own format draws the bar", () => {
+  // A bar in a threshold's own format is a bar the instrument has, so the document is accepted and
+  // that state decides whether the cell fills. The spec's input, with the readings the two states
+  // need: below 70 the top level draws no bar, and from 70 the threshold's format does (design D6).
+  const configuration = readDocument({
+    instruments: {
+      context: {
+        label: "",
+        format: "$contextPercent",
+        thresholds: [{ activeAt: 70, format: "$contextPercent $bar(contextPercent)" }],
+      },
+    },
+    rows: [[{ instrument: "context" }], [{ instrument: "path" }]],
+  });
+  assert.equal(configuration.warning, undefined, "the document is accepted");
+  const cell = configuration.rows[0]!.cells[0]!;
+  const below: Readings = { ...seed, contextUsage: { tokens: 86400, percent: 43.2, contextWindow: 200000 } };
+  const from70: Readings = { ...seed, contextUsage: { tokens: 172000, percent: 86, contextWindow: 200000 } };
+  assert.equal(cell.holder.current.fills(below), false, "below 70 the top level's format draws no bar");
+  assert.equal(cell.holder.current.render(below, 40, fakeTheme()), "43.2%");
+  assert.equal(cell.holder.current.fills(from70), true, "from 70 the threshold's format draws the bar");
+  const drawn = stripTerminalSequences(cell.holder.current.render(from70, 40, fakeTheme()));
+  assert.equal(drawn, "86.0% " + "█".repeat(29) + "░".repeat(5), "the bar takes the columns the prose leaves");
+  assert.equal(configuration.rows[1]?.cells.map(cellText).join(""), "Path: pi-jefferson");
+});
+
+test("Two distinct bar arguments across states", () => {
+  // One instrument draws one bar, whichever of its formats names it: a second argument is refused,
+  // and the warning names the argument the second state wrote (design D6, D8; D13's `second-bar`).
+  rejected({
+    instruments: {
+      context: {
+        format: "$contextPercent $bar(contextPercent)",
+        thresholds: [{ activeAt: 70, format: "$contextPercent $bar(contextTokens)" }],
+      },
+    },
+  }, 'instrument "context" draws two bars: $bar(contextTokens)');
+
+  // A provided instrument's two arguments refuse it alone: its declaration draws one and the
+  // document's threshold the other, so the instrument renders blank and its sibling renders.
+  const { configuration, reported } = readWithProvider({
+    instruments: { "taiknr.usage": { thresholds: [{ activeAt: 70, format: "Used $bar(taiknr.saved)" }] } },
+    rows: [[{ instrument: "taiknr.usage" }], [{ instrument: "path" }]],
+  }, { taiknr: { saved: { text: () => "$4.10", number: () => 10 }, pct: { text: () => "50%", number: () => 50 } } }, [
+    { name: "taiknr.usage", defaultFormat: "Used $bar(taiknr.pct)", options: [...FOUNDATIONAL_OPTIONS, "thresholds"] },
+  ]);
+  assert.deepEqual(configuration.rows[0]?.cells.map(cellText), [DEFAULT_CELL_TEXT]);
+  assert.deepEqual(configuration.rows[1]?.cells.map(cellText), ["Path: pi-jefferson"]);
+  assert.deepEqual(reported, [{
+    scope: "taiknr.usage",
+    kind: "second-bar",
+    part: '"taiknr.usage" draws two bars: $bar(taiknr.saved)',
+  }]);
+});
+
 // ---- The join, and the read's one provider-dependent check (tasks 4.1 and 4.5) -------------------
 
 /** A document read with no provider registered, so whatever it names waits for one. */
@@ -2027,6 +2082,21 @@ test("The extension not yet registered", () => {
   assert.deepEqual(configuration.pendingNamespaces, [{ written: "model", extension: "taiknr" }]);
   assert.equal(acceptedWarning("/x", configuration.unknownNames, configuration.pendingNamespaces),
     'pi-jefferson: /x "model" names taiknr, which has not registered');
+});
+
+test("The extension's registration is refused", () => {
+  // A refused registration registers nothing, so the placed instrument stays blank and the startup
+  // warning names it, beside the refusal's own warning, which the listener raises (design D12).
+  const { configuration } = readAwaiting({
+    instruments: { "taiknr.savings": { format: "$taiknr.saved" } },
+    rows: [[{ instrument: "taiknr.savings" }], [{ instrument: "path" }]],
+  });
+  assert.equal(configuration.warning, undefined, "the document itself is accepted");
+  assert.equal(firstText(configuration), DEFAULT_CELL_TEXT, "the instrument stays blank");
+  assert.equal(configuration.rows[1]?.cells[0]?.holder.current.render(seed, 80, fakeTheme()), "Path: pi-jefferson",
+    "and the rest of the document renders");
+  assert.match(acceptedWarning("/x", configuration.unknownNames, configuration.pendingNamespaces) ?? "",
+    /row 1: "taiknr.savings" is not a known instrument/);
 });
 
 test("A dot and a name after it", () => {
@@ -2268,6 +2338,23 @@ test("A provided instrument without a bar", () => {
     kind: "option-without-format",
     part: '"taiknr.usage"\'s thresholds need a bar; it renders blank',
   }]);
+
+  // Registering after the read: the join judges the same list and refuses that instrument alone.
+  const late = readAwaiting({
+    instruments: { "taiknr.usage": { thresholds: [] } },
+    rows: [[{ instrument: "taiknr.usage" }], [{ instrument: "path" }]],
+  });
+  assert.equal(firstText(late.configuration), DEFAULT_CELL_TEXT, "held while nothing is registered");
+  late.registry.accept("taiknr", { saved: { text: () => "$4.10" } }, [
+    { name: "taiknr.usage", defaultFormat: "$taiknr.saved", options: [...FOUNDATIONAL_OPTIONS, "thresholds"] },
+  ]);
+  assert.deepEqual(late.reported, [{
+    scope: "taiknr.usage",
+    kind: "option-without-format",
+    part: '"taiknr.usage"\'s thresholds need a bar; it renders blank',
+  }], "the same sentence, whichever load order");
+  assert.equal(firstText(late.configuration), DEFAULT_CELL_TEXT, "and the instrument stays on the fallback");
+  assert.equal(late.configuration.rows[1]?.cells[0]?.holder.current.render(seed, 80, fakeTheme()), "Path: pi-jefferson");
 });
 
 test("A provided instrument's formats over Jefferson's variables", () => {
@@ -2345,6 +2432,21 @@ test("A second composed variable from a provider", () => {
     kind: "second-composed",
     part: 'instrument "notice" names two composed variables: $taiknr.state',
   }]);
+
+  // The after order: held while taiknr is pending, refused by the join with the same sentence.
+  const late = readAwaiting({
+    instruments: { notice: { format: "$notice $taiknr.state" } },
+    rows: [[{ instrument: "notice" }], [{ instrument: "path" }]],
+  });
+  assert.equal(firstText(late.configuration), DEFAULT_CELL_TEXT);
+  late.registry.accept("taiknr", composedProvider, []);
+  assert.deepEqual(late.reported, [{
+    scope: "jefferson.default.notice",
+    kind: "second-composed",
+    part: 'instrument "notice" names two composed variables: $taiknr.state',
+  }]);
+  assert.equal(firstText(late.configuration), DEFAULT_CELL_TEXT, "the notice instrument stays on the fallback");
+  assert.equal(late.configuration.rows[1]?.cells[0]?.holder.current.render(seed, 80, fakeTheme()), "Path: pi-jefferson");
 });
 
 test("formats over a provider's variable that is not composed", () => {
@@ -2357,6 +2459,18 @@ test("formats over a provider's variable that is not composed", () => {
   assert.deepEqual(configuration.rows[1]?.cells.map(cell => cell.holder.current.render(seed, 80, fakeTheme())),
     ["Path: pi-jefferson"]);
   assert.deepEqual(reported.map(fault => fault.kind), ["option-without-format"]);
+
+  // The after order: held while the provider is pending, refused by the join once it registers.
+  const late = readAwaiting({
+    instruments: { model: { format: "$taiknr.saved", formats: { miss: "x" } } },
+    rows: [[{ instrument: "model" }], [{ instrument: "path" }]],
+  });
+  assert.equal(firstText(late.configuration), DEFAULT_CELL_TEXT);
+  late.registry.accept("taiknr", composedProvider, []);
+  assert.deepEqual(late.reported.map(fault => fault.kind), ["option-without-format"],
+    "the same refusal, whichever load order");
+  assert.equal(firstText(late.configuration), DEFAULT_CELL_TEXT);
+  assert.equal(late.configuration.rows[1]?.cells[0]?.holder.current.render(seed, 80, fakeTheme()), "Path: pi-jefferson");
 });
 
 // ---- `$notice` stays with the notice instrument (task 5.7) ---------------------------------------
@@ -2393,6 +2507,23 @@ test("A provided instrument's format naming the notice", () => {
     kind: "notice-outside",
     part: '"taiknr.savings"\'s format names $notice, which only the notice instrument shows; it renders blank',
   }]);
+
+  // The after order: the instrument waits for its own name, and the join refuses it alone.
+  const late = readAwaiting({
+    instruments: { "taiknr.savings": { format: "$notice" } },
+    rows: [[{ instrument: "taiknr.savings" }], [{ instrument: "path" }]],
+  });
+  assert.equal(firstText(late.configuration), DEFAULT_CELL_TEXT);
+  late.registry.accept("taiknr", { saved: { text: () => "$4.10" } }, [
+    { name: "taiknr.savings", defaultFormat: "Savings: $taiknr.saved", options: FOUNDATIONAL_OPTIONS },
+  ]);
+  assert.deepEqual(late.reported, [{
+    scope: "taiknr.savings",
+    kind: "notice-outside",
+    part: '"taiknr.savings"\'s format names $notice, which only the notice instrument shows; it renders blank',
+  }]);
+  assert.equal(firstText(late.configuration), DEFAULT_CELL_TEXT, "the instrument stays on the fallback");
+  assert.equal(late.configuration.rows[1]?.cells[0]?.holder.current.render(seed, 80, fakeTheme()), "Path: pi-jefferson");
 });
 
 test("The notice instrument's own formats", () => {
@@ -2449,4 +2580,21 @@ test("A provided instrument naming the notice beside its composed variable", () 
     kind: "notice-outside",
     part: '"taiknr.status"\'s format names $notice, which only the notice instrument shows; it renders blank',
   }]);
+
+  // The after order: the notice wins over the second composed variable, from the join as at the read.
+  const late = readAwaiting({
+    instruments: { "taiknr.status": { format: "$notice $taiknr.state" } },
+    rows: [[{ instrument: "taiknr.status" }], [{ instrument: "path" }]],
+  });
+  assert.equal(firstText(late.configuration), DEFAULT_CELL_TEXT);
+  late.registry.accept("taiknr", composedProvider, [
+    { name: "taiknr.status", defaultFormat: "$taiknr.state", options: [...FOUNDATIONAL_OPTIONS, "formats"] },
+  ]);
+  assert.deepEqual(late.reported, [{
+    scope: "taiknr.status",
+    kind: "notice-outside",
+    part: '"taiknr.status"\'s format names $notice, which only the notice instrument shows; it renders blank',
+  }], "the notice, never the second composed variable");
+  assert.equal(firstText(late.configuration), DEFAULT_CELL_TEXT, "the instrument stays on the fallback");
+  assert.equal(late.configuration.rows[1]?.cells[0]?.holder.current.render(seed, 80, fakeTheme()), "Path: pi-jefferson");
 });
