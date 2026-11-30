@@ -2,8 +2,8 @@
  * The configuration reader: owns the extension's `pi-jefferson.json` surface.
  *
  * It resolves where the two documents live, then reads and parses the one that applies, reads the
- * `rows` list as rows of entries, applies the default row and the cells ceiling, and resolves each
- * cell's instrument at parse time through the source's registry. Every name a document writes is
+ * `rows` list as rows of instruments, applies the default row and the cells ceiling, and resolves
+ * each instrument at parse time through the source's registry. Every name a document writes is
  * normalized once here (design 5, 8; M12). A document it refuses renders the default row and warns;
  * that is the whole of its error handling.
  */
@@ -27,10 +27,24 @@ import {
 } from "./components/instruments/instrument-binding.ts";
 import type { InstrumentDeclaration } from "./components/instruments/instrument.ts";
 import { ALIGNMENTS, DISTRIBUTIONS, type Cell, type CellAlign, type Row } from "./components/row/row.ts";
+import type { ComposedSet } from "./instrument-contract.ts";
+import { splitVariableKey, type VariableLookup } from "./components/variables/variable.ts";
 import type { Fault } from "./faults.ts";
-import { foregroundCheck, parseFormat, validateStyle, type ForegroundCheck, type FormatSegment } from "./format.ts";
+import {
+  foregroundCheck,
+  inspectFormats,
+  namesJeffersonComposed,
+  parseFormat,
+  parsePlain,
+  providerNameFault,
+  validateStyle,
+  type ForegroundCheck,
+  type FormatSegment,
+  type Parsed,
+} from "./format.ts";
 import { isProvidedName, normalizeName } from "./registration.ts";
 import { readThresholds, type Threshold, type ThresholdFault } from "./thresholds.ts";
+import type { Readings } from "./data/session-data-store.ts";
 
 /** Whether a configuration value is one of `ALIGNMENTS`. */
 function isAlign(value: unknown): value is CellAlign {
@@ -51,12 +65,16 @@ export interface ConfigurationSource {
   theme: Theme;
   /** The declaration registered under a full name, or `undefined`. */
   resolve(name: string): InstrumentDeclaration | undefined;
+  /** What one variable's full name means: Jefferson's, an extension's, or a namespace not yet here. */
+  variable: VariableLookup;
   /** The declaration an entry renders when no registered name answers it: `blank`. */
   fallback: InstrumentDeclaration;
   /** The notice declaration's registered name, and the visible time it takes when unconfigured. */
   noticeGate: { name: string; seconds: number };
   /** Hold `apply` until the name registers, or until the install whose read asked is released. */
   watch(name: string, apply: (declaration: InstrumentDeclaration) => void): void;
+  /** Hold `apply` until the extension registers, or until that same install is released. */
+  watchExtension(extension: string, apply: () => void): void;
   /** Record a fault this read found, which the composition root delivers after startup completes. */
   report(fault: Fault): void;
 }
@@ -69,6 +87,14 @@ export interface UnknownName {
   normalized: string;
   /** The 1-based row that placed it: only a row's entry is reported, because only it renders blank. */
   row: number;
+}
+
+/** One namespace a placed instrument names that has not registered, and the instrument's spelling. */
+export interface PendingNamespace {
+  /** The spelling the document used for the instrument, which is the one the warning quotes. */
+  written: string;
+  /** The extension whose registration the instrument waits on. */
+  extension: string;
 }
 
 export interface Configuration {
@@ -87,6 +113,8 @@ export interface Configuration {
    * registry answers by the time startup completes and composes the rest (design 12).
    */
   unknownNames: readonly UnknownName[];
+  /** Every namespace a placed instrument names that had not registered when the document was read. */
+  pendingNamespaces: readonly PendingNamespace[];
   /** Set only when a present document could not be read or was rejected. */
   warning: string | undefined;
 }
@@ -108,35 +136,57 @@ const ROWS_FORM = '{"rows": [[{"instrument": "model"}]]}';
 /** A document the extension refused: the default row renders, none of it. */
 class RejectedConfiguration extends Error {}
 
-/** What one read gathers as it walks the document: the names nothing answered, and the holders a
- * late registration fills. */
+/** One settings object's values as the document wrote them, before any composed set is known. */
+interface ParsedSettings {
+  parsed?: Parsed;
+  style?: ThemeStyle;
+  label?: string;
+  fill?: ThemeStyle;
+  /** The kinds the state wrote, their texts raw: the set they are judged against comes later. */
+  rawFormats?: Record<string, string>;
+  /** The keys the state wrote, which the key policy judges once the inspector has answered. */
+  keys: readonly string[];
+}
+
+/** Which channel a fault takes: the whole document, or that instrument alone on the ledger. */
+type Channel = "document" | "instrument";
+
+/** One fault, on the channel it takes and with the kind the ledger dedupes it by. */
+interface Refusal {
+  readonly refuses: { readonly channel: Channel; readonly kind: string; readonly part: string };
+}
+
+/** What reading one instrument's settings answered. */
+type SettingsOutcome =
+  | Refusal
+  /** Held for the join: the namespaces it waits on, and the reader's share it already earned. */
+  | { readonly pending: readonly string[]; readonly seconds?: number; readonly overFour?: string }
+  | {
+    readonly settings: InstrumentSettings;
+    readonly seconds?: number;
+    readonly overFour?: string;
+  };
+
+/** What one read gathers as it walks the document. */
 interface Reading {
   unknownNames: UnknownName[];
   /** Each unresolved provided name, and every cell of this read that names it. */
   holders: Map<string, Array<Cell["holder"]>>;
-  /** Each provided block value whose instrument has not registered, for the watch to check then. */
+  /** Each held instrument's raw block value, keyed by full name. */
   held: Map<string, unknown>;
-  /** Each provided name whose settings were refused: its entries render the fallback instrument. */
+  /** Each held instrument's full name, the keys it waits on, and the spelling it was written with. */
+  waits: Map<string, Set<string>>;
+  writings: Map<string, string>;
+  /** Each name whose settings were refused: its entries render the fallback instrument. */
   refused: Set<string>;
+  /** Every namespace a placed instrument names that has not registered. */
+  pendingNamespaces: PendingNamespace[];
   /**
    * The settings faults found while the document normalized. They wait here, because a document a
    * later row or key rejects never installs, and a fault about it would be a warning about something
    * the user never had (the published rule is that only an accepted document's faults are reported).
    */
   faults: Fault[];
-}
-
-/** How one settings object's faults are worded: the top level's possessive, or a threshold's place. */
-interface FaultSentences {
-  /** A predicate the sentence's subject carries, as the top level writes it: `has a format …`. */
-  readonly predicate: (text: string) => never;
-  /**
-   * A sentence about one of the instrument's own keys, which the parser does not own: at the top
-   * level it keeps the whole-document rule's `instrument "<name>"'s …` (design.md:317-319).
-   */
-  readonly possessive: (text: string) => never;
-  /** The parser's own sentence whose meaning is forwarded, the top level keeping its possessive. */
-  readonly forwarded: (text: string) => never;
 }
 
 /**
@@ -160,238 +210,318 @@ function thresholdFaultSentence(subject: string, fault: ThresholdFault): string 
   }
 }
 
+/** The composed set one instrument's composed variable carries, or `undefined` when it names none. */
+function composedSetOf(composed: string | undefined, lookup: VariableLookup): ComposedSet<Readings> | undefined {
+  if (composed === undefined) return undefined;
+  const answer = lookup(composed);
+  return answer.kind === "known" ? answer.variable.composed : undefined;
+}
+
 /**
- * One settings object's values, parsed — the top level's or one threshold's — so a value inside a
- * threshold is checked exactly as the top level's is (design DEC-1, DEC-14). Only what the document
- * wrote comes back: the binding completes the top level's defaults, and a threshold that left a key
- * out takes the top level's.
+ * One instrument's settings, read on whichever channel it takes: the whole document for one of
+ * Jefferson's own, that instrument alone on the ledger for a provided one. The formats are parsed
+ * before the keys are checked, because the parse is what decides which keys the instrument supports
+ * (design D8, D12, D20; J1(b)).
  */
-function ownValues(
+function settingsFor(
   declaration: InstrumentDeclaration,
-  settings: Readonly<Record<string, unknown>>,
-  theme: Theme,
+  written: string,
+  raw: unknown,
+  source: ConfigurationSource,
   check: ForegroundCheck,
-  sentences: FaultSentences,
-): InstrumentSettings {
-  let segments: FormatSegment[] | undefined;
-  const format = settings.format;
-  if (format !== undefined) {
-    if (typeof format !== "string") sentences.predicate("has a format that is not a string");
-    try {
-      segments = parseFormat(declaration, format, check);
-    } catch (error) {
-      if (!(error instanceof Error)) throw error;
-      sentences.forwarded(error.message);
-    }
-  }
-  let label: string | undefined;
-  if (settings.label !== undefined) {
-    if (typeof settings.label !== "string") sentences.predicate("has a label that is not a string");
-    label = settings.label;
-  }
-  let style: ThemeStyle | undefined;
-  if (settings.style !== undefined) {
-    try {
-      style = validateStyle(settings.style, theme);
-    } catch (error) {
-      if (!(error instanceof Error)) throw error;
-      sentences.predicate(error.message);
-    }
-  }
-  let fill: ThemeStyle | undefined;
-  if (settings.fill !== undefined) {
-    try {
-      fill = validateStyle(settings.fill, theme, "fill");
-    } catch (error) {
-      if (!(error instanceof Error)) throw error;
-      sentences.predicate(error.message);
-    }
-  }
-  let formats: Record<string, FormatSegment[]> | undefined;
-  const declaredFormats = settings.formats;
-  if (declaredFormats !== undefined) {
-    if (typeof declaredFormats !== "object" || declaredFormats === null || Array.isArray(declaredFormats)) {
-      sentences.predicate("has formats that is not an object");
-    }
-    formats = {};
-    for (const [kind, text] of Object.entries(declaredFormats)) {
-      if (declaration.composed === undefined || !Object.hasOwn(declaration.composed.formats, kind)) {
-        sentences.possessive(`formats names a kind it does not carry: ${JSON.stringify(kind)}`);
-      }
-      if (typeof text !== "string") {
-        sentences.possessive(`formats has a kind whose format is not a string: ${JSON.stringify(kind)}`);
-      }
-      try {
-        formats[kind] = parseFormat(declaration, text, check, true);
-      } catch (error) {
-        if (!(error instanceof Error)) throw error;
-        sentences.forwarded(error.message);
-      }
-    }
-  }
-  return {
-    ...(segments === undefined ? {} : { segments }),
-    ...(style === undefined ? {} : { style }),
-    ...(label === undefined ? {} : { label }),
-    ...(formats === undefined ? {} : { formats }),
-    ...(fill === undefined ? {} : { fill }),
-  };
-}
+): SettingsOutcome {
+  const provided = isProvidedName(declaration.name);
+  const consequence = provided ? "; it renders blank" : "";
+  const quoted = JSON.stringify(written);
+  const subject = provided ? quoted : `instrument ${quoted}`;
 
-/** What a document says about its instruments: the binding's inputs, and the reader's own share. */
-interface InstrumentConfiguration {
-  /** Each declaration's parsed format, style, label and kind formats; a watch adds to it. */
-  configured: Map<string, ConfiguredInstrument>;
-  /** Each declaration's declared visible time, by name: the reader's share, never the binding's. */
-  declaredSeconds: ReadonlyMap<string, number>;
-}
+  const refuse = (channel: Channel, kind: string, part: string): Refusal =>
+    ({ refuses: { channel, kind, part } });
+  /** A sentence about one of the instrument's keys, on the place that wrote it. */
+  const say = (text: string, place = subject): string => `${place} ${text}${consequence}`;
+  /**
+   * An instrument's own key, which every path words as its possessive: the instrument's, or the
+   * place phrase's when a threshold wrote it (ADR 0015; design DEC-14).
+   */
+  const sayPossessive = (text: string, place = subject): string =>
+    `${place === subject ? `${subject}'s` : place} ${text}${consequence}`;
+  /** A sentence the parser wrote, forwarded whole after the instrument or the place it is about. */
+  const sayForwarded = (text: string, place = subject): string =>
+    `${place === subject ? `${quoted}'s` : place} ${text}${consequence}`;
 
-/**
- * Everything under a provided name's key — its shape, format, label, option, formats, variable,
- * modifier, style, fill and thresholds — checked against what its registration declared, or the one
- * part that refuses it. It runs when the document and the registration are both in hand, whichever
- * came second (design 13; J1(b)). A provided instrument takes the options its adapted declaration
- * lists: the foundational three, `formats` when it declares a composed set, and `thresholds` or
- * `fill` when it carries `bar` and names that option. The threshold rules are the reader's, which
- * this path hands its own per-value check as `check` (design DEC-1): one set of rules, two origins.
- */
-function checkProvidedSettings(
-  name: string, raw: unknown, declaration: InstrumentDeclaration, theme: Theme, check: ForegroundCheck,
-): { settings: ConfiguredInstrument; warning?: string } | { kind: string; part: string } {
-  const consequence = "; it renders blank";
-  const quoted = JSON.stringify(name);
   if (raw !== undefined && (typeof raw !== "object" || raw === null || Array.isArray(raw))) {
-    return { kind: "settings-shape", part: `${quoted} is configured with a value that is not an object${consequence}` };
+    return refuse(provided ? "instrument" : "document", "settings-shape", provided
+      ? say("is configured with a value that is not an object")
+      : `the instruments configuration for ${quoted} is not an object`);
   }
   const entry = (raw ?? {}) as Record<string, unknown>;
 
-  /**
-   * One settings object's values, parsed, or the fault that refuses it: the same check for the top
-   * level and for every threshold, carrying only what the document wrote (design DEC-1). `at` opens
-   * the sentence — the name at the top level, the place phrase inside a threshold.
-   */
-  const values = (
-    settings: Readonly<Record<string, unknown>>,
-    at: { readonly predicate: string; readonly forwarded: string },
-    allowed: readonly string[],
-  ): { settings: InstrumentSettings } | { kind: string; part: string } => {
-    /** One fault, worded as this path words it: its predicate after the subject. */
-    const refuse = (kind: string, text: string) => ({ kind, part: `${at.predicate} ${text}${consequence}` });
-    /** The parser's own sentence, forwarded whole: the top level keeps its possessive. */
-    const forwarded = (kind: string, text: string) => ({ kind, part: `${at.forwarded} ${text}${consequence}` });
-    for (const key of Object.keys(settings)) {
-      if (!allowed.includes(key)) {
-        return refuse("settings-option", `is configured with ${JSON.stringify(key)}, which the instrument does not declare`);
-      }
-    }
-    let segments: FormatSegment[] | undefined;
+  /** One settings object's values, parsed, or the fault that refuses it. */
+  const values = (settings: Readonly<Record<string, unknown>>, place: string): { values: ParsedSettings } | Refusal => {
+    const sentence = (text: string): string => say(text, place);
+    /**
+     * A value the settings carry: the two paths word it differently, and each keeps the sentence it
+     * has always written — the provided one says what the entry is configured with, and Jefferson's
+     * own says what its settings have.
+     */
+    const carries = (text: string): string => provided
+      ? say(`is configured with ${text}`, place)
+      : sentence(`has ${text}`);
+    let parsed: Parsed | undefined;
     const format = settings.format;
     if (format !== undefined) {
-      if (typeof format !== "string") return refuse("settings-format", "is configured with a format that is not a string");
+      if (typeof format !== "string") return refuse(provided ? "instrument" : "document", "settings-format", carries("a format that is not a string"));
       try {
-        segments = parseFormat(declaration, format, check);
+        parsed = parseFormat(source.variable, format, check);
       } catch (error) {
         if (!(error instanceof Error)) throw error;
-        // The table separates a format naming a variable the instrument lacks from one the language
-        // refuses for another reason; the parse error is the only place that difference is visible.
-        // Every other fault forwards the parser's own sentence, so the offending name reads alike
-        // wherever it is reached (design, "One refusal message, owned by the parser and forwarded by
-        // every path").
-        const variable = /names a variable it does not declare: (".*")$/.exec(error.message)?.[1];
-        return variable === undefined
-          ? forwarded("settings-parse", error.message)
-          : refuse("settings-variable", `is configured with a format naming ${variable}, which the instrument does not declare`);
+        return refuse(provided ? "instrument" : "document", "settings-parse", sayForwarded(error.message, place));
       }
     }
     let label: string | undefined;
     if (settings.label !== undefined) {
-      if (typeof settings.label !== "string") return refuse("settings-label", "is configured with a label that is not a string");
+      if (typeof settings.label !== "string") return refuse(provided ? "instrument" : "document", "settings-label", carries("a label that is not a string"));
       label = settings.label;
     }
     let style: ThemeStyle | undefined;
     if (settings.style !== undefined) {
       try {
-        style = validateStyle(settings.style, theme);
-      } catch {
-        return refuse("settings-style", "is configured with a style Jefferson cannot use");
+        style = validateStyle(settings.style, source.theme);
+      } catch (error) {
+        if (!(error instanceof Error)) throw error;
+        return refuse(provided ? "instrument" : "document", "settings-style",
+          provided ? say("is configured with a style Jefferson cannot use", place) : sentence(error.message));
       }
     }
     let fill: ThemeStyle | undefined;
     if (settings.fill !== undefined) {
       try {
-        fill = validateStyle(settings.fill, theme, "fill");
-      } catch {
-        return refuse("settings-fill", "is configured with a fill Jefferson cannot use");
+        fill = validateStyle(settings.fill, source.theme, "fill");
+      } catch (error) {
+        if (!(error instanceof Error)) throw error;
+        return refuse(provided ? "instrument" : "document", "settings-fill",
+          provided ? say("is configured with a fill Jefferson cannot use", place) : sentence(error.message));
       }
     }
-    // The composed set's kinds, checked as the whole-document rule checks Jefferson's own: shape, the
-    // kind it names, the text's type, then the parse — each refusing only this instrument (J1(b)).
-    let formats: Record<string, FormatSegment[]> | undefined;
-    const declaredFormats = settings.formats;
-    if (declaredFormats !== undefined) {
-      if (typeof declaredFormats !== "object" || declaredFormats === null || Array.isArray(declaredFormats)) {
-        return refuse("settings-formats", "is configured with formats that is not an object");
+    let rawFormats: Record<string, string> | undefined;
+    const formats = settings.formats;
+    if (formats !== undefined) {
+      if (typeof formats !== "object" || formats === null || Array.isArray(formats)) {
+        return refuse(provided ? "instrument" : "document", "settings-formats", carries("formats that is not an object"));
       }
-      formats = {};
-      const carried = declaration.composed?.formats;
-      for (const [kind, text] of Object.entries(declaredFormats)) {
-        if (carried === undefined || !Object.hasOwn(carried, kind)) {
-          return refuse("settings-formats-kind", `is configured with a formats kind ${JSON.stringify(kind)}, which the instrument does not carry`);
-        }
+      rawFormats = {};
+      for (const [kind, text] of Object.entries(formats)) {
         if (typeof text !== "string") {
-          return refuse("settings-formats-string", `is configured with a formats kind ${JSON.stringify(kind)} whose format is not a string`);
+          return refuse(provided ? "instrument" : "document", "settings-formats-string", provided
+            ? sentence(`is configured with a formats kind ${JSON.stringify(kind)} whose format is not a string`)
+            : sayPossessive(`formats has a kind whose format is not a string: ${JSON.stringify(kind)}`, place));
         }
-        try {
-          formats[kind] = parseFormat(declaration, text, check, true);
-        } catch {
-          return refuse("settings-formats-parse", `is configured with a formats kind ${JSON.stringify(kind)} whose format Jefferson cannot parse`);
-        }
+        rawFormats[kind] = text;
       }
     }
     return {
-      settings: {
-        ...(segments === undefined ? {} : { segments }),
+      values: {
+        ...(parsed === undefined ? {} : { parsed }),
         ...(style === undefined ? {} : { style }),
         ...(label === undefined ? {} : { label }),
-        ...(formats === undefined ? {} : { formats }),
         ...(fill === undefined ? {} : { fill }),
+        ...(rawFormats === undefined ? {} : { rawFormats }),
+        keys: Object.keys(settings),
       },
     };
   };
 
-  const top = values(entry, { predicate: quoted, forwarded: `${quoted}'s` }, declaration.options);
-  if ("part" in top) return top;
-  // The reader's own faults take this path's sentences; the place phrase opens each one.
-  let thresholds: readonly Threshold<InstrumentSettings>[] | undefined;
+  const top = values(entry, subject);
+  if ("refuses" in top) return top;
+  // `seconds` is the reader's share, never the binding's, and it is judged only at the top level.
+  const seconds = entry.seconds;
+  if (seconds !== undefined
+    && (typeof seconds !== "number" || !Number.isInteger(seconds) || seconds < 1 || seconds > 60)) {
+    return refuse(provided ? "instrument" : "document", "settings-seconds", say(`seconds must be a whole number from 1 to 60: ${JSON.stringify(seconds)}`));
+  }
+
+  // Every written threshold is judged in the order it was written, its own values parsed first.
+  let honoured: readonly Threshold<ParsedSettings>[] | undefined;
   let overFour: string | undefined;
   if (entry.thresholds !== undefined) {
-    const allowed = declaration.options.filter(option => option !== "thresholds");
-    const read = readThresholds<InstrumentSettings, { kind: string; part: string }>(
-      entry.thresholds, quoted,
+    const read = readThresholds<ParsedSettings, Refusal>(
+      entry.thresholds, provided ? quoted : subject,
       (settings, position) => {
-        const place = thresholdPlace(quoted, position);
-        const parsed = values(settings, { predicate: place, forwarded: place }, allowed);
-        return "part" in parsed ? { refused: parsed } : { settings: parsed.settings };
+        const place = thresholdPlace(provided ? quoted : subject, position);
+        const read = values(settings, place);
+        return "refuses" in read ? { refused: read } : { settings: read.values };
       },
     );
     if ("fault" in read) {
-      // The reader's own faults keep the own path's predicate after this path's subject; only a
-      // value that is not a list takes this path's `is configured with` form, as `formats` does.
-      const sentence = read.fault.kind === "settings-thresholds"
+      const sentence = read.fault.kind === "settings-thresholds" && provided
         ? `${quoted} is configured with thresholds that is not a list`
-        : thresholdFaultSentence(quoted, read.fault);
-      return { kind: read.fault.kind, part: `${sentence}${consequence}` };
+        : thresholdFaultSentence(provided ? quoted : subject, read.fault);
+      return refuse(provided ? "instrument" : "document", read.fault.kind, `${sentence}${consequence}`);
     }
     if ("refused" in read) return read.refused;
-    thresholds = read.honoured;
+    honoured = read.honoured;
     overFour = read.overFour;
   }
+
+  // Every state's format, parsed: the top level's written one or the declaration's default, and each
+  // threshold's own where it wrote one, else the top level's (design D8's "an instrument's formats").
+  const defaultParsed = parseFormat(source.variable, declaration.defaultFormat, check);
+  const topParsed = top.values.parsed ?? defaultParsed;
+  const states: Parsed[] = [topParsed,
+    ...(honoured ?? []).map(threshold => threshold.settings.parsed ?? topParsed)];
+  const inspected = inspectFormats(states, source.variable);
+  // The extensions an instrument's formats name, read from the names and not the inspector's answer:
+  // an answer that refuses still names them, and the join keys on them (design D8, D12).
+  const namespaces = [...new Set(states
+    .flatMap(state => state.names)
+    .filter(name => name.includes("."))
+    .map(name => splitVariableKey(name).extension))];
+  // How one fault reaches a reader: `own` is the channel the instrument's kind takes whatever its
+  // formats name, and every fault that needs no provider is judged on it below, before any name can
+  // be pending. `channel` is the one D12's check uses, where a named extension's answer is the
+  // question (design D8, D13).
+  const own: Channel = provided ? "instrument" : "document";
+  const channel: Channel = provided || namespaces.length > 0 ? "instrument" : "document";
+  // Whether any state's format draws a bar, read from the parses rather than the inspector's answer:
+  // an answer that refuses still leaves the bar question open, and this one cannot.
+  const drawsBar = states.some(state => state.bar !== undefined);
+
+  // `$notice` is shown by the notice instrument alone, and the rule is judged before the inspector's
+  // answer so it comes first in either load order: Jefferson's own instrument rejects the document,
+  // and a provided one is refused alone. `$notice` is a bare name, so this holds while the
+  // instrument's other names are still pending (design D20's caller 1).
+  if (declaration.name !== source.noticeGate.name && namesJeffersonComposed(states, source.variable)) {
+    return refuse(own, "notice-outside",
+      `${provided ? `${quoted}'s` : `${subject}'s`} format names $notice, which only the notice instrument shows${consequence}`);
+  }
+  if ("refused" in inspected && inspected.refused === "second-bar") {
+    return refuse(own, "second-bar", `${subject} draws two bars: ${inspected.second}`);
+  }
+
+  // The key policy: a key the declaration does not offer is refused with the unknown-option
+  // sentence, and a key it offers is refused when no format supports it (design D8). Two of the
+  // three conditional keys need only the parse, so they are judged here, where a held instrument
+  // cannot hide them; `formats` needs a composed variable, which D12's check answers below.
+  const statesWithKeys: Array<{ keys: readonly string[]; place: string }> = [
+    { keys: top.values.keys, place: subject },
+    ...(honoured ?? []).map((threshold, index) => ({
+      keys: threshold.settings.keys,
+      place: thresholdPlace(provided ? quoted : subject, index + 1),
+    })),
+  ];
+  let writesFormats: string | undefined;
+  for (const [index, state] of statesWithKeys.entries()) {
+    for (const key of state.keys) {
+      if (index > 0 && key === "thresholds") {
+        return refuse(own, "settings-option", say("carries a thresholds list inside a threshold", state.place));
+      }
+      if (!declaration.options.includes(key)) {
+        return refuse(own, "settings-option", provided
+          ? say(`is configured with ${JSON.stringify(key)}, which the instrument does not declare`, state.place)
+          : say(`carries an option its declaration does not have: ${JSON.stringify(key)}`, state.place));
+      }
+      if ((key === "thresholds" || key === "fill") && !drawsBar) {
+        return refuse(own, "option-without-format",
+          `${state.place}'s ${key} ${key === "thresholds" ? "need" : "needs"} a bar${consequence}`);
+      }
+      if (key === "formats" && writesFormats === undefined) writesFormats = state.place;
+    }
+  }
+
+  // A name in an extension's namespace may still be pending, so the parts that depend on that
+  // registration wait for the join. The instrument is held with the reader's share it already
+  // earned, because the join keeps only its settings (design D12).
+  const pending = [...new Set(states.flatMap(state => state.pending))];
+  if (pending.length > 0) {
+    return {
+      pending,
+      ...(seconds === undefined ? {} : { seconds }),
+      ...(overFour === undefined ? {} : { overFour }),
+    };
+  }
+
+  if ("refused" in inspected) {
+    return refuse(channel, "second-composed", `${subject} names two composed variables: ${inspected.second}`);
+  }
+
+  // The one provider-dependent check: every name in an extension's namespace, and the `|name` after
+  // it, judged against the registration now in hand (design D12).
+  if (namespaces.length > 0) {
+    const fault = providerNameFault(states, source.variable, namespaces);
+    if (fault !== undefined) {
+      return refuse("instrument", "unknown-provider-name", sayForwarded(`format ${fault}`));
+    }
+  }
+
+  const composed = inspected.composed;
+  const set = composedSetOf(composed, source.variable);
+  // `formats` keys a composed variable's kinds, and the composed variable may be the name that was
+  // pending: the question is answered here, once a composed variable is in hand or known to be none.
+  if (writesFormats !== undefined && set === undefined) {
+    return refuse(channel, "option-without-format", `${writesFormats}'s formats need a composed variable${consequence}`);
+  }
+
+  /** One state's kind texts, parsed against the composed variable's values, or `undefined`. */
+  const kinds = (settings: ParsedSettings, place: string): { formats?: Record<string, FormatSegment[]> } | Refusal => {
+    if (settings.rawFormats === undefined) return {};
+    if (set === undefined) return {};
+    const formats: Record<string, FormatSegment[]> = {};
+    for (const [kind, text] of Object.entries(settings.rawFormats)) {
+      if (!Object.hasOwn(set.formats, kind)) {
+        return refuse(channel, "settings-formats-kind",
+          sayPossessive(`formats names a kind $${composed ?? ""} does not carry: ${JSON.stringify(kind)}`, place));
+      }
+      try {
+        formats[kind] = parsePlain(Object.keys(set.values), kind, text);
+      } catch (error) {
+        if (!(error instanceof Error)) throw error;
+        return refuse(channel, "settings-formats-parse", sayForwarded(error.message, place));
+      }
+    }
+    return { formats };
+  };
+
+  const topKinds = kinds(top.values, subject);
+  if ("refuses" in topKinds) return topKinds;
+  const boundThresholds: Threshold<InstrumentSettings>[] = [];
+  for (const [index, threshold] of (honoured ?? []).entries()) {
+    const place = thresholdPlace(provided ? quoted : subject, index + 1);
+    const parsed = kinds(threshold.settings, place);
+    if ("refuses" in parsed) return parsed;
+    const { keys: _keys, rawFormats: _raw, ...rest } = threshold.settings;
+    boundThresholds.push({
+      activeAt: threshold.activeAt,
+      settings: {
+        ...rest,
+        parsed: rest.parsed ?? topParsed,
+        ...(parsed.formats === undefined ? {} : { formats: parsed.formats }),
+      },
+    });
+  }
+  const { keys: _keys, rawFormats: _raw, ...topSettings } = top.values;
   return {
-    settings: { ...top.settings, ...(thresholds === undefined ? {} : { thresholds }) },
-    ...(overFour === undefined ? {} : { warning: overFour }),
+    settings: {
+      ...topSettings,
+      parsed: topParsed,
+      ...(topKinds.formats === undefined ? {} : { formats: topKinds.formats }),
+      ...(honoured === undefined ? {} : { thresholds: boundThresholds }),
+    },
+    ...(seconds === undefined ? {} : { seconds }),
+    ...(overFour === undefined ? {} : { overFour }),
   };
 }
 
+/** What a document says about its instruments: the binding's inputs, and the reader's own share. */
+interface InstrumentConfiguration {
+  configured: Map<string, ConfiguredInstrument>;
+  declaredSeconds: Map<string, number>;
+}
+
+/**
+ * The `instruments` block: each key read by the name it means, its settings judged on its own
+ * channel, and every instrument whose formats name an unregistered namespace held for the join
+ * (design D12; J1(b)).
+ */
 function readInstruments(
   raw: unknown, source: ConfigurationSource, reading: Reading, check: ForegroundCheck,
 ): InstrumentConfiguration {
@@ -410,10 +540,14 @@ function readInstruments(
     written.set(normalized, name);
     const declaration = source.resolve(normalized);
     // An entry whose instrument has not registered draws no warning, whatever it holds: its settings
-    // are checked only when that instrument registers (owner-rulings.md, 2026-11-16).
+    // are checked when that instrument registers (owner-rulings.md, 2026-11-16).
     if (declaration === undefined) {
       // Only a provided name can still register, so only its raw value waits for the watch (design 9).
-      if (isProvidedName(normalized)) reading.held.set(normalized, value);
+      if (isProvidedName(normalized)) {
+        reading.held.set(normalized, value);
+        reading.waits.set(normalized, new Set([normalized]));
+        reading.writings.set(normalized, name);
+      }
       continue;
     }
     // Two spellings of one registered instrument are a mistake the block cannot settle: the document
@@ -423,80 +557,29 @@ function readInstruments(
         `the instruments block configures ${JSON.stringify(earlier)} and ${JSON.stringify(name)}, which are one instrument`,
       );
     }
-
-    // A provided name answers to its own instrument alone, so a fault under it refuses that
-    // instrument and never the document: one extension's mistake cannot take down a user's footer.
-    if (isProvidedName(normalized)) {
-      const settings = checkProvidedSettings(normalized, value, declaration, source.theme, check);
-      if ("part" in settings) {
-        reading.refused.add(normalized);
-        reading.faults.push({ scope: normalized, kind: settings.kind, part: settings.part });
-        continue;
-      }
-      configured.set(normalized, settings.settings);
-      // The count's sentence moves only for settings this name accepted (design DEC-11).
-      if (settings.warning !== undefined) {
-        reading.faults.push({ scope: normalized, kind: "thresholds-over-four", part: settings.warning });
-      }
+    const outcome = settingsFor(declaration, name, value, source, check);
+    if ("refuses" in outcome) {
+      if (outcome.refuses.channel === "document") throw new RejectedConfiguration(outcome.refuses.part);
+      reading.refused.add(normalized);
+      reading.faults.push({ scope: normalized, kind: outcome.refuses.kind, part: outcome.refuses.part });
       continue;
     }
-
-    // Jefferson's own instruments keep the whole-document rule.
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
-      throw new RejectedConfiguration(`the instruments configuration for ${JSON.stringify(name)} is not an object`);
+    // The reader's share is recorded before the instrument is placed or held: a held notice's
+    // `seconds` opens the notice path at install, and the join keeps only its settings (design D12).
+    // The count's sentence moves only for settings this name accepted (design DEC-11).
+    if (outcome.seconds !== undefined) declaredSeconds.set(normalized, outcome.seconds);
+    if (outcome.overFour !== undefined) {
+      reading.faults.push({ scope: normalized, kind: "thresholds-over-four", part: outcome.overFour });
     }
-    const entry = value as Record<string, unknown>;
-    const subject = `instrument ${JSON.stringify(name)}`;
-    for (const key of Object.keys(entry)) {
-      if (!declaration.options.includes(key)) {
-        throw new RejectedConfiguration(`${subject} carries an option its declaration does not have: ${JSON.stringify(key)}`);
-      }
+    if ("pending" in outcome) {
+      // The instrument is held on the namespaces it waits for: its settings are read again at the
+      // join, when the registration that answers them is in hand.
+      reading.held.set(normalized, value);
+      reading.waits.set(normalized, new Set(outcome.pending));
+      reading.writings.set(normalized, name);
+      continue;
     }
-    const settings = ownValues(declaration, entry, source.theme, check, {
-      predicate: text => { throw new RejectedConfiguration(`${subject} ${text}`); },
-      possessive: text => { throw new RejectedConfiguration(`${subject}'s ${text}`); },
-      forwarded: text => { throw new RejectedConfiguration(`${JSON.stringify(name)}'s ${text}`); },
-    });
-    // `seconds` is the reader's share, never the binding's, and it is judged only at the top level.
-    const seconds = entry.seconds;
-    if (seconds !== undefined
-      && (typeof seconds !== "number" || !Number.isInteger(seconds) || seconds < 1 || seconds > 60)) {
-      throw new RejectedConfiguration(`seconds must be a whole number from 1 to 60: ${JSON.stringify(seconds)}`);
-    }
-    // The one reader, called whenever the key is present: `null` reaches it and answers its own
-    // fault, and this path's own per-value check is what it runs on every threshold written.
-    let thresholds: readonly Threshold<InstrumentSettings>[] | undefined;
-    let overFour: string | undefined;
-    if (entry.thresholds !== undefined) {
-      const read = readThresholds<InstrumentSettings, string>(entry.thresholds, subject, (values, position) => {
-        const place = thresholdPlace(subject, position);
-        for (const key of Object.keys(values)) {
-          // A threshold's keys are the declaration's options minus `thresholds`: no second list.
-          if (key === "thresholds" || !declaration.options.includes(key)) {
-            throw new RejectedConfiguration(`${place} carries an option its declaration does not have: ${JSON.stringify(key)}`);
-          }
-        }
-        return {
-          settings: ownValues(declaration, values, source.theme, check, {
-            predicate: text => { throw new RejectedConfiguration(`${place} ${text}`); },
-            possessive: text => { throw new RejectedConfiguration(`${place} ${text}`); },
-            forwarded: text => { throw new RejectedConfiguration(`${place} ${text}`); },
-          }),
-        };
-      });
-      if ("fault" in read) throw new RejectedConfiguration(thresholdFaultSentence(subject, read.fault));
-      if ("refused" in read) throw new RejectedConfiguration(read.refused);
-      thresholds = read.honoured;
-      overFour = read.overFour;
-    }
-    configured.set(declaration.name, { ...settings, ...(thresholds === undefined ? {} : { thresholds }) });
-    // The reader composed the count's sentence, and it moves only for an instrument whose settings
-    // were accepted, which is why it waits here rather than travelling with the reader.
-    if (overFour !== undefined) {
-      reading.faults.push({ scope: declaration.name, kind: "thresholds-over-four", part: overFour });
-    }
-    // The visible time is the reader's, not the binding's: the binding renders, the reader gates.
-    if (seconds !== undefined) declaredSeconds.set(declaration.name, seconds);
+    configured.set(normalized, outcome.settings);
   }
   return { configured, declaredSeconds };
 }
@@ -510,10 +593,10 @@ function blankCells(count: number, bind: BindInstrument, fallback: InstrumentDec
 }
 
 /**
- * One row, from its list of entries. The first MAX_CELLS entries are its cells, in order, and every
- * entry is validated, so a fault or an unknown name past the ceiling still answers. An empty list is
- * rejected: a row of no cells has nothing to render. `index` is 0-based and internal; every message
- * places the row by its 1-based position, which is the number a user counts to.
+ * One row, from its list of instruments. The first MAX_CELLS entries are its cells, in order, and
+ * every entry is validated, so a fault or an unknown name past the ceiling still answers. An empty
+ * list is rejected: a row of no instruments has nothing to render. `index` is 0-based and internal;
+ * every message places the row by its 1-based position, which is the number a user counts to.
  */
 function normalizeRow(
   raw: unknown, index: number, reading: Reading, bind: BindInstrument, source: ConfigurationSource,
@@ -554,26 +637,41 @@ function normalizeRow(
     const align: CellAlign = alignValue === undefined ? "left" : alignValue;
     const normalized = normalizeName(instrumentValue);
     // A provided instrument whose settings were refused renders the fallback: the instrument
-    // exists, its settings do not, and the one warning already named it (design 13).
+    // exists, its settings do not, and the one warning already named it (design 13). One held on an
+    // unregistered namespace renders it too, until the join swaps the holder (design D12).
     const refused = reading.refused.has(normalized);
+    const held = reading.waits.has(normalized);
     const declaration = refused ? undefined : source.resolve(normalized);
     // One typo does not take down the statusline: the cell renders the fallback and the warning
     // names the spelling the document wrote. Collect unknown names before truncating, so a typo past
     // the ceiling still warns though its cell is not rendered. A name joins once per row it is
-    // written in, and the first spelling of it is the one every message prints.
+    // written in, and the first spelling of it is the one every message prints. A held Jefferson
+    // instrument has its declaration, so a name waiting on a namespace never joins here.
     if (declaration === undefined && !refused
       && !reading.unknownNames.some((unknown) => unknown.row === index + 1 && unknown.normalized === normalized)) {
       reading.unknownNames.push({ written: instrumentValue, normalized, row: index + 1 });
     }
+    // A placed instrument naming a namespace that has not registered warns once per instrument and
+    // namespace, in the spelling it was written with (design D12).
+    if (held) {
+      for (const key of reading.waits.get(normalized) ?? []) {
+        if (key === normalized) continue;
+        if (!reading.pendingNamespaces.some(one => one.written === instrumentValue && one.extension === key)) {
+          reading.pendingNamespaces.push({ written: instrumentValue, extension: key });
+        }
+      }
+    }
     // The ceiling truncates last: the first MAX_CELLS entries render, and the guard rather than a
     // break keeps every entry past it validated and checked for unknowns.
     if (cells.length < MAX_CELLS) {
-      const resolved = declaration ?? source.fallback;
+      const resolved = declaration !== undefined && !held ? declaration : source.fallback;
       const holder = { current: bind(resolved) };
-      cells.push({ name: resolved.name, holder, align });
-      // An entry naming a provided instrument that has not registered joins that name's watch: when
-      // it registers, this read's bind fills the holder (design 9).
-      if (declaration === undefined && !refused && isProvidedName(normalized)) {
+      // A held instrument keeps its own name, which is the name the notice gate compares, so a held
+      // `notice` still opens the notice path at install (design D12).
+      cells.push({ name: held && declaration !== undefined ? declaration.name : resolved.name, holder, align });
+      // An entry naming an instrument that is held joins its watch: when the key arrives, this
+      // read's bind fills the holder (design D9, D12).
+      if ((declaration === undefined || held) && !refused) {
         const recorded = reading.holders.get(normalized);
         if (recorded === undefined) reading.holders.set(normalized, [holder]);
         else recorded.push(holder);
@@ -588,6 +686,7 @@ interface NormalizedDocument {
   rows: Row[];
   rowGap: number;
   noticeSeconds: number | undefined;
+  pendingNamespaces: readonly PendingNamespace[];
 }
 
 /** Normalize the document: a retired top-level key refuses it; otherwise its rows come from `rows`, or the default row when it declares none. */
@@ -634,12 +733,16 @@ function normalizeDocument(
   }
 
   const { configured, declaredSeconds } = readInstruments(doc.instruments, source, reading, check);
-  const binding = instrumentBindings(check, configured);
-  // Every provided instrument is bound through the outer boundary, at the reader's bind and the
-  // watch's alike, so neither moment can miss it; Jefferson's own stay unwrapped (design 10).
-  const bind: BindInstrument = declaration => isProvidedName(declaration.name)
-    ? containProvided(binding(declaration), declaration.name, fault => source.report(fault))
-    : binding(declaration);
+  const binding = instrumentBindings(check, source.variable, configured);
+  // Every instrument whose formats name an extension's variable is bound through the outer boundary,
+  // at the reader's bind and the join's alike, so neither moment can miss it; Jefferson's own
+  // instruments that name none stay unwrapped (design D12).
+  const bind: BindInstrument = declaration => {
+    const bound = binding(declaration);
+    return bound.namespaces.length === 0
+      ? bound
+      : containProvided(bound, bound.namespaces, fault => source.report(fault));
+  };
   const rows = rawRows.length === 0
     ? [defaultRow(bind, source.fallback)]
     : rawRows.map((raw, index) => normalizeRow(raw, index, reading, bind, source));
@@ -653,38 +756,75 @@ function normalizeDocument(
   // fault, so a settings fault found above is delivered only for a document that installs.
   for (const fault of reading.faults) source.report(fault);
 
-  // A name only the `instruments` block configures takes a watch with no holder, so its settings are
-  // checked when it registers: the check runs for every name the document names, not only the ones a
-  // row places (the statusline delta's MUST; M6).
-  for (const name of new Set([...reading.holders.keys(), ...reading.held.keys()])) {
-    const holders = reading.holders.get(name) ?? [];
-    const raw = reading.held.get(name);
-    source.watch(name, (declaration) => {
-      // (a) The same check the reader runs for a name already registered, on the value the document
-      // held for it — so the outcome depends on the name and never on the load order.
-      const settings = checkProvidedSettings(name, raw, declaration, source.theme, check);
-      if ("part" in settings) {
-        // (c) The fault refuses that instrument alone: every holder stays on the fallback.
-        source.report({ scope: name, kind: settings.kind, part: settings.part });
+  // The join: one watch per key a held instrument waits on, and the callback that empties its set
+  // reads the instrument's settings against the lookup as it now stands (design D12).
+  const known = new Map<string, InstrumentDeclaration>();
+  for (const name of new Set([...reading.waits.keys(), ...reading.holders.keys()])) {
+    // A row's own name is a key of its own: nothing configured it, so the registration that supplies
+    // it is the one thing the placement waits for (design D12).
+    const keys = reading.waits.get(name) ?? new Set([name]);
+    const written = reading.writings.get(name) ?? name;
+    const join = (): void => {
+      const declaration = known.get(name) ?? source.resolve(name);
+      if (declaration === undefined) return;
+      const outcome = settingsFor(declaration, written, reading.held.get(name), source, check);
+      // A fault found at the join refuses that instrument alone and reaches the ledger: the document
+      // it belongs to is already installed, so there is nothing left to reject (design D12).
+      if ("refuses" in outcome) {
+        source.report({ scope: name, kind: outcome.refuses.kind, part: outcome.refuses.part });
         return;
       }
-      // (b) The entry goes into the read's Map before the bind reads it, then every holder follows.
-      configured.set(name, settings.settings);
+      // A registration can answer the namespace that brought the join and leave another still
+      // pending — an instrument naming two of an extension's sibling namespaces does exactly that
+      // — so the instrument waits on each new one and the join runs again when it lands (design
+      // D12). The namespace is named in the startup warning from here, where it is first known.
+      if ("pending" in outcome) {
+        for (const namespace of outcome.pending) {
+          if (!keys.has(namespace)) {
+            keys.add(namespace);
+            source.watchExtension(namespace, release(namespace));
+          }
+          if (!reading.pendingNamespaces.some(one => one.written === written && one.extension === namespace)) {
+            reading.pendingNamespaces.push({ written, extension: namespace });
+          }
+        }
+        return;
+      }
+      configured.set(name, outcome.settings);
       const bound = bind(declaration);
-      for (const holder of holders) holder.current = bound;
+      for (const holder of reading.holders.get(name) ?? []) holder.current = bound;
       // A provider that registers after the read warns through the ledger, after its settings land.
-      if (settings.warning !== undefined) source.report({ scope: name, kind: "thresholds-over-four", part: settings.warning });
-    });
+      if (outcome.overFour !== undefined) {
+        source.report({ scope: name, kind: "thresholds-over-four", part: outcome.overFour });
+      }
+    };
+    /** One key arriving: dropped, and the join runs once the instrument waits on nothing. */
+    const release = (key: string): (() => void) => () => {
+      if (!keys.delete(key)) return;
+      if (keys.size === 0) join();
+    };
+    for (const key of keys) {
+      if (key === name) source.watch(name, declaration => { known.set(name, declaration); release(key)(); });
+      else source.watchExtension(key, release(key));
+    }
   }
-  return { rows, rowGap, noticeSeconds };
+  return { rows, rowGap, noticeSeconds, pendingNamespaces: reading.pendingNamespaces };
 }
 
 /**
  * What an accepted document has to say for itself, or `undefined` when it has nothing to say. The
- * delivery point hands it the names the registry still does not answer (design 12).
+ * delivery point hands it the names the registry still does not answer, and the namespaces a placed
+ * instrument named that have not registered (design D12, D13).
  */
-export function acceptedWarning(path: string, unknownNames: readonly UnknownName[]): string | undefined {
+export function acceptedWarning(
+  path: string,
+  unknownNames: readonly UnknownName[],
+  pendingNamespaces: readonly PendingNamespace[],
+): string | undefined {
   const parts = unknownNames.map((unknown) => `row ${unknown.row}: ${JSON.stringify(unknown.written)} is not a known instrument`);
+  for (const pending of pendingNamespaces) {
+    parts.push(`${JSON.stringify(pending.written)} names ${pending.extension}, which has not registered`);
+  }
   return parts.length === 0 ? undefined : `pi-jefferson: ${path} ${parts.join("; ")}`;
 }
 
@@ -706,7 +846,7 @@ export function readConfiguration(source: ConfigurationSource): Configuration {
   // One check per read, built from the theme the read is handed: every parse below asks it, so the
   // language reads no host state and the theme is asked once per boundary, not once per name.
   const check = foregroundCheck(source.theme);
-  const bind = instrumentBindings(check);
+  const bind = instrumentBindings(check, source.variable);
   const path =
     source.projectTrusted && existsSync(source.projectPath) ? source.projectPath : source.agentPath;
   if (!existsSync(path)) {
@@ -716,6 +856,7 @@ export function readConfiguration(source: ConfigurationSource): Configuration {
       noticeSeconds: undefined,
       path,
       unknownNames: [],
+      pendingNamespaces: [],
       warning: undefined,
     };
   }
@@ -730,16 +871,21 @@ export function readConfiguration(source: ConfigurationSource): Configuration {
       noticeSeconds: undefined,
       path,
       unknownNames: [],
+      pendingNamespaces: [],
       warning: `pi-jefferson: ${path} could not be read or parsed; rendering the default row`,
     };
   }
 
   try {
     const reading: Reading = {
-      unknownNames: [], holders: new Map(), held: new Map(), refused: new Set(), faults: [],
+      unknownNames: [], holders: new Map(), held: new Map(), waits: new Map(), writings: new Map(),
+      refused: new Set(), pendingNamespaces: [], faults: [],
     };
-    const { rows, rowGap, noticeSeconds } = normalizeDocument(document, reading, source, check);
-    return { rows, rowGap, noticeSeconds, path, unknownNames: reading.unknownNames, warning: undefined };
+    const { rows, rowGap, noticeSeconds, pendingNamespaces } = normalizeDocument(document, reading, source, check);
+    return {
+      rows, rowGap, noticeSeconds, path,
+      unknownNames: reading.unknownNames, pendingNamespaces, warning: undefined,
+    };
   } catch (error) {
     if (error instanceof RejectedConfiguration) {
       return {
@@ -748,6 +894,7 @@ export function readConfiguration(source: ConfigurationSource): Configuration {
         noticeSeconds: undefined,
         path,
         unknownNames: [],
+        pendingNamespaces: [],
         warning: `pi-jefferson: ${path} was rejected (${error.message}); rendering the default row`,
       };
     }

@@ -1,4 +1,8 @@
-/** The format language: literal text, $variables and |modifiers; declarations supply already-formatted values. */
+/**
+ * The format language: literal text, `$variables`, `$bar(name)` and `|modifiers`. Every name is
+ * resolved through the variable lookup the caller hands in, and the lookup's answer decides which
+ * refusals the parse makes and which wait for a provider (design D1, D5, D8, D12, D13).
+ */
 import type { Theme, ThemeColor, ThemeStyle } from "@earendil-works/pi-coding-agent";
 import { parseColor, visibleWidth } from "@earendil-works/pi-tui";
 import toLower from "lodash-es/toLower.js";
@@ -6,13 +10,30 @@ import toUpper from "lodash-es/toUpper.js";
 import upperFirst from "lodash-es/upperFirst.js";
 
 import { drawBar } from "./components/visuals/bar.ts";
+import {
+  OWN_EXTENSION, splitVariableKey, type InternalVariable, type VariableLookup,
+} from "./components/variables/variable.ts";
+import type { ComposedSet } from "./instrument-contract.ts";
 import type { InstrumentDeclaration } from "./components/instruments/instrument.ts";
 import type { Readings } from "./data/session-data-store.ts";
 
 export type FormatSegment =
   | { kind: "literal"; text: string; modifiers: readonly Modifier[]; colour?: ThemeColor }
   | { kind: "variable"; name: string; form?: string; modifiers: readonly Modifier[]; colour?: ThemeColor }
-  | { kind: "bar" };
+  | { kind: "bar"; name: string };
+
+/**
+ * What one format's parse answered: what it renders, every name it writes by full name, the one
+ * `$bar` argument, and each namespace whose answer was pending. Every key is always present, `bar`
+ * included, because a threshold's settings are layered over the top level's one level deep (design
+ * D8; `thresholds.ts`'s `layerThreshold`).
+ */
+export interface Parsed {
+  readonly segments: FormatSegment[];
+  readonly names: readonly string[];
+  readonly bar: string | undefined;
+  readonly pending: readonly string[];
+}
 
 type StyleAttribute = Exclude<keyof ThemeStyle, "fg" | "bg">;
 
@@ -34,36 +55,102 @@ const MODIFIERS: ReadonlyMap<string, Modifier> = new Map<string, Modifier>([
   ["lower", { mutate: toLower }],
 ]);
 
+/**
+ * The one name grammar: a run of letters, digits and underscores, then at most one dot and a second
+ * run that begins with a letter or a digit. One regex reads a name after `$` and inside `$bar(...)`.
+ */
+const NAME = /^[A-Za-z0-9_]+(?:\.[A-Za-z0-9][A-Za-z0-9_]*)?/;
+
+/**
+ * The rest of a name that carries a second namespace, for the sentence that refuses it. A dot joins
+ * a name only when a letter or a digit follows it, so `$model._x` is a name and then literal text
+ * (owner-rulings.md, 2026-11-30; statusline, "A variable's name carries at most one namespace").
+ */
+const DEEPER_NAME = /^(?:\.[A-Za-z0-9][A-Za-z0-9_]*)+/;
+
 export function collapse(text: string): string {
   return text.replace(/[\u0000-\u001F\u007F-\u009F]/g, " ");
 }
 
 /**
  * A parse fault, without the instrument's name: the reader names the instrument as the document
- * wrote the key, as it already does for a style the theme refuses (design 5; RD-01).
+ * wrote the key, as it already does for a style the theme refuses (design D13; RD-01).
  */
 function formatError(detail: string): Error {
   return new Error(`format ${detail}`);
 }
 
 /**
- * Parse a format against the declaration's variables, or in plain mode against a composed
- * format set's values. A plain format carries no modifier and no form: its text is one colour,
- * styled at the cell. The check answers what a `|name` may be beyond Jefferson's own names.
+ * The name a `$` at `index` starts, refused under `subject`: `format` for an instrument's format, the
+ * kind for a composed variable's text, so a refusal points at the key the user wrote (design D13).
  */
-export function parseFormat(
-  declaration: InstrumentDeclaration, format: string, check: ForegroundCheck, plain = false,
-): FormatSegment[] {
+function nameAt(format: string, index: number, subject: string): string {
+  const name = format.slice(index + 1).match(NAME)?.[0];
+  if (name === undefined) {
+    throw new Error(`${subject} has a bare $; escape a literal dollar as \\$`);
+  }
+  const deeper = format.slice(index + 1 + name.length).match(DEEPER_NAME)?.[0];
+  if (deeper !== undefined) {
+    throw new Error(`${subject} names a variable more than one namespace deep: ${JSON.stringify("$" + name + deeper)}`);
+  }
+  return name;
+}
+
+/** The name a `|` at `index` starts, or nothing when what follows starts no name. */
+function pipeNameAt(format: string, index: number): string | undefined {
+  return format.slice(index + 1).match(/^[A-Za-z0-9_]+/)?.[0];
+}
+
+/** The bar's refusal, whichever shape the format wrote it in. */
+function barError(written: string): Error {
+  return formatError(`writes a bar it cannot read: ${JSON.stringify(written)}; a bar is written $bar(name)`);
+}
+
+/**
+ * Parse a format against the shared set, or in plain mode a composed variable's kind text against
+ * its values. A plain format carries no modifier, no form and no visual: its text is one colour,
+ * styled at the cell (design D13, D18; ADR 0012).
+ */
+export function parseFormat(lookup: VariableLookup, format: string, check: ForegroundCheck): Parsed {
   // A format's outer whitespace is not text (ADR 0006); collapse first so a trailing control character becomes a space the trim removes.
   format = collapse(format).trim();
   const segments: FormatSegment[] = [];
+  const names: string[] = [];
+  const pending: string[] = [];
   let literal = "";
-  let hasBar = false;
+  let bar: string | undefined;
   let afterName = false;
   const flush = (): void => {
     if (literal !== "") segments.push({ kind: "literal", text: collapse(literal), modifiers: [] });
     literal = "";
   };
+  const note = (name: string): void => {
+    if (!names.includes(name)) names.push(name);
+  };
+  /** The lookup, with a pending namespace collected in the order it was met. */
+  const answerOf = (name: string): ReturnType<VariableLookup> => {
+    const answer = lookup(name);
+    if (answer.kind === "pending" && !pending.includes(answer.namespace)) pending.push(answer.namespace);
+    return answer;
+  };
+  /**
+   * One name in an instrument's format. Jefferson's own names are the bare ones and are refused
+   * when nothing answers them; a declared extension's may still be pending, and the check that knows
+   * what it declares refuses an unknown one later (design D12).
+   */
+  const readName = (name: string): void => {
+    // A bare name is Jefferson's own, and so is one written under its namespace: the only spelling
+    // of Jefferson's own is the bare one, so a dotted one is refused like an unknown bare name.
+    const own = name.includes(".") ? splitVariableKey(name).extension === OWN_EXTENSION : true;
+    if (own) {
+      if (answerOf(name).kind !== "known") {
+        throw formatError(`names a variable Jefferson does not provide: ${JSON.stringify("$" + name)}`);
+      }
+      return;
+    }
+    answerOf(name);
+  };
+
   for (let index = 0; index < format.length; index++) {
     const character = format[index]!;
     // A backslash yields the character after it, whatever it is, so `\$`, `\|` and `\m` render
@@ -73,83 +160,155 @@ export function parseFormat(
       afterName = false;
       index++;
     } else if (character === "$") {
-      const name = format.slice(index + 1).match(/^[A-Za-z0-9_]+/)?.[0];
-      if (name === undefined) {
-        throw formatError("has a bare $; escape a literal dollar as \\$");
-      }
-      const declared = plain
-        ? declaration.composed !== undefined && Object.hasOwn(declaration.composed.variables, name)
-        : name === "bar" ? declaration.bar !== undefined : Object.hasOwn(declaration.variables, name);
-      if (!declared) {
-        throw formatError(`names a variable it does not declare: ${JSON.stringify("$" + name)}`);
-      }
+      const name = nameAt(format, index, "format");
       flush();
       if (name === "bar") {
-        if (hasBar) throw formatError('names a second width-taking variable: "$bar"');
-        hasBar = true;
-        segments.push({ kind: "bar" });
+        // `$bar` is the visual and never a name: it carries exactly one name in the grammar, and the
+        // refusal quotes what was written, from the `$` to the first `)` (design D13).
+        const open = index + "$bar".length;
+        if (format[open] !== "(") throw barError("$bar");
+        const close = format.indexOf(")", open);
+        // The refusal quotes what was written, from the `$` to the first `)`, or to the end of the
+        // format when none follows: an unclosed argument is never rendered with its parenthesis.
+        if (close === -1) throw barError(format.slice(index));
+        const written = format.slice(index, close + 1);
+        const argument = format.slice(open + 1, close);
+        const inner = argument.match(NAME)?.[0];
+        if (inner === undefined || inner !== argument) throw barError(written);
+        if (bar !== undefined) throw formatError(`names a second width-taking variable: ${JSON.stringify(written)}`);
+        readName(inner);
+        bar = inner;
+        note(inner);
+        segments.push({ kind: "bar", name: inner });
+        index = close;
+        afterName = true;
       } else {
+        readName(name);
         segments.push({ kind: "variable", name, modifiers: [] });
+        note(name);
+        index += name.length;
+        afterName = true;
       }
-      index += name.length;
-      afterName = true;
     } else if (character === "|") {
-      const name = format.slice(index + 1).match(/^[A-Za-z0-9_]+/)?.[0];
+      const name = pipeNameAt(format, index);
       const subject = segments[segments.length - 1];
       if (name === undefined) {
         literal += character;
         afterName = false;
       } else {
-        if (plain) throw formatError(`puts a modifier in a plain format: ${JSON.stringify("|" + name)}`);
-        // A key the provider chose is its own: a variable named for an `Object.prototype` member has
-        // no forms, and a form nobody declared is no form.
-        const allForms = declaration.variableForms;
-        const forms = subject?.kind === "variable" && allForms !== undefined && Object.hasOwn(allForms, subject.name)
-          ? allForms[subject.name] : undefined;
-        // A form comes first after its variable, once; anywhere else the name is no form, and
-        // the modifier table decides whether the document is rejected.
-        if (afterName && subject?.kind === "variable" && subject.form === undefined
-          && subject.colour === undefined
-          && subject.modifiers.length === 0 && forms !== undefined && Object.hasOwn(forms, name)) {
-          segments[segments.length - 1] = { ...subject, form: name };
-        } else {
-          // Jefferson's own names come before the theme, so `|dim` keeps its meaning where the theme
-          // also carries a `dim` colour, and a later pipe name joins the reserved set by joining the
-          // table (owner-rulings.md, 2026-11-24).
-          const modifier = MODIFIERS.get(name);
-          const colour = modifier === undefined && check(name) ? name : undefined;
-          if (modifier === undefined && colour === undefined) {
-            throw formatError(
-              `names neither a modifier Jefferson implements nor a foreground colour of the theme: ${JSON.stringify("|" + name)}`,
-            );
+        index += name.length;
+        // The first `|name` directly after a variable, before any modifier or colour, may be that
+        // variable's declared form: a known variable's own forms decide it, in either namespace.
+        const first = afterName && subject?.kind === "variable" && subject.form === undefined
+          && subject.colour === undefined && subject.modifiers.length === 0;
+        const answer = subject?.kind === "variable" ? lookup(subject.name) : { kind: "unknown" as const };
+        const namespaced = subject?.kind === "variable" && subject.name.includes(".");
+        if (first && subject.kind === "variable") {
+          const forms = answer.kind === "known" ? answer.variable.forms : undefined;
+          if (forms !== undefined && Object.hasOwn(forms, name)) {
+            segments[segments.length - 1] = { ...subject, form: name };
+            afterName = true;
+            continue;
           }
-          if (afterName && subject !== undefined) {
-            if (subject.kind === "bar") {
-              throw formatError(`puts a modifier on "$bar": ${JSON.stringify("|" + name)}`);
-            }
-            if (modifier !== undefined) segments[segments.length - 1] = { ...subject, modifiers: [...subject.modifiers, modifier] };
-            else if (colour !== undefined) segments[segments.length - 1] = { ...subject, colour };
-          } else {
-            const text = collapse(literal);
-            const run = text.match(/\S+$/)?.[0];
-            if (run === undefined) {
-              throw formatError(`has a modifier with nothing before it: ${JSON.stringify("|" + name)}`);
-            }
-            const prefix = text.slice(0, text.length - run.length);
-            if (prefix !== "") segments.push({ kind: "literal", text: prefix, modifiers: [] });
-            segments.push({
-              kind: "literal", text: run, modifiers: modifier === undefined ? [] : [modifier],
-              ...(colour === undefined ? {} : { colour }),
-            });
-            literal = "";
+          // A name in an extension's namespace waits for the registration that declares it, so it is
+          // kept as the segment's form and refused by nothing (design D12).
+          if (namespaced && answer.kind !== "known") {
+            segments[segments.length - 1] = { ...subject, form: name };
+            afterName = true;
+            continue;
           }
         }
-        index += name.length;
+        // Jefferson's own names come before the theme, so `|dim` keeps its meaning where the theme
+        // also carries a `dim` colour, and a later pipe name joins the reserved set by joining the
+        // table (owner-rulings.md, 2026-11-24).
+        const modifier = MODIFIERS.get(name);
+        const colour = modifier === undefined && check(name) ? name : undefined;
+        if (modifier === undefined && colour === undefined) {
+          // A name in an extension's namespace that is none of the three waits: the check that knows
+          // what that extension declares reads it later, so the parse keeps it and refuses nothing
+          // (design D12).
+          if (first && namespaced) {
+            segments[segments.length - 1] = { ...subject, form: name };
+            afterName = true;
+            continue;
+          }
+          throw formatError(
+            `names neither a modifier Jefferson implements nor a foreground colour of the theme: ${JSON.stringify("|" + name)}`,
+          );
+        }
+        if (afterName && subject !== undefined) {
+          if (subject.kind === "bar") {
+            throw formatError(`puts a modifier on ${JSON.stringify(`$bar(${subject.name})`)}: ${JSON.stringify("|" + name)}`);
+          }
+          if (modifier !== undefined) segments[segments.length - 1] = { ...subject, modifiers: [...subject.modifiers, modifier] };
+          else if (colour !== undefined) segments[segments.length - 1] = { ...subject, colour };
+        } else {
+          const text = collapse(literal);
+          const run = text.match(/\S+$/)?.[0];
+          if (run === undefined) {
+            throw formatError(`has a modifier with nothing before it: ${JSON.stringify("|" + name)}`);
+          }
+          const prefix = text.slice(0, text.length - run.length);
+          if (prefix !== "") segments.push({ kind: "literal", text: prefix, modifiers: [] });
+          segments.push({
+            kind: "literal", text: run, modifiers: modifier === undefined ? [] : [modifier],
+            ...(colour === undefined ? {} : { colour }),
+          });
+          literal = "";
+        }
         afterName = true;
       }
     } else {
       literal += character;
       afterName = false;
+    }
+  }
+  flush();
+  return { segments, names, bar, pending };
+}
+
+/**
+ * Parse a composed variable's kind text: a plain format, whose names are that set's values and
+ * nothing else. It carries no modifier and no visual, and its sentences name the kind (design D13).
+ */
+export function parsePlain(values: readonly string[], kind: string, format: string): FormatSegment[] {
+  const subject = `formats.${kind}`;
+  format = collapse(format).trim();
+  const segments: FormatSegment[] = [];
+  let literal = "";
+  const flush = (): void => {
+    if (literal !== "") segments.push({ kind: "literal", text: collapse(literal), modifiers: [] });
+    literal = "";
+  };
+  for (let index = 0; index < format.length; index++) {
+    const character = format[index]!;
+    if (character === "\\" && format[index + 1] !== undefined) {
+      literal += format[index + 1];
+      index++;
+    } else if (character === "$") {
+      const name = nameAt(format, index, subject);
+      // Only `$bar(` is a visual here: a bare `$bar` is a name the set does not carry, and takes the
+      // value row below like any other unknown name (design D13).
+      if (name === "bar" && format[index + "$bar".length] === "(") {
+        const close = format.indexOf(")", index);
+        const written = close === -1 ? format.slice(index) : format.slice(index, close + 1);
+        throw new Error(`${subject} puts a visual in a plain format: ${JSON.stringify(written)}`);
+      }
+      if (!values.includes(name)) {
+        throw new Error(`${subject} names a value its composed variable does not carry: ${JSON.stringify("$" + name)}`);
+      }
+      flush();
+      segments.push({ kind: "variable", name, modifiers: [] });
+      index += name.length;
+    } else if (character === "|") {
+      const name = pipeNameAt(format, index);
+      if (name === undefined) {
+        literal += character;
+      } else {
+        throw new Error(`${subject} puts a modifier in a plain format: ${JSON.stringify("|" + name)}`);
+      }
+    } else {
+      literal += character;
     }
   }
   flush();
@@ -242,86 +401,162 @@ function mergedStyle(style: ThemeStyle, modifiers: readonly Modifier[]): ThemeSt
 
 /** A plain format's text: each literal and value joined, an absent value as nothing. */
 export function resolvePlain(
-  declaration: InstrumentDeclaration,
+  composed: ComposedSet<Readings>,
   segments: FormatSegment[],
   readings: Readings,
 ): string {
-  const composed = declaration.composed;
-  if (composed === undefined) return "";
   return segments.map(segment => {
-    if (segment.kind === "bar") return "";
     if (segment.kind === "literal") return segment.text;
-    const value = composed.variables[segment.name]?.(readings);
+    if (segment.kind === "bar") return "";
+    const value = composed.values[segment.name]?.(readings);
     return value === undefined ? "" : collapse(value);
   }).join("");
 }
 
+/** What a resolution may be handed: an already-composed text, and the number the bar draws. */
+export interface ResolveOptions {
+  /** A composed variable's text, keyed by the variable's full name. */
+  readonly preResolved?: Readonly<Record<string, string>>;
+  /** The state in force's one number and fill, when that state draws the bar. */
+  readonly bar?: { readonly number: number; readonly fill: ThemeStyle };
+}
+
 export function resolveFormat(
-  declaration: InstrumentDeclaration,
+  lookup: VariableLookup,
   segments: FormatSegment[],
   style: ThemeStyle,
   readings: Readings,
   width: number,
   theme: Theme,
-  preResolved?: Readonly<Record<string, string>>,
-  bar?: { readonly reading: number | null | undefined; readonly fill: ThemeStyle },
+  options: ResolveOptions = {},
 ): string {
-  // Only what the format names is resolved, so only that can blank the instrument: a declared
-  // variable the format leaves out has no bearing on this render (owner-rulings.md, 2026-11-16).
+  /** The text a name arrives as: the composed text the binding handed in, else its own text or form. */
+  const arrivedText = (variable: InternalVariable, name: string, form: string | undefined): string | undefined => {
+    const pre = form === undefined && options.preResolved !== undefined && Object.hasOwn(options.preResolved, name)
+      ? options.preResolved[name] : undefined;
+    return pre !== undefined ? pre : form === undefined ? variable.text?.(readings) : variable.forms?.[form]?.(readings);
+  };
+  // Only what the format names is resolved, so only that can blank the instrument: a variable the
+  // format leaves out has no bearing on this render (owner-rulings.md, 2026-11-16).
   const values = new Map<string, string>();
-  const formValues = new Map<string, string>();
   for (const segment of segments) {
     if (segment.kind !== "variable") continue;
-    if (segment.form === undefined) {
-      if (values.has(segment.name)) continue;
-      const value = preResolved !== undefined && Object.hasOwn(preResolved, segment.name)
-        ? preResolved[segment.name]
-        : declaration.variables[segment.name]?.(readings);
-      if (value === undefined) return "";
-      values.set(segment.name, collapse(value));
-    } else {
-      // A form is another reading of the same datum, and unknown when its own resolver says so.
-      const key = `${segment.name}|${segment.form}`;
-      if (formValues.has(key)) continue;
-      const value = declaration.variableForms?.[segment.name]?.[segment.form]?.(readings);
-      if (value === undefined) return "";
-      formValues.set(key, collapse(value));
-    }
+    const key = segment.form === undefined ? segment.name : `${segment.name}|${segment.form}`;
+    if (values.has(key)) continue;
+    const answer = lookup(segment.name);
+    // A name is unknown when its extension provides no such variable, and a format naming one
+    // renders nothing at all (ADR 0020; design D13).
+    if (answer.kind !== "known") return "";
+    const value = arrivedText(answer.variable, segment.name, segment.form);
+    if (value === undefined) return "";
+    values.set(key, collapse(value));
   }
-  // The text a variable arrived as, before any modifier changed it: the token reads this one.
+  // The text a variable arrived as, before any modifier changed it: the colour reads this one.
   const arrived = segments.map(segment => {
     if (segment.kind === "bar") return "";
-    return segment.kind === "literal" ? segment.text : segment.form === undefined
-      ? values.get(segment.name)!
-      : formValues.get(`${segment.name}|${segment.form}`)!;
+    return segment.kind === "literal" ? segment.text
+      : values.get(segment.form === undefined ? segment.name : `${segment.name}|${segment.form}`)!;
   });
   const pieces = segments.map((segment, index) => segment.kind === "bar" ? ""
     : segment.modifiers.reduce((piece, modifier) => "mutate" in modifier ? modifier.mutate(piece) : piece, arrived[index]!));
-  // `$bar` is a variable the format names, so its unknown blanks the instrument as any other's does.
-  // The reading and the fill are the state in force's, handed by the binding: this file asks the
-  // declaration for neither (design DEC-6, "The drawing path").
+  // A bar draws the one number the binding normalised, and never reads a text for it. Its variable
+  // is a name the format writes, so an unknown one blanks the instrument as any other's does, and
+  // it is known exactly as any name the format writes is: by the text it arrives as (design D7).
+  const barSegment = segments.find(segment => segment.kind === "bar");
   let drawn = "";
-  if (segments.some(segment => segment.kind === "bar")) {
-    const percent = bar?.reading;
-    if (percent === undefined) return "";
+  if (barSegment !== undefined) {
+    const answer = lookup(barSegment.name);
+    if (answer.kind !== "known" || options.bar === undefined) return "";
+    if (arrivedText(answer.variable, barSegment.name, undefined) === undefined) return "";
     const nonBar = pieces.reduce((sum, piece) => sum + visibleWidth(piece), 0);
     const barWidth = Math.max(0, width - nonBar);
-    drawn = drawBar(barWidth, percent, style, bar!.fill)
+    drawn = drawBar(barWidth, options.bar.number, style, options.bar.fill)
       .map(part => styledPiece(part.text, part.style, theme))
       .join("");
   }
   return segments.map((segment, index) => {
     if (segment.kind === "bar") return drawn;
     const merged = mergedStyle(style, segment.modifiers);
-    // The format's own colour is the strongest, so the declared token is asked only for a piece the
-    // format does not colour: a provider's colour function the user's format covers never runs, and
-    // a colour it would have thrown about is never reported (owner-rulings.md, 2026-11-24).
-    const colours = declaration.variableFg;
-    const declared = segment.kind === "variable" && colours !== undefined && Object.hasOwn(colours, segment.name)
-      ? colours[segment.name]!
-      : undefined;
+    // The format's own colour is the strongest, so the variable's foreground is asked only for a
+    // piece the format does not colour: a provider's colour the user's format covers never runs,
+    // and a colour it would have thrown about is never reported (owner-rulings.md, 2026-11-24).
+    const answer = segment.kind === "variable" ? lookup(segment.name) : { kind: "unknown" as const };
+    const declared = answer.kind === "known" ? answer.variable.foreground : undefined;
     const token = segment.colour === undefined && declared !== undefined ? declared(arrived[index]!, theme) : undefined;
     const foreground = segment.colour ?? token;
     return styledPiece(pieces[index]!, foreground === undefined ? merged : { ...merged, fg: foreground }, theme);
   }).join("");
+}
+
+/** What one instrument's parsed formats answer about it, or the one fault that refuses it. */
+export type FormatInspection =
+  | { readonly names: readonly string[]; readonly bar: string | undefined; readonly composed: string | undefined }
+  | { readonly refused: "second-bar" | "second-composed"; readonly second: string };
+
+/**
+ * The one inspector over an instrument's formats: every name they write, the one bar variable, and
+ * the composed variable among them — or a second of either. It is the single home of "the formats
+ * name a variable", and every rule that turns on that question reads it (design D8).
+ */
+export function inspectFormats(parsed: readonly Parsed[], lookup: VariableLookup): FormatInspection {
+  const names: string[] = [];
+  const composed: string[] = [];
+  let bar: string | undefined;
+  for (const format of parsed) {
+    for (const name of format.names) if (!names.includes(name)) names.push(name);
+    if (format.bar === undefined) continue;
+    if (bar !== undefined && format.bar !== bar) return { refused: "second-bar", second: `$bar(${format.bar})` };
+    bar = format.bar;
+  }
+  for (const name of names) {
+    const answer = lookup(name);
+    if (answer.kind === "known" && answer.variable.composed !== undefined) composed.push(name);
+  }
+  if (composed.length > 1) return { refused: "second-composed", second: `$${composed[1]}` };
+  return { names, bar, composed: composed[0] };
+}
+
+/**
+ * Whether an instrument's formats name a composed variable that is Jefferson's own: a bare name the
+ * lookup answers with a composed set. It reads the names, never the inspector's answer, so it holds
+ * when that answer is a refusal (design D20).
+ */
+export function namesJeffersonComposed(parsed: readonly Parsed[], lookup: VariableLookup): boolean {
+  for (const format of parsed) {
+    for (const name of format.names) {
+      if (name.includes(".")) continue;
+      const answer = lookup(name);
+      if (answer.kind === "known" && answer.variable.composed !== undefined) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The one home of the provider-name rules: an instrument's formats naming a variable its extension
+ * does not provide, or a `|name` directly after one that is no form that extension declares. The
+ * sentence comes without the instrument; its caller puts that in front (design D12; D13's
+ * `unknown-provider-name` rows).
+ */
+export function providerNameFault(
+  parsed: readonly Parsed[], lookup: VariableLookup, namespaces: readonly string[],
+): string | undefined {
+  for (const format of parsed) {
+    for (const segment of format.segments) {
+      if (segment.kind === "literal") continue;
+      const { extension } = splitVariableKey(segment.name);
+      if (!namespaces.includes(extension)) continue;
+      const answer = lookup(segment.name);
+      // A pending answer is never a fault: this check runs only when no key is pending.
+      if (answer.kind === "pending") continue;
+      if (answer.kind === "unknown") {
+        return `names $${segment.name}, which ${extension} does not provide`;
+      }
+      if (segment.kind !== "variable" || segment.form === undefined) continue;
+      const forms = answer.variable.forms;
+      if (forms !== undefined && Object.hasOwn(forms, segment.form)) continue;
+      return `puts |${segment.form} after $${segment.name}, which is no form ${extension} declares for it, no modifier and no colour of the theme`;
+    }
+  }
+  return undefined;
 }

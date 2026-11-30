@@ -1,7 +1,7 @@
 # 12. An instrument's text may be composed from a format a reading chooses
 
 Date: 2026-11-10
-Status: Accepted. Extends the declaration contract of [ADR 0010](0010-a-variable-declares-the-forms-it-accepts.md) and the format language of [ADR 0003](0003-a-format-carries-modifiers.md). Both stay in force: a form still selects a rendering of one variable, and a composed set selects a whole format.
+Status: Accepted. Extends the declaration contract of [ADR 0010](0010-a-variable-declares-the-forms-it-accepts.md) and the format language of [ADR 0003](0003-a-format-carries-modifiers.md). Both stay in force: a form still selects a rendering of one variable, and a composed set selects a whole format. The composed set's home is superseded by [ADR 0023](0023-variables-are-one-shared-set.md): the set belongs to the variable a format names, and no declaration carries one. A kind's text staying plain, and the two variable sets staying separate, are unchanged. Joel's ruling is in the `shared-variables` change's `owner-rulings.md` (2026-11-30), and the decision is that change's `design.md` (D3, D18).
 
 ## Context
 

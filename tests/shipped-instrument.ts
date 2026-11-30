@@ -2,6 +2,7 @@
 import type { InstrumentDeclaration } from "../extensions/jefferson/components/instruments/instrument.ts";
 import { SHIPPED } from "../extensions/jefferson/shipped.ts";
 
-export function shippedInstrument(bare: string): InstrumentDeclaration | undefined {
-  return SHIPPED.find(declaration => declaration.name === `jefferson.default.${bare}`);
+export function shippedInstrument(name: string): InstrumentDeclaration | undefined {
+  return SHIPPED.instruments.find(declaration =>
+    declaration.name === (name.includes(".") ? name : `jefferson.default.${name}`));
 }

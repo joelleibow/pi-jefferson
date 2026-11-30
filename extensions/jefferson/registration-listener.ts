@@ -6,14 +6,23 @@
  */
 import type { EventBus, Theme } from "@earendil-works/pi-coding-agent";
 
-import { adaptProvidedDeclaration, describeValue } from "./components/instruments/instrument-binding.ts";
-import { foregroundCheck, type ForegroundCheck } from "./format.ts";
+import { adaptProvidedDeclaration, adaptProvidedVariables, describeValue } from "./components/instruments/instrument-binding.ts";
 import type { InstrumentDeclaration } from "./components/instruments/instrument.ts";
+import type { InternalVariable, VariableLookup } from "./components/variables/variable.ts";
+import { splitVariableKey } from "./components/variables/variable.ts";
+import {
+  foregroundCheck,
+  namesJeffersonComposed,
+  parseFormat,
+  parsePlain,
+  providerNameFault,
+  type ForegroundCheck,
+} from "./format.ts";
 import type { FieldType, FieldValue } from "./data/field-value.ts";
 import type { ProviderFields } from "./data/provider-fields.ts";
 import type { Fault, FaultLedger } from "./faults.ts";
 import type {
-  ComposedFormat, ProvidedDeclaration, Registration, RegistrationChannel, Report, UpdateChannel,
+  ComposedSet, ProvidedDeclaration, Registration, RegistrationChannel, Report, UpdateChannel, VariableDeclaration,
 } from "./instrument-contract.ts";
 import { isProvidedName, type Registry } from "./registration.ts";
 
@@ -23,7 +32,11 @@ const REGISTRATION = "jefferson:registration" satisfies RegistrationChannel;
 const UPDATE = "jefferson:update" satisfies UpdateChannel;
 
 /** Jefferson's own payload: the one registration the identity check accepts for `jefferson`. */
-type OwnRegistration = { extension: "jefferson"; instruments: readonly InstrumentDeclaration[] };
+type OwnRegistration = {
+  extension: "jefferson";
+  variables: Readonly<Record<string, InternalVariable>>;
+  instruments: readonly InstrumentDeclaration[];
+};
 
 /**
  * The scope a payload with no extension name reports under. Only the four kinds a payload with no
@@ -31,16 +44,31 @@ type OwnRegistration = { extension: "jefferson"; instruments: readonly Instrumen
  */
 const ANONYMOUS = "-";
 
-/** A registration that passed: the extension, the adapted declarations, and the fields it declares. */
+/** The names a declaration a previous release carried, in the order a refusal names them (D15). */
+const RETIRED = ["variables", "variableForms", "variableFg", "composed", "bar"] as const;
+type RetiredMember = (typeof RETIRED)[number];
+
+/** A registration that passed: the extension, its adapted variables, its declarations and fields. */
 interface AcceptedRegistration {
   extension: string;
+  variables: Readonly<Record<string, InternalVariable>> | undefined;
   declarations: readonly InstrumentDeclaration[];
   fields: Readonly<Record<string, FieldType>>;
 }
 
-/** Whether a value is the plain object the contract gives `variables` and `fields`. */
+/** Whether a value is the plain object the contract gives `variables`, `fields` and their shapes. */
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Whether every character of a name is one the format language reads, and whether a map can hold it
+ * as an own key. `__proto__` is spelled with those characters and still cannot be one: assigning it
+ * reparents an object rather than adding an entry, so a variable named for it would be dead on
+ * arrival (design D13, D15).
+ */
+function isSpellable(name: string): boolean {
+  return name !== "" && name !== "__proto__" && /^[A-Za-z0-9_]+$/.test(name);
 }
 
 /** How one member of a message is copied when the message arrives. */
@@ -49,6 +77,9 @@ type MemberCopy = (value: unknown) => unknown;
 /** A value kept as posted: a string, a function, anything the contract does not shape. */
 const kept: MemberCopy = value => value;
 
+/** A member a previous release carried: kept only for its presence, so nothing of it is retained. */
+const marked: MemberCopy = () => true;
+
 /**
  * A map copied by defining its own enumerable entries. Never by assigning them: assignment sends an
  * own `__proto__` key to the prototype setter, which drops or reparents it, while the vet reads it
@@ -56,17 +87,18 @@ const kept: MemberCopy = value => value;
  */
 const mapCopied: MemberCopy = value => isPlainObject(value) ? Object.fromEntries(Object.entries(value)) : value;
 
-/** A map of maps, copied two levels by that same definition. */
-const mapOfMapsCopied: MemberCopy = value => isPlainObject(value)
-  ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, mapCopied(inner)]))
-  : value;
-
 /** A list copied by its elements. */
 const listCopied = (element: MemberCopy): MemberCopy => value => Array.isArray(value) ? value.map(element) : value;
 
 /** A member shaped as another contract shape, copied through that shape's table. */
 const nestedCopied = (table: Readonly<Record<string, MemberCopy>>): MemberCopy =>
   value => isPlainObject(value) ? copyThrough(table, value) : value;
+
+/** A map whose every value is itself shaped as another contract shape. */
+const mapOfTablesCopied = (table: Readonly<Record<string, MemberCopy>>): MemberCopy =>
+  value => isPlainObject(value)
+    ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, nestedCopied(table)(inner)]))
+    : value;
 
 /**
  * One message copied through its table. Each member the table names is read exactly once, here at
@@ -94,28 +126,37 @@ function copyThrough(
  * not depend on the extension it names.
  */
 const COMPOSED_COPY = {
-  variable: kept,
-  variables: mapCopied,
   select: kept,
+  values: mapCopied,
   formats: mapCopied,
-} as const satisfies Record<keyof ComposedFormat<unknown>, MemberCopy>;
+} as const satisfies Record<keyof ComposedSet<unknown>, MemberCopy>;
+
+const VARIABLE_COPY = {
+  text: kept,
+  forms: mapCopied,
+  number: kept,
+  foreground: kept,
+  composed: nestedCopied(COMPOSED_COPY),
+} as const satisfies Record<keyof VariableDeclaration, MemberCopy>;
 
 const DECLARATION_COPY = {
   name: kept,
-  variables: mapCopied,
   defaultFormat: kept,
   defaultLabel: kept,
-  variableForms: mapOfMapsCopied,
-  bar: kept,
   fills: kept,
-  variableFg: mapCopied,
-  composed: nestedCopied(COMPOSED_COPY),
   options: listCopied(kept),
-} as const satisfies Record<keyof ProvidedDeclaration, MemberCopy>;
+  // A retired member is copied for presence alone, so the vet refuses it and none of it is kept.
+  variables: marked,
+  variableForms: marked,
+  variableFg: marked,
+  composed: marked,
+  bar: marked,
+} as const satisfies Record<keyof ProvidedDeclaration | RetiredMember, MemberCopy>;
 
 const REGISTRATION_COPY = {
   extension: kept,
   fields: mapCopied,
+  variables: mapOfTablesCopied(VARIABLE_COPY),
   instruments: listCopied(nestedCopied(DECLARATION_COPY)),
 } as const satisfies Record<keyof Registration<never>, MemberCopy>;
 
@@ -126,9 +167,44 @@ const REPORT_COPY = {
 } as const satisfies Record<keyof Report, MemberCopy>;
 
 /**
- * The registration a payload carries, or the one part that refuses it. The order is decision 15's:
- * the envelope, then each declaration in the order the registration lists them, then the fields, and
- * the first fault refuses the whole registration (design 6).
+ * Every check one variable's shape answers, in the order the fault table lists them: the members
+ * that must be functions, the maps that must hold functions or strings, and the two halves of the
+ * union, which are exclusive (design D4, D13).
+ */
+function variableMemberFault(variable: Record<string, unknown>): string | undefined {
+  const composed = variable.composed;
+  for (const member of ["text", "number", "foreground"] as const) {
+    if (variable[member] !== undefined && typeof variable[member] !== "function") return member;
+  }
+  const forms = variable.forms;
+  if (forms !== undefined && !(isPlainObject(forms) && Object.values(forms).every(form => typeof form === "function"))) {
+    return "forms";
+  }
+  if (composed !== undefined) {
+    if (!isPlainObject(composed)) return "composed";
+    if (typeof composed.select !== "function") return "select";
+    const values = composed.values;
+    if (!(isPlainObject(values) && Object.values(values).every(value => typeof value === "function"))) {
+      return "values";
+    }
+    const formats = composed.formats;
+    if (!(isPlainObject(formats) && Object.values(formats).every(format => typeof format === "string"))) {
+      return "formats";
+    }
+  }
+  // The two halves are exclusive, and a composed variable carries no forms and no number.
+  const exclusive = "must carry exactly one of text and composed, and a composed variable carries no forms or number";
+  if (composed !== undefined && (variable.text !== undefined || forms !== undefined || variable.number !== undefined)) {
+    return exclusive;
+  }
+  if (composed === undefined && variable.text === undefined) return exclusive;
+  return undefined;
+}
+
+/**
+ * The registration a payload carries, or the one part that refuses it. The order is decision 4.3's:
+ * the envelope, then each variable in key order, then each declaration in the order the registration
+ * lists them, then the fields, and the first fault refuses the whole registration (design D13, D15).
  */
 function vetRegistration(
   payload: unknown,
@@ -154,9 +230,103 @@ function vetRegistration(
       part: `a registration claims ${claimed}, which belongs to Jefferson`,
     } };
   }
+  // A name a format cannot spell would be a variable nothing could ever render, so the registration
+  // is refused before any of it is kept (design D4; M31).
+  if (!isSpellable(extension)) {
+    return { refusal: {
+      scope: extension, kind: "unspellable-name",
+      part: `${claimed} cannot be written as a namespace`,
+    } };
+  }
   if (!Array.isArray(payload.instruments)) {
     return { refusal: { scope: extension, kind: "no-instruments", part: `registration from ${claimed} carries no instruments` } };
   }
+  // An extension's variables come once, with its first accepted registration this session (D9).
+  if (payload.variables !== undefined && registry.hasRegistration(extension)) {
+    return { refusal: {
+      scope: extension, kind: "variables-after-first",
+      part: `${claimed}'s variables come only with its first registration this session`,
+    } };
+  }
+  if (payload.variables !== undefined && !isPlainObject(payload.variables)) {
+    return { refusal: {
+      scope: extension, kind: "member-unusable",
+      part: `registration from ${claimed} carries variables Jefferson cannot use`,
+    } };
+  }
+
+  // Each variable, in key order, before any declaration names it.
+  const posted = (payload.variables ?? {}) as Readonly<Record<string, unknown>>;
+  for (const [name, declaration] of Object.entries(posted)) {
+    const scope = `variable:${extension}.${name}`;
+    if (!isSpellable(name)) {
+      return { refusal: {
+        scope, kind: "unspellable-name",
+        part: `${extension}'s variable ${name} cannot be written in a format`,
+      } };
+    }
+    if (!isPlainObject(declaration)) {
+      return { refusal: {
+        scope, kind: "variable-member-unusable",
+        part: `${extension}'s variable ${name} carries a value Jefferson cannot use`,
+      } };
+    }
+    const member = variableMemberFault(declaration);
+    if (member !== undefined) {
+      return { refusal: {
+        scope, kind: "variable-member-unusable",
+        part: member === "must carry exactly one of text and composed, and a composed variable carries no forms or number"
+          ? `${extension}'s variable ${name} ${member}`
+          : `${extension}'s variable ${name} carries ${member} Jefferson cannot use`,
+      } };
+    }
+    const forms = declaration.forms as Readonly<Record<string, unknown>> | undefined;
+    for (const form of Object.keys(forms ?? {})) {
+      if (!isSpellable(form)) {
+        return { refusal: {
+          scope, kind: "unspellable-name",
+          part: `${extension}'s form ${form} cannot be written in a format`,
+        } };
+      }
+    }
+    const composed = declaration.composed as Record<string, unknown> | undefined;
+    if (composed !== undefined) {
+      const values = Object.keys((composed.values ?? {}) as object);
+      for (const [kind, text] of Object.entries((composed.formats ?? {}) as Readonly<Record<string, string>>)) {
+        try {
+          parsePlain(values, kind, text);
+        } catch {
+          return { refusal: {
+            scope, kind: "unparseable-composed-format",
+            part: `${extension}'s variable ${name} carries a kind text ${JSON.stringify(kind)} Jefferson cannot parse`,
+          } };
+        }
+      }
+    }
+  }
+  const variables = payload.variables === undefined ? undefined
+    : adaptProvidedVariables(extension, posted as Readonly<Record<string, VariableDeclaration>>,
+      () => fields.view(extension), fault => faults.record(fault));
+
+  /**
+   * The vet's lookup: a name in this extension's own namespace answers from the set `accept` will
+   * hold once this registration lands — the arriving set, else the one the registry already holds,
+   * else the empty set a first registration without variables fixes. An own name that set lacks is
+   * therefore unknown, never pending (design D9, D12).
+   */
+  const lookup: VariableLookup = (name) => {
+    if (!name.includes(".")) return registry.variable(name);
+    const { extension: owner, name: bare } = splitVariableKey(name);
+    if (owner !== extension) return registry.variable(name);
+    // An own name is answered by the arriving set, else by the one the registry already holds, else
+    // by nothing: a namespace the vet is judging is never pending, because the set it will fix is in
+    // hand either way (design D9, D12).
+    const held = registry.variable(name);
+    if (held.kind === "known") return held;
+    return variables !== undefined && Object.hasOwn(variables, bare)
+      ? { kind: "known", full: name, variable: variables[bare]! }
+      : { kind: "unknown" };
+  };
 
   const declarations: InstrumentDeclaration[] = [];
   const named = new Set<string>();
@@ -191,19 +361,19 @@ function vetRegistration(
       } };
     }
     named.add(name);
-    if (!isPlainObject(raw.variables)) {
-      return { refusal: { scope: name, kind: "no-resolvers", part: `${full} carries no variables` } };
+    // A member a previous release carried is refused before the default format is read, so the
+    // cause is visible instead of arriving as a parse fault about a format (design D15).
+    const retired = RETIRED.find(member => raw[member] !== undefined);
+    if (retired !== undefined) {
+      return { refusal: {
+        scope: name, kind: "retired-member",
+        part: `${full} carries ${retired}, which a declaration no longer has`,
+      } };
     }
     if (typeof raw.defaultFormat !== "string") {
       return { refusal: { scope: name, kind: "no-default-format", part: `${full} carries no default format` } };
     }
-    const adapted = adaptProvidedDeclaration(
-      name,
-      raw as unknown as ProvidedDeclaration,
-      () => fields.view(extension),
-      fault => faults.record(fault),
-      check,
-    );
+    const adapted = adaptProvidedDeclaration(name, raw as unknown as ProvidedDeclaration);
     if ("refused" in adapted) {
       switch (adapted.refused) {
         case "member-unusable":
@@ -216,37 +386,53 @@ function vetRegistration(
             scope: name, kind: "option-unimplemented",
             part: `${full} declares the option ${JSON.stringify(adapted.option)}, which Jefferson does not implement`,
           } };
-        case "option-without-bar":
-          return { refusal: {
-            scope: name, kind: "option-without-bar",
-            part: `${full} declares ${JSON.stringify(adapted.option)} without a bar`,
-          } };
-        case "formats-without-composed":
-          return { refusal: {
-            scope: name, kind: "formats-without-composed",
-            part: `${full} declares "formats" without a composed format set`,
-          } };
-        case "unparseable-composed-format":
-          return { refusal: {
-            scope: name, kind: "unparseable-composed-format",
-            part: `${full} carries a composed format ${JSON.stringify(adapted.kind)} Jefferson cannot parse`,
-          } };
-        case "unparseable-default-format":
-          return { refusal: {
-            scope: name, kind: "unparseable-default-format",
-            part: `${full}'s default ${adapted.message}`,
-          } };
         case "label-not-string":
           return { refusal: {
             scope: name, kind: "label-not-string",
             part: `${full} carries a default label that is not a string`,
           } };
-        case "resolver-not-function":
-          return { refusal: {
-            scope: name, kind: "resolver-not-function",
-            part: `${full} carries a variable ${JSON.stringify(adapted.variable)} that is not a function`,
-          } };
       }
+    }
+    let parsed;
+    try {
+      parsed = parseFormat(lookup, adapted.defaultFormat, check);
+    } catch (error) {
+      // The parser's own sentence, carried out so every path a bad name reaches words it alike.
+      if (!(error instanceof Error)) throw error;
+      return { refusal: {
+        scope: name, kind: "unparseable-default-format",
+        part: `${full}'s default ${error.message}`,
+      } };
+    }
+    // A default format naming a name this extension does not provide, or a `|name` that is no form it
+    // declares, is refused before the registration lands, because the set is in hand here (design
+    // D12; D13's provenances for `unparseable-default-format`).
+    const nameFault = providerNameFault([parsed], lookup, [extension]);
+    if (nameFault !== undefined) {
+      return { refusal: {
+        scope: name, kind: "unparseable-default-format",
+        part: `${full}'s default format ${nameFault}`,
+      } };
+    }
+    // A default format names this extension's variables and Jefferson's, and no other extension's,
+    // whether or not that extension has registered (design D5).
+    const foreign = parsed.names.find(variableName => {
+      if (!variableName.includes(".")) return false;
+      return splitVariableKey(variableName).extension !== extension;
+    });
+    if (foreign !== undefined) {
+      return { refusal: {
+        scope: name, kind: "foreign-namespace",
+        part: `${full}'s default format names $${foreign}; a default format names only ${extension}'s variables and Jefferson's`,
+      } };
+    }
+    // `$notice` is shown by the notice instrument alone, and a provider's default format names it
+    // never (design D20).
+    if (namesJeffersonComposed([parsed], lookup)) {
+      return { refusal: {
+        scope: name, kind: "notice-outside",
+        part: `${full}'s default format names $notice, which only the notice instrument shows`,
+      } };
     }
     declarations.push(adapted);
   }
@@ -263,7 +449,7 @@ function vetRegistration(
         part: `registration from ${claimed} declares ${JSON.stringify(fault.field)} as both ${fault.declared} and ${String(fault.given)}`,
       } };
   }
-  return { extension, declarations, fields: (payload.fields ?? {}) as Readonly<Record<string, FieldType>> };
+  return { extension, variables, declarations, fields: (payload.fields ?? {}) as Readonly<Record<string, FieldType>> };
 }
 
 /** A report that passed: the extension, the field and the latest value. */
@@ -353,7 +539,7 @@ export function createRegistrationListener({ events, registry, faults, fields, r
       faults.record(accepted.refusal);
       return;
     }
-    registry.accept(accepted.extension, accepted.declarations);
+    registry.accept(accepted.extension, accepted.variables, accepted.declarations);
     fields.declare(accepted.extension, accepted.fields);
     // One repaint, after the registry has run that registration's watches, so the entry a watch
     // filled is the one that render shows (design 9). A refused registration takes none.
@@ -374,7 +560,7 @@ export function createRegistrationListener({ events, registry, faults, fields, r
   // and never held: the names a document may write must answer before the read.
   events.on(REGISTRATION, (payload: unknown) => {
     if (payload === own) {
-      registry.accept(own.extension, own.instruments);
+      registry.accept(own.extension, own.variables, own.instruments);
       repaint();
       return;
     }

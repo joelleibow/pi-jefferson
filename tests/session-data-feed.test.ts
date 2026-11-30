@@ -295,13 +295,14 @@ test("two status cells in one render ask the host once and read the same text", 
 
   const { instrumentBindings } = await import("../extensions/jefferson/components/instruments/instrument-binding.ts");
   const { createFooter } = await import("../extensions/jefferson/components/row/row-renderer.ts");
+  const { lookupWith } = await import("./lookup.ts");
   const { shippedInstrument } = await import("./shipped-instrument.ts");
   const { stripTerminalSequences } = await import("@earendil-works/pi-tui");
   const { fakeTheme } = await import("./fake-theme.ts");
 
   const declaration = shippedInstrument("status");
   assert.ok(declaration);
-  const cell = instrumentBindings(fgCheck)(declaration);
+  const cell = instrumentBindings(fgCheck, lookupWith())(declaration);
   const created = createFooter(
     [{
       distribution: "equal",

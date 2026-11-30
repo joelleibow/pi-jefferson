@@ -1,11 +1,9 @@
 /**
- * Each instrument owns its name, variables, default format and accepted options. The declaration is
- * the published contract's declaration over Jefferson's own readings, plus the members only a
- * shipped instrument takes, so change 3's visual mix-in lands once (design 3; M14).
+ * Each instrument owns its name, default format, default label and accepted options. A declaration
+ * holds no variable: the variables a format may name are the one shared set (design D1, D8).
  */
-import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
+import type { Theme } from "@earendil-works/pi-coding-agent";
 
-import type { ComposedFormat as ContractComposedFormat, ContractDeclaration } from "../../instrument-contract.ts";
 import type { Readings } from "../../data/session-data-store.ts";
 
 export const DEFAULT_CELL_TEXT =
@@ -21,32 +19,27 @@ export interface Instrument {
   render(readings: Readings, width: number, theme: Theme): string;
 }
 
-/** One named way of showing a variable's datum, over the readings the sample already carries. */
-export type VariableForm = (readings: Readings) => string | undefined;
-
-/** A format set chosen by a reading: the notice's kind, its values and its default text. */
-export type ComposedFormat = ContractComposedFormat<Readings>;
-
-export type InstrumentDeclaration = Omit<ContractDeclaration<Readings>, "variableFg" | "options"> & {
-  /**
-   * A foreground token per variable; the render's theme is passed so a provided token is checked.
-   * The contract gives a provider `string | undefined`, because pi's own type graph must not enter a
-   * provider's compile (owner-rulings.md, 2026-11-16).
-   */
-  readonly variableFg?: Readonly<Record<string, (value: string, theme: Theme) => ThemeColor | undefined>>;
+/** The instrument's declaration: the name it registers under, and how it renders by default. */
+export interface InstrumentDeclaration {
+  readonly name: string;
+  readonly defaultFormat: string;
+  readonly defaultLabel?: string;
+  /** Whether the instrument takes the columns its row leaves, at every reading. */
+  readonly fills?: boolean;
   /**
    * A timed datum's instant: the reading the timed visual compares against the render's instant.
    * A declaration carrying it is timed, and the whole cell shows or hides with the datum.
    */
   readonly shownUntil?: (readings: Readings) => number | undefined;
   readonly options: readonly string[];
-};
+}
 
+/** The three keys every declaration offers, whatever its formats draw. */
 export const FOUNDATIONAL_OPTIONS = Object.freeze(["format", "style", "label"] as const);
 
 /**
- * The two option names a declaration that can draw a bar may take, beside the foundational three.
- * One home, read by the adapter for a provided declaration and listed by every shipped one that
- * carries `bar` (design DEC-13): no code names an instrument, and a declaration decides.
+ * Every key a shipped declaration offers: the foundational three and the three the parse decides.
+ * One constant, read by the ten declarations that offer them all, by `notice`'s own list, and by
+ * `adaptProvidedDeclaration`'s accepted option names (design D8).
  */
-export const BAR_OPTIONS = Object.freeze(["thresholds", "fill"] as const);
+export const OFFERED_OPTIONS = Object.freeze([...FOUNDATIONAL_OPTIONS, "thresholds", "fill", "formats"] as const);

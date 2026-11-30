@@ -242,7 +242,7 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/components/row/width-plan.ts", ["planRow"]],
     [
       "../extensions/jefferson/components/instruments/instrument-binding.ts",
-      ["adaptProvidedDeclaration", "containProvided", "describeValue", "instrumentBindings"],
+      ["adaptProvidedDeclaration", "adaptProvidedVariables", "containProvided", "describeValue", "instrumentBindings"],
     ],
     ["../extensions/jefferson/data/field-value.ts", []],
     ["../extensions/jefferson/data/notice.ts",
@@ -251,7 +251,8 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/data/session-data-feed.ts", ["feedSessionData"]],
     ["../extensions/jefferson/data/session-data-store.ts", ["createSessionDataStore"]],
     ["../extensions/jefferson/format.ts",
-      ["collapse", "foregroundCheck", "parseFormat", "resolveFormat", "resolvePlain", "validateStyle"]],
+      ["collapse", "foregroundCheck", "inspectFormats", "namesJeffersonComposed", "parseFormat", "parsePlain",
+        "providerNameFault", "resolveFormat", "resolvePlain", "validateStyle"]],
     ["../extensions/jefferson/faults.ts", ["createFaultLedger"]],
     ["../extensions/jefferson/instrument-contract.ts", []],
     ["../extensions/jefferson/registration.ts", ["createRegistry", "isProvidedName", "normalizeName"]],
@@ -259,8 +260,19 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/footer-setup.ts", ["installFooter"]],
     ["../extensions/jefferson/startup.ts", ["startUp"]],
     ["../extensions/jefferson/components/instruments/instrument.ts",
-      ["BAR_OPTIONS", "DEFAULT_CELL_TEXT", "FOUNDATIONAL_OPTIONS"]],
-    ["../extensions/jefferson/components/instruments/compact-count.ts", ["compactCount"]],
+      ["DEFAULT_CELL_TEXT", "FOUNDATIONAL_OPTIONS", "OFFERED_OPTIONS"]],
+    ["../extensions/jefferson/components/variables/variable.ts", ["OWN_EXTENSION", "splitVariableKey", "variableKey"]],
+    ["../extensions/jefferson/components/variables/compact-count.ts", ["compactCount"]],
+    ["../extensions/jefferson/components/variables/model.ts", ["modelVariables"]],
+    ["../extensions/jefferson/components/variables/thinking.ts", ["thinkingVariables"]],
+    ["../extensions/jefferson/components/variables/context.ts", ["contextVariables"]],
+    ["../extensions/jefferson/components/variables/tokens.ts", ["tokensVariables"]],
+    ["../extensions/jefferson/components/variables/cost.ts", ["costVariables"]],
+    ["../extensions/jefferson/components/variables/session.ts", ["sessionVariables"]],
+    ["../extensions/jefferson/components/variables/path.ts", ["pathVariables"]],
+    ["../extensions/jefferson/components/variables/branch.ts", ["branchVariables"]],
+    ["../extensions/jefferson/components/variables/status.ts", ["statusVariables"]],
+    ["../extensions/jefferson/components/variables/notice.ts", ["noticeVariables"]],
     ["../extensions/jefferson/components/instruments/blank.ts", ["blank"]],
     ["../extensions/jefferson/components/instruments/model.ts", ["model"]],
     ["../extensions/jefferson/components/instruments/thinking.ts", ["thinking"]],
@@ -273,7 +285,7 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/components/instruments/status.ts", ["status"]],
     ["../extensions/jefferson/components/instruments/notice.ts", ["NOTICE_SECONDS", "notice"]],
     ["../extensions/jefferson/shipped.ts", ["FALLBACK", "NOTICE_GATE", "SHIPPED"]],
-    ["../extensions/jefferson/components/visuals/bar.ts", ["drawBar"]],
+    ["../extensions/jefferson/components/visuals/bar.ts", ["drawBar", "percentDrawn"]],
     ["../extensions/jefferson/components/visuals/timed.ts", ["timed"]],
     ["../extensions/jefferson/thresholds.ts", ["DEFAULT_THRESHOLDS", "layerThreshold", "readThresholds", "stateAt"]],
   ];
@@ -550,7 +562,7 @@ test("disposing a footer then replacing the session releases the first install o
 test("configured formats, styles and a width-taking bar render end to end", async (t) => {
   const agentDir = useTempAgentDir(t);
   writeAgentDocument(agentDir, {
-    instruments: { model: { label: "", format: "🧠: $model from $provider", style: { fg: "accent" } }, context: { label: "", format: "$percent $bar", style: { fg: "accent" } } },
+    instruments: { model: { label: "", format: "🧠: $model from $provider", style: { fg: "accent" } }, context: { label: "", format: "$contextPercent $bar(contextPercent)", style: { fg: "accent" } } },
     rows: [[{ instrument: "model" }, { instrument: "context" }]],
   });
   const session = await harness().start({ model: { provider: "anthropic", id: "claude-opus-4" }, contextUsage: { tokens: 86400, percent: 43.2, contextWindow: 200000 } });
@@ -629,7 +641,7 @@ for (const reason of ["new", "resume", "fork", "reload"]) {
     writeAgentDocument(agentDir, {
       instruments: {
         path: { label: "" }, model: { label: "", format: "$model" },
-        tokens: { label: "" }, cost: { label: "" }, thinking: { format: "$level", label: "" },
+        tokens: { label: "" }, cost: { label: "" }, thinking: { format: "$thinking", label: "" },
       },
       rows: [Array.from({ length: 10 }, (_, index) => ({ instrument: ["path", "model", "tokens", "cost", "thinking"][index % 5] }))],
     });
@@ -711,7 +723,7 @@ test("Joel's top row puts the working directory at the left and two instruments 
 test("Joel's second row keeps its thirds, with a real bar", async (t) => {
   const agentDir = useTempAgentDir(t);
   writeAgentDocument(agentDir, {
-    instruments: { context: { label: "", format: "$percent $bar" } },
+    instruments: { context: { label: "", format: "$contextPercent $bar(contextPercent)" } },
     rows: [[{ instrument: "blank" }, { instrument: "blank" }, { instrument: "context", align: "right" }]],
   });
   const session = await harness().start({ contextUsage: { tokens: 86400, percent: 43.2, contextWindow: 200000 } });
@@ -733,7 +745,7 @@ test("Joel's second row keeps its thirds, with a real bar", async (t) => {
 test("a bar takes only what its own cell leaves, and draws nothing with no room", async (t) => {
   const agentDir = useTempAgentDir(t);
   writeAgentDocument(agentDir, {
-    instruments: { path: { label: "" }, context: { label: "", format: "$percent $bar" } },
+    instruments: { path: { label: "" }, context: { label: "", format: "$contextPercent $bar(contextPercent)" } },
     rows: [[{ instrument: "path" }, { instrument: "context" }]],
   });
   const root = mkdtempSync(join(tmpdir(), "jefferson-bar-"));
@@ -793,4 +805,150 @@ test("a right-aligned last cell at a width that does not divide evenly ends at t
     stripTerminalSequences(line).endsWith(stripTerminalSequences(truncateToWidth(DEFAULT_CELL_TEXT, 13))),
     "its text ends at its own cell's right edge, which is the window's",
   );
+});
+
+// ---- The ruled homes, and the names each one publishes (task 2.1) ---------------------------------
+
+/** Every `.ts` file under a directory, at any depth. */
+function sourceFiles(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+    const path = join(directory, entry.name);
+    return entry.isDirectory() ? sourceFiles(path) : entry.name.endsWith(".ts") ? [path] : [];
+  });
+}
+
+/** One file's relative specifiers, resolved against the directory it lives in. */
+function localImports(path: string): string[] {
+  return importSpecifiers(readFileSync(path, "utf8")).filter(specifier => specifier.startsWith("."));
+}
+
+test("every instrument, row and variable file imports only what its home allows", () => {
+  // One rule per home: an instrument's file names `instrument.ts` and the types of `data/`; a row
+  // file names its own directory, `data/`'s types and `instrument.ts`; and a file under
+  // `components/variables/` names its own directory, `data/`'s types, the contract's types and host
+  // packages (extension-source-layout, "Imports between the homes run one way", "A grouping directory
+  // this change adds has a stated rule").
+  const root = join(import.meta.dirname, "..", "extensions", "jefferson");
+  const instruments = join(root, "components", "instruments");
+  const rows = join(root, "components", "row");
+  const variables = join(root, "components", "variables");
+  const instrumentFiles = readdirSync(instruments)
+    .filter(name => name.endsWith(".ts") && name !== "instrument.ts" && name !== "instrument-binding.ts")
+    .map(name => join(instruments, name));
+  assert.ok(instrumentFiles.length >= 11, `the instrument files are read: ${instrumentFiles.length}`);
+  const variableFiles = sourceFiles(variables);
+  assert.ok(variableFiles.length >= 11, `the variable files are read: ${variableFiles.length}`);
+  const rowFiles = sourceFiles(rows);
+
+  for (const path of instrumentFiles) {
+    for (const specifier of localImports(path)) {
+      const allowed = specifier === "./instrument.ts"
+        || (specifier.endsWith("data/") || specifier.includes("../../data/") && specifier.includes("type"));
+      assert.ok(allowed || /^\.\.\/\.\.\/data\//.test(specifier), `${path} imports ${specifier}`);
+      assert.equal(specifier.includes("shipped"), false, `${path} imports ${specifier}`);
+      assert.equal(specifier.includes("format.ts"), false, `${path} imports ${specifier}`);
+      assert.equal(specifier.includes("components/row/"), false, `${path} imports ${specifier}`);
+      assert.equal(specifier.includes("compact-count"), false, `${path} imports ${specifier}`);
+    }
+  }
+  for (const path of rowFiles) {
+    for (const specifier of localImports(path)) {
+      assert.equal(specifier.includes("format.ts"), false, `${path} imports ${specifier}`);
+      assert.equal(specifier.includes("shipped"), false, `${path} imports ${specifier}`);
+      assert.equal(specifier.includes("components/instruments/"), false, `${path} imports ${specifier}`);
+    }
+  }
+  for (const path of variableFiles) {
+    for (const specifier of localImports(path)) {
+      const ok = specifier.startsWith("./")
+        || /^\.\.\/\.\.\/data\//.test(specifier)
+        || specifier === "../../instrument-contract.ts"
+        || specifier === "../../data/session-data-store.ts";
+      assert.ok(ok, `${path} imports ${specifier}: a variable file names its own directory, data/, the contract or a host package`);
+    }
+  }
+});
+
+test("only shipped.ts imports an instrument's file", () => {
+  // The set is composed in one place, so a second importer would be a second table of what Jefferson
+  // ships. The check resolves every relative specifier against the file it is written in.
+  const root = join(import.meta.dirname, "..", "extensions", "jefferson");
+  const instruments = join(root, "components", "instruments");
+  const instrumentFiles = readdirSync(instruments)
+    .filter(name => name.endsWith(".ts") && name !== "instrument.ts" && name !== "instrument-binding.ts")
+    .map(name => join(instruments, name));
+  const importers = new Set<string>();
+  for (const path of sourceFiles(root)) {
+    for (const specifier of localImports(path)) {
+      const resolved = join(path, "..", specifier);
+      if (instrumentFiles.includes(resolved)) importers.add(path.slice(root.length + 1));
+    }
+  }
+  assert.deepEqual([...importers].sort(), ["shipped.ts"]);
+  assert.ok(instrumentFiles.length >= 11, "the instrument files are read");
+});
+
+test("each shipped default format and default label is spelled once, under components/instruments/", async () => {
+  // A default format or label is the instrument's own words, so it lives in the one file that
+  // declares the instrument and nowhere else.
+  const { SHIPPED } = await import("../extensions/jefferson/shipped.ts");
+  const root = join(import.meta.dirname, "..", "extensions", "jefferson");
+  const files = sourceFiles(root).filter(path => path !== join(root, "shipped.ts"));
+  assert.ok(files.length > 20, `the shipped files are read: ${files.length}`);
+  for (const declaration of SHIPPED.instruments) {
+    for (const spelling of [declaration.defaultFormat, declaration.defaultLabel]) {
+      if (spelling === undefined) continue;
+      const quoted = [JSON.stringify(spelling), `'${spelling}'`];
+      const holding = files.filter(path => quoted.some(literal => readFileSync(path, "utf8").includes(literal)));
+      assert.equal(holding.length, 1, `${declaration.name}: ${spelling} is spelled in ${holding.join(", ") || "no file"}`);
+      assert.ok(holding[0]!.includes(`${join("components", "instruments")}`), `${declaration.name}: ${holding[0]}`);
+    }
+  }
+});
+
+test("every modifier name is spelled once, in format.ts's table", () => {
+  // The modifier table is the one home of the names, and its string mutations are its own.
+  const root = join(import.meta.dirname, "..", "extensions", "jefferson");
+  const files = sourceFiles(root);
+  assert.ok(files.length > 20, `the shipped files are read: ${files.length}`);
+  for (const name of ["bold", "dim", "italic", "underline", "inverse", "strikethrough", "capitalize", "upper", "lower"]) {
+    const quoted = [`"${name}"`, `'${name}'`];
+    const holding = files.filter(path => quoted.some(literal => readFileSync(path, "utf8").includes(literal)));
+    assert.deepEqual(holding.map(path => path.slice(root.length + 1)), ["format.ts"], name);
+  }
+});
+
+test("every string mutation a modifier performs is a call into the declared dependency", () => {
+  // The three string modifiers name a binding `format.ts` imports, and no file of the package calls
+  // a case-changing method of its own: the dependency stays the one place they come from.
+  const root = join(import.meta.dirname, "..", "extensions", "jefferson");
+  const format = readFileSync(join(root, "format.ts"), "utf8");
+  for (const [name, binding] of [["capitalize", "upperFirst"], ["upper", "toUpper"], ["lower", "toLower"]] as const) {
+    assert.match(format, new RegExp(`\\["${name}", \\{ mutate: ${binding} \\}\\]`), name);
+    assert.ok(new RegExp(`import ${binding} from`).test(format), `${binding} is imported`);
+  }
+  const files = sourceFiles(root);
+  assert.ok(files.length > 20, `the shipped files are read: ${files.length}`);
+  for (const path of files) {
+    const source = readFileSync(path, "utf8");
+    for (const method of ["toUpperCase", "toLowerCase", "toLocaleUpperCase", "toLocaleLowerCase"]) {
+      assert.equal(source.includes(method), false, `${path} calls ${method}`);
+    }
+  }
+});
+
+test("the declared runtime dependency is the one the string mutations come from", () => {
+  // `package.json` names exactly the packages the mutations are imported from, so a new import
+  // cannot arrive without the dependency that publishes it.
+  const root = join(import.meta.dirname, "..");
+  const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { dependencies?: Record<string, string> };
+  const format = readFileSync(join(root, "extensions", "jefferson", "format.ts"), "utf8");
+  const specifiers = ["toLower.js", "toUpper.js", "upperFirst.js"].map(name => {
+    const match = new RegExp(`import \\w+ from "([^"]*${name.replace(".", "\\.")})"`).exec(format);
+    assert.ok(match, `${name} is imported`);
+    return match[1]!;
+  });
+  const packages = [...new Set(specifiers.map(specifier =>
+    specifier.startsWith("lodash-es") ? "lodash-es" : specifier.split("/")[0]!))].sort();
+  assert.deepEqual(Object.keys(manifest.dependencies ?? {}).sort(), packages);
 });

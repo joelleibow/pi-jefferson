@@ -4,7 +4,7 @@ import { test } from "node:test";
 import type { MessageEndEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 
 import { CACHE_TTL_MS, formatTokens, messageNotice, missNotice, thinkingNotice, usageNotice } from "../extensions/jefferson/data/notice.ts";
-import { compactCount } from "../extensions/jefferson/components/instruments/compact-count.ts";
+import { compactCount } from "../extensions/jefferson/components/variables/compact-count.ts";
 
 type AssistantMessage = Extract<MessageEndEvent["message"], { role: "assistant" }>;
 type Usage = Extract<SessionEntry, { type: "usage" }>["usage"];

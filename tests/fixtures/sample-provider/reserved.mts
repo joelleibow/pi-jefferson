@@ -7,5 +7,6 @@ import type { Registration } from "pi-jefferson/instruments";
 
 export const registration: Registration<"jefferson.custom"> = {
   extension: "jefferson.custom",
-  instruments: [{ name: "mine", variables: { mine: () => "mine" }, defaultFormat: "$mine" }],
+  variables: { mine: { text: () => "mine" } },
+  instruments: [{ name: "mine", defaultFormat: "$jefferson.custom.mine" }],
 };

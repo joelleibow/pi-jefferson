@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { percentDrawn } from "../extensions/jefferson/components/visuals/bar.ts";
 import {
   DEFAULT_THRESHOLDS, layerThreshold, readThresholds, stateAt, type Threshold, type ThresholdsRead,
 } from "../extensions/jefferson/thresholds.ts";
@@ -177,18 +178,17 @@ test("A16 0 and 100 apply at their own numbers", () => {
   const thresholds = [{ activeAt: 0 }, { activeAt: 100 }];
   assert.equal(stateAt(thresholds, 0), thresholds[0]);
   assert.equal(stateAt(thresholds, 100), thresholds[1]);
-  assert.equal(stateAt(thresholds, -0.1), undefined, "a negative reading is below every threshold");
 });
 
 test("A17 an unknown reading counts as 0, and the top level stays in force otherwise", () => {
   for (const reading of [undefined, null]) {
-    assert.equal(stateAt([{ activeAt: 0 }], reading)?.activeAt, 0, String(reading));
-    assert.equal(stateAt([{ activeAt: 70 }], reading), undefined, String(reading));
+    assert.equal(stateAt([{ activeAt: 0 }], percentDrawn(reading))?.activeAt, 0, String(reading));
+    assert.equal(stateAt([{ activeAt: 70 }], percentDrawn(reading)), undefined, String(reading));
   }
 });
 
-test("A18 a negative reading sits below every threshold", () => {
-  assert.equal(stateAt([{ activeAt: 0 }, { activeAt: 50 }], -1), undefined);
+test("A18 a negative reading draws as 0, so the state at 0 is in force", () => {
+  assert.equal(stateAt([{ activeAt: 0 }, { activeAt: 50 }], percentDrawn(-1))?.activeAt, 0);
 });
 
 test("A5 a stored -0 is chosen at a reading of 0 and not at -1", () => {

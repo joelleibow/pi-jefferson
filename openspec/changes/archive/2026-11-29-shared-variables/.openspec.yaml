@@ -1,0 +1,13 @@
+schema: marbleization
+created: 2026-11-28
+x-marbleization:
+  working_dir_state: existing_project
+  runs: {}
+  gates:
+    design: approved_by_owner
+  progress:
+    - "2026-11-28: change opened as the skeleton for the split's part 1, before the cut was decided."
+    - "2026-11-30: Joel: \"split it as you see fit. See each split through to completion\". Michael's .pi/marbleization/custom-instruments/split-plan.md is the cut, and this change is part 1 (shared-variables): the shared set under components/variables/, the nine renames and the one-level name grammar, the registration-level variables and the five retired declaration members, $bar(name) with the one clamp and the thresholds that follow the drawn bar, the options that follow the parsed formats, the provider lifecycle (hold, join, startup namespace warning), the boundary that follows the variable, and D20 ($notice shown only by the notice instrument) for one release. owner-rulings.md copied verbatim, plan-context.md written, proposal/specs/design/tasks written to stand alone; research-*, michael-*, council.md, design-review.md and redgreen-derek.md copied unchanged as history. Baseline 352cd5e, stacked on bar-thresholds (PR #26). Both changes validate green with this one unarchived. Next: rebase onto main after #26 archives, re-diff the MODIFIED blocks, then readiness review."
+    - "2026-11-30: readiness ran 7 rounds (serious fixes 16, 9, 5, 3, 2, 1, 1); never two clean in a row, but round 6 and 7 serious findings were proof-map citations only, all fixed. Conductor proceeds to Implement under Joel's \"see each split through to completion\"."
+  progress_final:
+    - "2026-11-30: rebased onto main after #26 merged (conflicts only in ADR 0020/0022 status lines, resolved to the incoming text with the archive path). Joel ran the stacked changes in his own pi and said \"Let's merge and get through this.\" Task 7.1 ticked. Archiving."
