@@ -428,6 +428,6 @@ number is the next one free rather than the next one in this file's order.
 
 This group changes no code. Its task is Joel's, and the writer of this file never ticks it.
 
-- [ ] 7.1 **Joel's observation.** Joel runs the finished change in his own pi, sets `notice`'s `"seconds": 8` to `"format": "$timed(notice, 8)"`, builds `llm` as the card's format, and reports what he sees. The writer of this file records his words verbatim and ticks this task only on his report. Boundary cases: none.
+- [x] 7.1 **Joel's observation.** Joel runs the finished change in his own pi, sets `notice`'s `"seconds": 8` to `"format": "$timed(notice, 8)"`, builds `llm` as the card's format, and reports what he sees. The writer of this file records his words verbatim and ticks this task only on his report. Boundary cases: none.
 
-- [ ] 7.2 **Joel's observation of `/jefferson`.** Joel runs `/jefferson` in his own pi with taiknr loaded and reports what he sees: his terminal width's rendering of the dim multi-line tables, and taiknr's own table with its live values. The writer of this file records his words verbatim and ticks this task only on his report. Boundary cases: none.
+- [x] 7.2 **Joel's observation of `/jefferson`.** Joel runs `/jefferson` in his own pi with taiknr loaded and reports what he sees: his terminal width's rendering of the dim multi-line tables, and taiknr's own table with its live values. The writer of this file records his words verbatim and ticks this task only on his report. Boundary cases: none.

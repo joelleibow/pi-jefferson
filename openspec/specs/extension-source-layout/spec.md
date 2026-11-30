@@ -374,15 +374,15 @@ and the types of `data/`, and `shipped.ts` MUST import every instrument's file. 
 
 - **WHEN** the importers of an instrument's file are listed
 - **THEN** only the file holding the shipped set and the tests appear, because the fallback `blank`
-  and the notice gate read what has registered rather than naming an instrument's file
+  reads what has registered and the notice gate reads the parsed formats
 
 ### Requirement: The bar has its own file
 
 Each visual under `components/visuals/` MUST live in its own file and import no file of this package.
-A visual MUST be mixed into an instrument by a declaration field naming the reading it needs, or by
-the format placing it. Any component file and `format.ts` MAY import a visual. The bar's drawing and
-its one normaliser MUST live in `bar.ts`, and `format.ts` MUST parse `$bar(name)`. Source:
-`michael-council-rulings.md` M25; Joel's bar ruling as extended on 2026-11-10.
+A visual MUST be mixed into an instrument by the format placing it, never by a declaration member. Any
+component file and `format.ts` MAY import a visual. The bar's drawing MUST live in `bar.ts`, and
+`format.ts` MUST parse `$bar(name)`. The timed visual MUST live in `timed.ts`, and `format.ts` MUST
+parse `$timed(name, seconds)`. Source: `michael-council-rulings.md` M25; Joel's 2026-11-30 answer.
 
 #### Scenario: Looking for the bar
 
@@ -408,6 +408,12 @@ its one normaliser MUST live in `bar.ts`, and `format.ts` MUST parse `$bar(name)
 - **WHEN** a reader looks for what decides a datum's visibility on the clock
 - **THEN** `components/visuals/timed.ts` holds it, and neither the notice instrument nor the store
   decides visibility
+
+#### Scenario: A user places the timed visual
+
+- **WHEN** a format places `$timed(notice, 8)`
+- **THEN** `format.ts` parses the name and the seconds, and `components/visuals/timed.ts` decides
+  whether the piece shows
 
 #### Scenario: A visual's imports
 
