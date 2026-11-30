@@ -1,7 +1,7 @@
 # 19. An instruments-block key is checked once its instrument registers
 
 Date: 2026-11-16
-Status: Accepted. Retires the `reshape-the-configuration` rule that a block key naming no instrument warns in a form of its own.
+Status: Accepted. Retires the `reshape-the-configuration` rule that a block key naming no instrument warns in a form of its own. Superseded in part by [ADR 0026](0026-a-document-defines-the-instruments-its-rows-place.md): the clause that a block key is silent and unchecked whatever it holds now covers only a key with a dot that defines nothing, because a bare key that is no shipped instrument's name defines one and is checked as the document is read. What survives is that a name that may still register is not a fault, and that a row naming an unregistered instrument warns. The rulings are Joel's of 2026-11-07 and 2026-11-30, in the `custom-instruments` change's `owner-rulings.md`, and the decisions are that change's `design.md` (D13, D14).
 
 ## Context
 

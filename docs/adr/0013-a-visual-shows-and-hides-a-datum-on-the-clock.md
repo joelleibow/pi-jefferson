@@ -1,7 +1,7 @@
 # 13. A visual shows and hides a datum on the clock, and the store only stamps and repaints
 
 Date: 2026-11-10
-Status: Accepted. Narrows [ADR 0011](0011-the-store-keeps-time-on-an-injected-clock.md): the clock still decides and one repaint still follows, while the hiding leaves the store for a visual. Both records stay Accepted, and ADR 0011's body is not edited.
+Status: Accepted. Narrows [ADR 0011](0011-the-store-keeps-time-on-an-injected-clock.md): the clock still decides and one repaint still follows, while the hiding leaves the store for a visual. Both records stay Accepted, and ADR 0011's body is not edited. Superseded in part by [ADR 0027](0027-a-timed-piece-names-its-variable-in-the-format.md): "The visual is a pure part" stands, and the declaration member `shownUntil`, the duration in an instrument's settings and the binding's whole-text application are gone — a format names the variable and the seconds with `$timed(name, seconds)`, the format language applies the visual, and only that piece hides. The ruling is Joel's of 2026-11-30, in the `custom-instruments` change's `owner-rulings.md`, and the decisions are that change's `design.md` (D11, D17).
 
 ## Context
 

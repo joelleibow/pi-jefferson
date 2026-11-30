@@ -2,5 +2,5 @@
 import type { InternalVariable } from "./variable.ts";
 
 export const sessionVariables: Readonly<Record<string, InternalVariable>> = {
-  sessionName: { text: readings => readings.sessionName },
+  sessionName: { text: readings => readings.sessionName, changedAt: readings => readings.instants.sessionName },
 };

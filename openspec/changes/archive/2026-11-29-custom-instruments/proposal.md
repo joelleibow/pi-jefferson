@@ -87,18 +87,15 @@ and the clock; and `extension-source-layout` owns where the timed visual's sourc
   already has, the parsed-format notice gate, `expireAt` and `noticeNamed`; `format.ts`'s `$timed`
   grammar, the hidden piece's edges and the expiries a resolution returns; `components/visuals/timed.ts`;
   `instrument-binding.ts`'s label count and its expiries; `footer-setup.ts`'s one commit point;
-  `startup.ts`'s late-bound members and its namespace warning; `data/session-data-store.ts`'s instants,
+  `startup.ts`'s late-bound members; `data/session-data-store.ts`'s instants,
   `expireAt` and `rendered`; `data/session-data-feed.ts`'s gate and `openNotice`; and
   `components/instruments/notice.ts`'s default format.
 - **Tests**: the timed visual's, the store's, the feed's and the new footer-setup suite, the
   configuration suite's definition and gate cases, and the export pin.
-- **Docs**: `docs/notices.md` (`seconds` to `$timed`), `$timed` in `docs/formats.md`, definitions in
-  `docs/configuration.md`, `AGENTS.md` step 6, and `ARCHITECTURE.md`'s Startup, Data feed and Store
-  paragraphs and the timed visual. Documents never block this feature.
-- **Migration**: this part runs after part 1 archives. Its own order — rebase, re-derive citations, the
-  re-diff gate on its blocks over part 1's text, readiness review, build, validate, Joel's live check,
-  merge, docs pass, archive — is the design's Migration Plan. At Joel's live check `seconds: 8` becomes
-  `"format": "$timed(notice, 8)"`, and he builds `llm`.
+- **Docs**: the list design.md's “Docs and records” holds is the docs pass's, `seconds` to `$timed`
+  included. Documents never block this feature.
+- **Migration**: part 1 merges first, and this part's order is the design's Migration Plan. At Joel's
+  live check `seconds: 8` becomes `"format": "$timed(notice, 8)"`, and he builds `llm`.
 - **Baseline**: part 1's code, after `shared-variables` merges.
 
 ## Open Questions

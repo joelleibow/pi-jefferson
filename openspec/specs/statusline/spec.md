@@ -500,18 +500,18 @@ the new instrument's own shape does not require.
 The extension MUST read instrument configuration from a top-level `instruments` object in its
 `pi-jefferson.json` document, keyed by instrument name, each value carrying any of that instrument's
 declared options. It MUST sit beside `rows`, and a document carrying only `instruments` MUST render
-the default row with those instruments configured. A trusted project's document MUST replace the agent
-document whole. An entry whose instrument never registers MUST draw no warning, whatever it holds.
+the default row with those instruments configured. An entry under a dotted name whose instrument
+never registers MUST draw no warning, whatever it holds.
 
 #### Scenario: An instrument configured once
 
 - **WHEN** the document configures `model`'s format
-- **THEN** every cell holding `model`, in every declared row, renders that format
+- **THEN** every row placing `model`, in every declared row, renders that format
 
 #### Scenario: An instrument the document does not configure
 
 - **WHEN** the document configures nothing for `context`
-- **THEN** the cells holding `context` render its declared defaults
+- **THEN** the rows placing `context` render its declared defaults
 
 #### Scenario: Configuration and no rows
 
@@ -520,17 +520,17 @@ document whole. An entry whose instrument never registers MUST draw no warning, 
 
 #### Scenario: A name the extension does not implement
 
-- **WHEN** the `instruments` object configures a name no instrument registers, with any value, and no
-  row's entry names it
+- **WHEN** the `instruments` object configures `taiknr.savings` with any value, no row's entry names
+  it, and no extension named `taiknr` registers
 - **THEN** the document is accepted, and no warning names it, because its settings are checked only
   once its instrument registers
 
 #### Scenario: A name the block and a row both name
 
-- **WHEN** the `instruments` object configures a name no instrument registers, and a row's entry names
-  it too
-- **THEN** the document is accepted, and once startup has completed the name is reported once, by the
-  row, because only the row's entry renders `blank`
+- **WHEN** the `instruments` object configures `taiknr.savings`, a row's entry names it too, and no
+  extension named `taiknr` registers
+- **THEN** the document is accepted, and once startup has completed the name is reported once, by
+  the row, because only the row's placement renders `blank`
 
 #### Scenario: An option the instrument does not declare
 
@@ -1263,23 +1263,24 @@ is unknown.
 
 ### Requirement: The notice instrument
 
-The extension MUST implement a `notice` instrument whose formats name the shared `$notice`, the
-notice the store holds, with the default label `Notice:` and `$notice` as its default format. Its text
-MUST stay on one line and MUST NOT depend on the width. The instrument MUST declare the reading that
-carries the notice's shown-until instant, and while the notice is unknown or that instant has passed
-it MUST render nothing, label included.
+The extension MUST implement a `notice` instrument whose formats name the shared `$notice`, with the
+default label `Notice:` and the default format `$timed(notice, 10)`, the default this change inherits.
+Its text MUST stay on one line and MUST NOT depend on the width. It MUST declare no `seconds` option.
+Its default renders nothing, label included, while the notice is unknown or past its time, because the
+timed piece is that format's whole content ("A hidden piece takes nothing with it").
 
 #### Scenario: The default notice cell
 
 - **WHEN** a row places `notice`, nothing configures it, and the store holds
   `Cache miss: 125k tokens re-billed`
-- **THEN** the row renders `Notice: Cache miss: 125k tokens re-billed`
+- **THEN** the row renders `Notice: Cache miss: 125k tokens re-billed`, and it keeps rendering it for
+  ten seconds, the number the default format writes
 
 #### Scenario: No notice to show
 
-- **WHEN** no notice has arrived, or the one the store holds has passed its shown-until instant
-- **THEN** the row renders nothing, with no `Notice:` label and no gap, because the timed visual
-  hands out nothing and an unknown datum suppresses the label
+- **WHEN** no notice has arrived, or the session was replaced
+- **THEN** the row renders nothing, with no `Notice:` label and no gap, because the timed piece hands
+  out nothing and nothing else of the format renders
 
 #### Scenario: The same text at any width
 
@@ -1293,41 +1294,85 @@ it MUST render nothing, label included.
 
 #### Scenario: A notice beside a fill cell
 
-- **WHEN** a notice arrives in a row that also holds a `blank` or a bar instrument
+- **WHEN** a notice arrives in a row that also holds a `blank` or a bar
 - **THEN** the row re-seats at the notice's width, the fill instrument gives up those columns, and it
-  takes them back when the timed visual stops showing the notice
+  takes them back when the timed piece stops showing the notice
+
+#### Scenario: A document's own visible time
+
+- **WHEN** the document configures `notice` with the format `$timed(notice, 3)`
+- **THEN** the notice shows for three seconds, because the visible time is the number in the format
+
+#### Scenario: The retired option
+
+- **WHEN** the document gives `notice` `seconds: 8`
+- **THEN** the document is rejected, the default row renders, and the warning names `notice` and
+  `seconds`, because the instrument declares no such option
+
+#### Scenario: A custom instrument naming the notice
+
+- **WHEN** a document defines `llm` with the format `$model $timed(notice, 8)` and the store holds a
+  notice
+- **THEN** that row shows the model and the notice, because `$notice` is a shared variable and not the
+  `notice` instrument's own
+
+#### Scenario: A custom instrument alone hides the notice
+
+- **WHEN** a document defines `llm` with the format `$timed(notice, 8)`, a row places `llm` and no row
+  places `notice`, a notice arrives, and the render's instant is eight seconds past it
+- **THEN** the row renders nothing, and one repaint showed the hide, because the feed ran for the
+  placed format that named `$notice`, and the piece's own expiry requested the repaint
+
+#### Scenario: Two instruments hide the notice in one render
+
+- **WHEN** a row places `notice` and another places `llm` with the format `$timed(notice, 8)`, and the
+  instant both pass
+- **THEN** both rows render nothing in the same render, because the instant belongs to the datum
+
+#### Scenario: A notice format with no timed piece
+
+- **WHEN** the document configures `notice` with the format `$notice`, a notice arrives, and ten
+  seconds pass
+- **THEN** the row still renders the notice, because only a timed piece has a visible time
 
 ### Requirement: A timed visual shows and hides a datum
 
-A visual under `components/visuals/` MUST show a datum's text while the render's instant is before the
-datum's shown-until instant, and MUST hand out nothing — `undefined`, not an empty string — at or
-after it, or when either instant is missing. It MUST import no source file of this package and MUST
-NOT hold time, read a clock, subscribe to an event or keep configuration. An instrument MUST mix it in
-by declaring the reading that carries the instant.
+A visual under `components/visuals/` MUST show a datum's text while the render's instant is before its
+last-change instant plus the format's seconds, and MUST hand out nothing — `undefined`, not an empty
+string — at or after it, or when the datum or an instant is missing. It MUST import no source file of
+this package and MUST NOT hold time, read a clock, subscribe to an event or keep configuration. A
+format places it as "$timed names the variable it shows and for how long" says.
 
 #### Scenario: Before the instant
 
-- **WHEN** the render's instant is one millisecond before the datum's shown-until instant
-- **THEN** the visual hands out the datum's text unchanged, and the cell renders it
+- **WHEN** the render's instant is one millisecond before the instant a piece's seconds run out
+- **THEN** the visual hands out the datum's text unchanged, and the row renders it
 
 #### Scenario: At the instant
 
-- **WHEN** the render's instant is the shown-until instant
-- **THEN** the visual hands out nothing, so the cell renders nothing, label included
+- **WHEN** the render's instant is the instant the piece's seconds run out
+- **THEN** the visual hands out nothing, so the piece renders nothing
 
 #### Scenario: An instant the reading does not carry
 
-- **WHEN** a timed instrument's reading yields no shown-until instant, or the render has no instant
-- **THEN** the visual hands out nothing, and the cell renders nothing
+- **WHEN** the datum carries no last-change instant, or the render has no instant
+- **THEN** the visual hands out nothing, and the piece renders nothing
+
+#### Scenario: A value that changes restarts the count
+
+- **WHEN** the datum's value changes four seconds into a ten-second piece
+- **THEN** the piece shows for ten more seconds, counted from the change, because the count starts at
+  the datum's last change
 
 #### Scenario: The instrument mixes it in
 
-- **WHEN** the `notice` instrument renders while its notice's shown-until instant is in the future
-- **THEN** the cell renders the notice, and after that instant the same cell renders nothing
+- **WHEN** the `notice` instrument renders while its notice's seconds have not run out
+- **THEN** the row renders the notice, and once they have run out the same row renders nothing, because
+  the instrument's format is the one piece that showed it
 
 #### Scenario: The visual imports nothing
 
-- **WHEN** the imports of `components/visuals/timed.ts` are listed
+- **WHEN** the imports of the timed visual under `components/visuals/` are listed
 - **THEN** none names another source file of this package
 
 ### Requirement: The default text is pi's text for its kind
@@ -1413,30 +1458,6 @@ or columns while the notice shows.
   cache-miss notice
 - **THEN** the notice's text renders in `accent`, and its text and columns are as they are without a
   colour
-
-### Requirement: The notice's visible time is the `seconds` option
-
-The `notice` instrument MUST declare a `seconds` option: a whole number of seconds from 1 to 60,
-default 10, checked the way the document-level `rowGap` is. An absent value MUST leave the default. A
-value that is not a whole number, or lies outside 1 to 60, MUST reject the document, naming the option
-and the value, and the default row MUST render. The duration belongs to the instrument's datum: the
-composition root hands it to the store, and the visual keeps no configuration.
-
-#### Scenario: A visible time inside the bounds
-
-- **WHEN** the document sets `seconds` to 30
-- **THEN** the document is accepted and a notice shows for 30 seconds
-
-#### Scenario: No visible time configured
-
-- **WHEN** the document sets no `seconds`
-- **THEN** a notice shows for 10 seconds, the declared default
-
-#### Scenario: A visible time outside the bounds
-
-- **WHEN** the document sets `seconds` to 0, 61, 1.5, `"10"` or null
-- **THEN** the document is rejected, the default row renders, and the warning names the option and the
-  value
 
 ### Requirement: A rows list is the only way to declare rows
 
@@ -1565,23 +1586,23 @@ MUST still be validated.
 
 ### Requirement: An entry names the instrument its cell renders
 
-A row's entries are in cell order. The `instrument` of an entry MUST name the instrument its cell
+A row's keys are in instrument order. The `instrument` of a key MUST name the instrument its row
 renders, as the document configures that name or with its declared defaults, and the extension MUST
-NOT take a cell's instrument from any other source. A name no instrument has registered MUST render
-that cell `blank` and MUST get its warning only after startup completes, because an instrument may
-still register; the warning MUST name it. The row's other cells MUST render theirs.
+NOT take an instrument from any other source. A name the document neither defines nor an instrument
+has registered MUST render `blank` and MUST get its warning only after startup completes, because an
+instrument may still register; the warning MUST name it. The row's other keys MUST render theirs.
 
 #### Scenario: A row that names its instruments
 
-- **WHEN** a declared row's list holds entry objects
-- **THEN** each cell renders the instrument its entry names, in the order given
+- **WHEN** a declared row's list holds key objects
+- **THEN** each renders the instrument its key names, in the order given
 
 #### Scenario: An instrument the extension does not implement
 
 - **WHEN** a declared row's entry names `taiknr.savings`, which no extension has registered
 - **THEN** the document is accepted, the warning reads `row 3: "taiknr.savings" is not a known
   instrument` after startup has completed, placed by its row and never by the entry's position, and
-  that cell renders `blank` while the row's other cells render theirs
+  that entry renders `blank` while the row's other entries render theirs
 
 #### Scenario: One unknown name in two rows
 
@@ -1595,9 +1616,9 @@ still register; the warning MUST name it. The row's other cells MUST render thei
 
 #### Scenario: One configuration, two cells holding it
 
-- **WHEN** the document configures an instrument once and two entries in two rows name it
-- **THEN** both cells render it as configured, because a cell takes its instrument's configuration
-  from the instrument's name and not from the entry that names it
+- **WHEN** the document configures an instrument once and two rows each name it
+- **THEN** both render it as configured, because an instrument's configuration comes from its name and
+  not from the key that names it
 
 #### Scenario: A name that registers during the session
 
@@ -1605,6 +1626,12 @@ still register; the warning MUST name it. The row's other cells MUST render thei
   an extension registers it before the session ends
 - **THEN** that entry renders the instrument from the next render on with the instrument's own width
   behaviour, the registration requests the one repaint that shows it, and no restart is needed
+
+#### Scenario: A name the document defines
+
+- **WHEN** a declared row's entry names `llm` and the document defines it
+- **THEN** that entry renders the definition and no warning names it, because the document provides
+  that name
 
 ### Requirement: A rejection locates its offender by row and position
 
@@ -1774,30 +1801,37 @@ row.
 
 ### Requirement: A bare name means the default instrument of that name
 
-In a row's entry and in the `instruments` block, a bare name MUST mean the `jefferson.default.*`
-instrument of that name, so the two spellings name one instrument. A provided instrument MUST have no
-bare shorthand, so a bare name MUST NOT reach a name an extension registered.
+In a row's entry and in the `instruments` block, a bare name MUST mean the instrument of that name
+Jefferson provides: the document's own definition when it makes one, else the `jefferson.default.*`
+instrument of that name. A provided instrument MUST have no bare shorthand, so a bare name MUST NOT
+reach a name an extension registered.
 
 #### Scenario: A bare name in a row
 
 - **WHEN** a row's entry names `path`
-- **THEN** the entry renders the instrument registered as `jefferson.default.path`
+- **THEN** the row renders the instrument registered as `jefferson.default.path`
+
+#### Scenario: A bare name the document defines
+
+- **WHEN** the document defines `llm` and a row's entry names `llm`
+- **THEN** the row renders the definition, and no registered instrument answers to that name
 
 #### Scenario: A bare name in the instruments block
 
-- **WHEN** the `instruments` block configures `path` and a row's entry names `jefferson.default.path`
+- **WHEN** the `instruments` block configures `path` and a row's entry names
+  `jefferson.default.path`
 - **THEN** the one configuration applies, because both spellings name one instrument
 
 #### Scenario: One instrument in two spellings, two rows
 
 - **WHEN** one row's entry names `notice` and another row's entry names `jefferson.default.notice`
-- **THEN** both entries render that one instrument with its one configuration, one visible time and
-  one expiry, because both spellings name one instrument
+- **THEN** both rows render that one instrument with its one configuration, one visible time and one
+  expiry, because both spellings name one instrument
 
 #### Scenario: No shorthand for a provided instrument
 
 - **WHEN** a row's entry names `savings` and the only registered `savings` belongs to taiknr
-- **THEN** the entry renders as a name no instrument has registered does
+- **THEN** the entry renders as a name nothing provides does
 
 ### Requirement: A provided instrument takes only the options Jefferson implements
 
@@ -1904,8 +1938,9 @@ row.
 
 An instrument MUST resolve only the variables its format names: a variable the format leaves out MUST
 NOT be resolved and MUST have no effect. A named variable that is unknown MUST render the instrument
-as nothing, label included, so a format that names no variable is never blanked. Jefferson's own
-instruments and provided ones MUST follow the same rule.
+as nothing, label included, so a format that names no variable is never blanked. A variable named only
+inside `$timed(...)` MUST NOT blank the instrument; "A hidden piece takes nothing with it" says what
+that piece does. Every instrument, shipped, custom or provided, MUST follow this rule.
 
 #### Scenario: A variable the format leaves out
 
@@ -1935,6 +1970,13 @@ instruments and provided ones MUST follow the same rule.
 
 - **WHEN** a format names `$bar(contextPercent)` and the host reports no context usage
 - **THEN** the row renders nothing, label included, because the variable the bar draws is unknown
+
+#### Scenario: A timed piece whose variable is unknown
+
+- **WHEN** a document defines `llm` with the label `LLM:` and the format `$model $timed(notice, 8)`,
+  and no notice has arrived
+- **THEN** the row renders `LLM: claude-opus-4`, because a timed piece whose variable is unknown
+  renders nothing on its own, as an expired one does
 
 #### Scenario: A known variable that carries no number
 
@@ -2747,8 +2789,8 @@ earlier level or theme MAY survive a change of either. The same ownership applie
 The variables a format names MUST be one set, shared by every instrument: Jefferson's own over the
 session's data, each extension's over its own fields. A bare `$name` MUST be Jefferson's;
 `$extension.name` MUST be that extension's. An instrument MUST hold no variables of its own, so any
-instrument MAY name any variable, except where "`$notice` is shown only by the notice instrument"
-limits it. Source: `owner-rulings.md`, 2026-11-30; `michael-orientation.md` S1.
+instrument MAY name any variable of the set. Source: `owner-rulings.md`, 2026-11-30;
+`michael-orientation.md` S1.
 
 #### Scenario: One datum, three instruments
 
@@ -3196,39 +3238,276 @@ MUST keep pi's formatting, and Jefferson MUST ship no translations.
 - **THEN** the document is rejected, the default row renders, and the warning names the instrument and
   the kind, because a kind's text is plain
 
-### Requirement: `$notice` is shown only by the notice instrument
+### Requirement: $timed names the variable it shows and for how long
 
-An instrument other than `notice` whose formats name `$notice` MUST be refused, naming the instrument
-and `$notice`: the document is rejected for Jefferson's own instrument, a provided instrument alone is
-refused, and a provider's default format that names it refuses the registration. The notice shows for
-the `notice` instrument's `seconds` and hides with its label. Source: `owner-rulings.md`, 2026-11-30
-(the timed visual; the split); `michael-council-rulings.md` M3.
+A format MAY write `$timed(name, seconds)`: one name, one comma, one space, then the seconds as one or
+two digits, no leading zero, 1 to 60. Any other shape, a name no variable has, or a name in an
+extension's namespace MUST reject the document, naming the instrument and what it wrote; so MUST
+`$timed` in a kind's text (ADR 0012). A chain after `)` MUST read as one written directly after the
+variable it names. Source: `owner-rulings.md`, 2026-11-30; ADR 0013; ADR 0021.
 
-#### Scenario: Another instrument naming the notice
+#### Scenario: The shape the language accepts
 
-- **WHEN** a document configures `thinking` with the format `$thinking $notice`
-- **THEN** the document is rejected, the default row renders, and the warning names `thinking` and
-  `$notice`
+- **WHEN** a document defines `llm` with the format `$model $timed(notice, 8)` and a row places `llm`
+- **THEN** the document is accepted, because a visual names the variable it shows as `$bar(name)` does
 
-#### Scenario: A threshold's own format naming the notice
+#### Scenario: A bare visual
 
-- **WHEN** `context`'s threshold at 70 gives `$notice $bar(contextPercent)`
-- **THEN** the document is rejected, the default row renders, and the warning names `context` and
-  `$notice`
+- **WHEN** a document configures `model` with the format `$model $timed`
+- **THEN** the document is rejected, the default row renders, and the warning names the instrument
+  and `$timed`, because a timed piece names what it shows
 
-#### Scenario: A provided instrument's format naming the notice
+#### Scenario: No arguments
 
-- **WHEN** the document configures `taiknr.savings` with the format `$notice`, and taiknr registers
-  before or after the read
-- **THEN** in both orders `taiknr.savings` alone is refused, its rows render `blank`, and the rest of
-  the document renders
+- **WHEN** a format writes `$timed()`
+- **THEN** the document is rejected, the default row renders, and the warning names the instrument
 
-#### Scenario: A provider's default format naming the notice
+#### Scenario: No closing parenthesis
 
-- **WHEN** taiknr's default format for `savings` is `$taiknr.saved $notice`
-- **THEN** the registration is refused with one warning naming the instrument and `$notice`
+- **WHEN** a format writes `$timed(notice, 8`
+- **THEN** the document is rejected, the default row renders, and the warning names the instrument,
+  because the text is never rendered with the parenthesis as literal characters
 
-#### Scenario: The notice instrument's own formats
+#### Scenario: A space before the comma
 
-- **WHEN** `notice` is configured with the format `⚠ $notice|accent`
-- **THEN** the document is accepted, because `notice` is the instrument that shows the notice
+- **WHEN** a format writes `$timed(notice , 8)`
+- **THEN** the document is rejected, the default row renders, and the warning names the instrument
+
+#### Scenario: No space after the comma
+
+- **WHEN** a format writes `$timed(notice,8)`
+- **THEN** the document is rejected, the default row renders, and the warning names the instrument and
+  what it wrote
+
+#### Scenario: A second argument
+
+- **WHEN** a format writes `$timed(notice, 8, 2)`
+- **THEN** the document is rejected, the default row renders, and the warning names the instrument
+
+#### Scenario: Seconds outside the bounds
+
+- **WHEN** a format writes `$timed(notice, 0)`, `$timed(notice, 61)` or `$timed(notice, 1.5)`
+- **THEN** the document is rejected, the default row renders, and the warning names the instrument and
+  the number, which is the range the retired `seconds` option checked
+
+#### Scenario: A leading zero
+
+- **WHEN** a format writes `$timed(notice, 08)`
+- **THEN** the document is rejected, the default row renders, and the warning names the instrument and
+  what it wrote, because seconds are written with no leading zero
+
+#### Scenario: A name no variable has
+
+- **WHEN** a format writes `$timed(nosuch, 5)`
+- **THEN** the document is rejected, the default row renders, and the warning names the instrument and
+  the variable, as a bare unknown name does
+
+#### Scenario: A provider's variable timed
+
+- **WHEN** a document defines `llm` with the format `$timed(taiknr.saved, 5)`, whether or not taiknr
+  has registered
+- **THEN** the document is rejected, the default row renders, and the warning names the instrument and
+  what it wrote, because an extension's variable carries no change for the piece to count from
+
+#### Scenario: A chain after it
+
+- **WHEN** a document configures `notice` with the format `$timed(notice, 8)|accent` and a notice
+  arrives
+- **THEN** the row renders the notice in the theme's `accent` foreground, and renders nothing once
+  eight seconds have passed, because a chain after `)` is read as one after `$notice` and the colour
+  the format names is the strongest colour
+
+#### Scenario: A form after it
+
+- **WHEN** a document defines `llm` with the format `$timed(path, 5)|base` in a session whose working
+  directory is `/Users/joelleibow/Projects/pi-jefferson`, within five seconds of the store's creation
+- **THEN** the row renders `pi-jefferson`, because a form after `)` is the form of the variable the
+  piece names
+
+#### Scenario: In a notice kind's text
+
+- **WHEN** a document writes `formats.miss: "$timed(notice, 8)"`
+- **THEN** the document is rejected, the default row renders, and the warning names the instrument and
+  the kind, because a kind's text is plain
+
+### Requirement: A hidden piece takes nothing with it
+
+The piece alone MUST render nothing when its seconds run out or its variable is unknown or carries no
+instant; the rest of the format and the label render as written. Whitespace a hidden piece leaves at
+the content's edges MUST NOT render; between two pieces that render it MUST stay. When every piece of
+the content that is not whitespace is a timed piece that hid, the label MUST NOT render either; an
+empty format keeps its label. Source: `owner-rulings.md`, 2026-11-30; ADR 0006; ADR 0020.
+
+#### Scenario: The rest of the format and the label stay
+
+- **WHEN** a document defines `llm` with the label `LLM:` and the format `$model $timed(notice, 8)`,
+  a notice arrives, and the render's instant is eight seconds past it
+- **THEN** the row renders `LLM: claude-opus-4`, the model and the label untouched, because only that
+  piece hid
+
+#### Scenario: The label of a format whose only content hid
+
+- **WHEN** a row places `notice` with nothing configured, a notice arrives, and its ten seconds pass
+- **THEN** the row renders nothing, with no `Notice:` label and no gap, because the timed piece was the
+  format's whole content
+
+#### Scenario: A known empty value keeps the label
+
+- **WHEN** a row places `path` with nothing configured, in a session whose working directory is `/`
+- **THEN** the row renders `Path:` and its gap, as it does today, because `$path` is known and empty and
+  no timed piece hid
+
+#### Scenario: A shown piece before its time
+
+- **WHEN** a row places `notice` with nothing configured and renders four seconds after a notice
+  arrived
+- **THEN** it renders `Notice: Cache miss: 125k tokens re-billed`, because the piece still shows
+
+#### Scenario: The columns come back
+
+- **WHEN** a row holding a fill instrument beside `$timed(notice, 8)` loses the notice's text to the
+  time running out
+- **THEN** the fill instrument takes the columns the piece held, in the render the piece hides in
+
+#### Scenario: A hidden piece at the front
+
+- **WHEN** `llm` has the label `LLM:` and the format `$timed(notice, 8) $model`, and the render's
+  instant is eight seconds past a notice
+- **THEN** the row renders `LLM: claude-opus-4`, because the space the piece left at the content's edge
+  does not render
+
+#### Scenario: A hidden piece between two that show
+
+- **WHEN** `llm` has the label `LLM:` and the format `$model $timed(notice, 8) $provider`, and the
+  render's instant is eight seconds past a notice
+- **THEN** the row renders `LLM: claude-opus-4  anthropic`, the two spaces as written, because only
+  the piece hid
+
+### Requirement: A document defines a custom instrument
+
+A document's `instruments` block MUST define a custom instrument under a key with no dot that is not
+a shipped instrument's name, and that key MUST write a `format`; a key writing none MUST reject
+the document. A custom instrument's full name MUST be `jefferson.custom.<name>`, and a row MAY place
+either spelling. It has no default label. Source: `owner-rulings.md`, 2026-11-30;
+`michael-orientation.md` S5, T11; `michael-council-rulings.md` M21.
+
+#### Scenario: The card's instrument
+
+- **WHEN** a document carries
+  `{"instruments": {"llm": {"label": "", "format": "$model via|dim $provider 🤔 $thinking|capitalize"}}}`
+  and a row places `llm`
+- **THEN** the row renders `claude-opus-4 via anthropic 🤔 High`, with `via` dim
+
+#### Scenario: A definition with no format
+
+- **WHEN** the `instruments` block carries `{"modle": {"label": ""}}` and no row places it
+- **THEN** the document is rejected, the default row renders, and the warning names the instrument and
+  its missing `format`, because a bare name is a definition or a shipped instrument and neither is a
+  label alone
+
+#### Scenario: One definition, two rows
+
+- **WHEN** two rows place `llm` and the document defines it once
+- **THEN** both rows render it as configured, because a definition is one instrument
+
+#### Scenario: A name a shipped instrument has
+
+- **WHEN** the `instruments` block carries `{"model": {"format": "$model"}}`
+- **THEN** it configures the shipped `model` instrument and defines nothing, because a shipped name
+  cannot collide
+
+#### Scenario: A dotted key
+
+- **WHEN** the `instruments` block carries `{"taiknr.savings": {"format": "$taiknr.saved"}}`
+- **THEN** the document defines no instrument, because a dotted key is an extension's instrument as
+  it always was
+
+#### Scenario: Both spellings of one definition
+
+- **WHEN** a document defines `llm` and also configures `jefferson.custom.llm`
+- **THEN** the document is rejected, and the warning names both spellings, as two spellings of one
+  instrument already do
+
+#### Scenario: One definition, one configuration
+
+- **WHEN** a document defines `llm` once and places it in a row and configures it in the block
+- **THEN** both resolve to one instrument with one configuration, and neither path warns
+
+### Requirement: A custom instrument's definition does not outlive the read
+
+The read MUST build the document's definitions before anything resolves. A row's key and the
+`instruments` block both consult them before the registry, and the definitions MUST NOT outlive the
+read. Source: `michael-council-rulings.md` M21.
+
+#### Scenario: A definition does not outlive its document
+
+- **WHEN** one read defines `llm` and the next read's document places `llm` and defines nothing
+- **THEN** the next read renders the row's instrument as unknown and warns once, because the
+  definition ended with the read that carried it
+
+### Requirement: A custom instrument is held, contained and configured as a shipped one is
+
+A custom instrument MUST take the options a shipped instrument takes, and MUST be held, contained and
+refused alone as a shipped instrument naming a provider's variable is. Source:
+`michael-council-rulings.md` M7, M11, M21, M30.
+
+#### Scenario: A custom instrument's thresholds
+
+- **WHEN** a document defines `llm` with the label `""`, the format
+  `$contextPercent $bar(contextPercent)` and a threshold at 90 that sets
+  `"format": "$contextPercent|error $bar(contextPercent)"`
+- **THEN** from 90 the percentage renders in the theme's `error` colour, and below it in the state
+  above
+
+#### Scenario: A custom instrument words its own notice kinds
+
+- **WHEN** a document defines `llm` with the format `$timed(notice, 8)` and its own `formats` for
+  each kind
+- **THEN** each kind's text is the one `llm` wrote, and `notice`'s own wording is unaffected
+
+#### Scenario: A then getter that throws in a custom instrument
+
+- **WHEN** a document defines `llm` naming `$taiknr.saved`, and taiknr's resolver returns an object
+  whose `then` getter throws
+- **THEN** `llm` renders nothing, every other row renders, one fault naming taiknr is reported, and pi
+  keeps running
+
+#### Scenario: A custom instrument naming an unregistered extension's variable
+
+- **WHEN** a document defines `llm` with the format `$taiknr.saved` while `taiknr` is pending, a row
+  places it, and taiknr then registers and reports `$4.10`
+- **THEN** the row renders `blank` while taiknr is pending, and `$4.10` once it registers and reports
+
+#### Scenario: A definition refused for a provider's fault
+
+- **WHEN** taiknr is registered and a document defines `llm` with the format `$taiknr.nosuch`
+- **THEN** `llm` alone is refused, its rows render `blank`, and one warning names `llm` and the
+  variable taiknr does not provide
+
+### Requirement: A command lists every variable and what it shows
+
+`/jefferson` MUST list every variable a format may name and the text each shows now, as plain text,
+whatever argument follows. Jefferson's own come first under a `Jefferson` title, then the wording
+that says how to write an extension's, then one table per extension, headed `$<name>`, in
+registration order. Each table MUST head its columns `Variable` and `Shows`, an unknown value MUST
+show as nothing, and no footer MUST answer that none is installed. Source: `owner-rulings.md`,
+2026-11-30.
+
+#### Scenario: Jefferson's table alone
+
+- **WHEN** `/jefferson` runs and no extension has registered a variable
+- **THEN** Jefferson's own table is the whole report — a `Jefferson` title, a `Variable` and `Shows`
+  header, and one line per variable — with no wording for extensions' variables and no second title
+
+#### Scenario: An extension's table
+
+- **WHEN** taiknr has registered `contextTokens`, reporting `125000`, and `/jefferson` runs
+- **THEN** the wording for extensions' variables follows Jefferson's table, and taiknr's own table
+  comes after it, headed `$taiknr`, its header row over a line reading `$taiknr.contextTokens` with
+  `125000` beside it
+
+#### Scenario: The Shows column
+
+- **WHEN** `/jefferson` runs while the model is `claude-opus-4` and no notice is held
+- **THEN** the line for `$model` shows `claude-opus-4`, and the line for `$notice` shows nothing at
+  all, rather than a placeholder

@@ -4,15 +4,14 @@ import type { Theme, ThemeColor, ThemeStyle } from "@earendil-works/pi-coding-ag
 import { FOUNDATIONAL_OPTIONS, OFFERED_OPTIONS, type Instrument, type InstrumentDeclaration } from "./instrument.ts";
 import { DEFAULT_THRESHOLDS, layerThreshold, stateAt, type Threshold } from "../../thresholds.ts";
 import { percentDrawn } from "../visuals/bar.ts";
-import { timed } from "../visuals/timed.ts";
 import {
   collapse,
+  composeSelected,
   foregroundCheck,
   inspectFormats,
   parseFormat,
   parsePlain,
   resolveFormat,
-  resolvePlain,
   type ForegroundCheck,
   type FormatSegment,
   type Parsed,
@@ -28,12 +27,14 @@ export type BindInstrument = (declaration: InstrumentDeclaration) => Instrument;
 
 /**
  * The row's instrument, plus the facts its composition needs outside a render: the top-level state's
- * `fills` fixed at bind, which needs no reading, and the extensions whose variables its formats name,
- * which scope the outer boundary (design D12; `containProvided` is their one reader).
+ * `fills` fixed at bind, which needs no reading; the extensions whose variables its formats name,
+ * which scope the outer boundary (design D12; `containProvided` is their one reader); and every name
+ * the formats write across every state, which the read's notice gate asks (design D8, D10).
  */
 export interface BoundInstrument extends Instrument {
   readonly topLevelFills: boolean;
   readonly namespaces: readonly string[];
+  readonly names: readonly string[];
 }
 
 /** One settings object, the top level's or a threshold's: what the document wrote, and nothing more. */
@@ -66,6 +67,8 @@ export interface ConfiguredInstrument {
  */
 interface BoundState {
   readonly segments: FormatSegment[];
+  /** How many leading segments are the label the binding prepended: 0 or 1 (design D11). */
+  readonly labelCount: number;
   readonly style: ThemeStyle;
   readonly fill: ThemeStyle;
   readonly fills: boolean;
@@ -326,6 +329,7 @@ export function containProvided(
 export function instrumentBindings(
   check: ForegroundCheck,
   lookup: VariableLookup,
+  expireAt: (instant: number) => void,
   configured: ReadonlyMap<string, ConfiguredInstrument> = new Map(),
 ): (declaration: InstrumentDeclaration) => BoundInstrument {
   const bound = new Map<string, BoundInstrument>();
@@ -376,6 +380,7 @@ export function instrumentBindings(
         }
         return {
           segments: labelled,
+          labelCount: label === "" ? 0 : 1,
           style: settings.style ?? {},
           fill: settings.fill ?? {},
           // The parse in hand decides it: a `$bar` segment takes whatever columns its cell leaves.
@@ -430,6 +435,9 @@ export function instrumentBindings(
 
       instrument = {
         namespaces,
+        // Empty when the inspection refuses, as `namespaces` is: a refused instrument names nothing
+        // the read can gate on (design D10).
+        names: "refused" in inspected ? [] : inspected.names,
         topLevelFills: topState.fills,
         fills: readings => {
           const outcome = atSample(readings);
@@ -442,12 +450,7 @@ export function instrumentBindings(
           const state = outcome.state;
           let preResolved: Record<string, string> | undefined;
           if (state.composed !== undefined && composedName !== undefined) {
-            const key = state.composed.select(readings);
-            // A key the provider chose is looked up as its own, never through `Object.prototype`: an
-            // unknown key composes nothing, and inherited names are not entries at all.
-            const chosen = key === undefined ? undefined
-              : Object.hasOwn(state.plain, key) ? state.plain[key] : undefined;
-            const composedText = chosen === undefined ? "" : resolvePlain(state.composed, chosen, readings);
+            const composedText = composeSelected(state.composed, state.plain, readings);
             // A composed variable with nothing to compose leaves its place empty, and only a format
             // that names it is blanked by it: variables are never coupled, so a neighbour's silence
             // cannot take another variable's text with it (owner-rulings.md, 2026-11-16).
@@ -456,16 +459,16 @@ export function instrumentBindings(
           // A state whose format draws the bar is handed the one number and its own fill; no other
           // reader of the bar remains (design DEC-6, DEC-8).
           const drawsBar = state.segments.some(segment => segment.kind === "bar");
-          const text = resolveFormat(lookup, state.segments, state.style, readings, width, renderTheme, {
+          const { text, expiries } = resolveFormat(lookup, state.segments, state.style, readings, width, renderTheme, {
+            labelCount: state.labelCount,
             ...(preResolved === undefined ? {} : { preResolved }),
             ...(drawsBar && outcome.number !== undefined
               ? { bar: { number: outcome.number, fill: state.fill } } : {}),
           });
-          // A timed declaration's whole text shows or hides: nothing to show renders as nothing,
-          // so the cell drops its label and gap as it does for an unknown datum.
-          return declaration.shownUntil === undefined
-            ? text
-            : timed(text, declaration.shownUntil(readings), readings.sampledAt) ?? "";
+          // Each instant a showing piece hides at reaches the store, which arms one repaint for the
+          // earliest of them; the binding compares nothing (design D11 point 3).
+          for (const instant of expiries) expireAt(instant);
+          return text;
         },
       };
       bound.set(declaration.name, instrument);

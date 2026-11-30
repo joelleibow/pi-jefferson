@@ -26,6 +26,8 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
 /** A variable over the readings one sample carries. */
 export type InternalVariable = DistributiveOmit<ContractVariable<Readings>, "foreground"> & {
   foreground?: (value: string, theme: Theme) => ThemeColor | undefined;
+  /** The instant the datum's value last changed, which `$timed` counts from (design D3). */
+  changedAt?: (readings: Readings) => number | undefined;
 };
 
 /**

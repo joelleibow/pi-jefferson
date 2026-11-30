@@ -50,3 +50,21 @@ Joel's rulings for this change, quoted and dated. They bind, and they are newer 
 ## 2026-11-30: The split
 
 - **Split the change, and see each part through.** After the task list's readiness review reached five rounds with no clean round (findings 30, 28, 19, 18; ten serious in round 5), the conductor recommended splitting the change into (1) shared variables, the renames, the namespaced names and the provider contract, and (2) custom instruments, `$bar(x)` and `$timed`, built on part 1. Joel: *"split it as you see fit. See each split through to completion"*. **The conductor decides the cut. Each part is its own OpenSpec change with its own readiness review, build, validation, release and live check; part 1 merges first.**
+
+## 2026-11-30: A command that lists the variables
+
+- **Add it to this change.** Asked whether any way exists to see every variable, and offered a `/jefferson` command that prints them: *"Let's do that as part of this change. A quick command added as you described. If they could be grouped by namespace that would be perfect."*
+- **The second column is each variable's current text.** Told the extension contract carries no description, and offered the current value for every variable: *"Yeah. That makes perfect sense. We should go with that."*
+- **One table per namespace.** *"Maybe instead of a single table we should have one per provider's namespace and include the provider's variable in the header and then the header row with Variable... Shows?"* So: a "Jefferson" table first; then one table per extension, headed with its namespace (e.g. `$taiknr`), each with a `Variable` / `Shows` header row; extensions in registration order.
+- **Instructions are for extensions' variables only.** *"No no. Those instructions should be for the provider variables and how to use those properly. The defaults are sort of self explanatory"*. Approved text (*"Perfect!"*), shown between Jefferson's table and the first extension's, and only when some extension registered variables:
+
+  ```
+  Variables from other extensions
+  Write an extension's variable with its name in front, as each table shows: $taiknr.contextTokens.
+  Modifiers and theme colours follow it like any other variable: $taiknr.savingDollars|warning.
+  $bar(...) draws any of them that holds a number: $bar(taiknr.contextPercent).
+  An instrument that names one waits until that extension loads, and shows nothing until then.
+  ```
+
+  The command is `/jefferson variables`.
+- **`/jefferson` itself shows the variables.** Told that plain `/jefferson` only reports whether the footer is installed and how many rows it has: *"That one line isn't all that useful to anyone 🤷 I'd make the default without args show the variables. It can include the status line if it is helpful somehow"*. **`/jefferson` prints the variable tables; the one-line row report retires. When no footer is installed, it gives the existing "no statusline footer is installed" message instead, the only part of the old line worth keeping.**

@@ -13,10 +13,14 @@ import type { InternalVariable, VariableLookup } from "../extensions/jefferson/c
 import { SHIPPED } from "../extensions/jefferson/shipped.ts";
 import { shippedInstrument } from "./shipped-instrument.ts";
 import { answering, lookupWith } from "./lookup.ts";
+import { resolveHidden, within } from "./hidden-edges.ts";
 import { createFooter } from "../extensions/jefferson/components/row/row-renderer.ts";
 import { instrumentBindings } from "../extensions/jefferson/components/instruments/instrument-binding.ts";
-import type { Readings } from "../extensions/jefferson/data/session-data-store.ts";
+import { INSTANT_NAMES, type Instants, type Readings } from "../extensions/jefferson/data/session-data-store.ts";
 import { fakeTheme } from "./fake-theme.ts";
+
+/** Every instant a store created at 0 holds: these fixtures read values, not times. */
+const zeroInstants = Object.fromEntries(INSTANT_NAMES.map(name => [name, 0])) as Instants;
 
 const seed: Readings = {
   provider: "anthropic", model: "claude-opus-4", thinkingLevel: "high",
@@ -24,6 +28,7 @@ const seed: Readings = {
   branch: "main", sessionName: "refactor footer", statuses: undefined,
   contextUsage: { tokens: 86400, percent: 43.2, contextWindow: 200000 },
   totals: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
+  instants: zeroInstants,
   sampledAt: 0,
 };
 
@@ -48,17 +53,18 @@ function parsed(format: string, lookup: VariableLookup = set, check = fgCheck): 
 
 /**
  * One render through the real binding, fresh per call: the defaults and the bar's fill come from the
- * binding's own path, and `label: ""` keeps the bound label out of a case that formats its own text.
+ * binding's own path. The first parameter is a shipped instrument's bare name or a declaration a case
+ * owns, and `label` keeps the bound label out of a case that formats its own text.
  */
-function rendered(name: string, format: string, options: {
-  readings?: Readings; width?: number; style?: ThemeStyle; theme?: Theme;
+function rendered(written: string | InstrumentDeclaration, format: string, options: {
+  readings?: Readings; width?: number; style?: ThemeStyle; theme?: Theme; label?: string;
 } = {}): string {
-  const declaration = named(name);
+  const declaration = typeof written === "string" ? named(written) : written;
   const theme = options.theme ?? fakeTheme();
   const check = foregroundCheck(theme);
   const lookup = lookupWith();
-  const bound = instrumentBindings(check, lookup, new Map([
-    [declaration.name, { parsed: parseFormat(lookup, format, check), style: options.style ?? {}, label: "" }],
+  const bound = instrumentBindings(check, lookup, () => {}, new Map([
+    [declaration.name, { parsed: parseFormat(lookup, format, check), style: options.style ?? {}, label: options.label ?? "" }],
   ]))(declaration);
   return bound.render(options.readings ?? seed, options.width ?? 80, theme);
 }
@@ -266,9 +272,9 @@ test("formats and data carrying controls keep three clipped footer rows at one l
   let readings = { ...seed, model: "a\r\t\x1bb" };
   const instrument = {
     fills: () => false,
-    render: (r: Readings, width: number, theme: Theme) => resolveFormat(lookup, segments, {}, r, width, theme),
+    render: (r: Readings, width: number, theme: Theme) => resolveFormat(lookup, segments, {}, r, width, theme, { labelCount: 0 }).text,
   };
-  const footer = createFooter([0, 1, 2].map(() => ({ distribution: "equal" as const, cells: [{ name: "jefferson.default.model", holder: { current: instrument }, align: "left" }] })), () => readings, fakeTheme(), 1);
+  const footer = createFooter([0, 1, 2].map(() => ({ distribution: "equal" as const, cells: [{ holder: { current: instrument }, align: "left" }] })), () => readings, fakeTheme(), 1);
   const lines = footer.render(6);
   assert.equal(lines.length, 5, "three rows, an empty line between each pair");
   for (const [index, line] of lines.entries()) {
@@ -410,14 +416,14 @@ const priceLookup = lookupWith(priceVariables);
 test("a form named like a colour wins directly after its variable", () => {
   const segments = parsed("$price|accent", priceLookup);
   assert.deepEqual(segments, [{ kind: "variable", name: "price", form: "accent", modifiers: [] }]);
-  assert.equal(resolveFormat(priceLookup, segments, {}, seed, 80, fakeTheme()), "the form");
+  assert.equal(resolveFormat(priceLookup, segments, {}, seed, 80, fakeTheme(), { labelCount: 0 }).text, "the form");
 });
 
 test("that name after another modifier is the colour, not the form", () => {
   const segments = parsed("$price|bold|accent", priceLookup);
   assert.deepEqual(segments, [{ kind: "variable", name: "price", modifiers: [{ style: "bold" }], colour: "accent" }]);
   const theme = fakeTheme();
-  assert.equal(resolveFormat(priceLookup, segments, {}, seed, 80, theme), theme.style("4.10", { bold: true, fg: "accent" }));
+  assert.equal(resolveFormat(priceLookup, segments, {}, seed, 80, theme, { labelCount: 0 }).text, theme.style("4.10", { bold: true, fg: "accent" }));
 });
 
 test("a colour and an attribute on one piece render alike in either order", () => {
@@ -497,7 +503,7 @@ test("the theme at render time decides the escape, whatever theme the format was
   const second = fakeTheme({ muted: "\x1b[38;5;2m" });
   assert.notEqual(first.getFgAnsi("muted"), second.getFgAnsi("muted"), "two themes that disagree about one name");
   const segments = parsed("$model|muted", set, foregroundCheck(first));
-  assert.equal(resolveFormat(set, segments, {}, seed, 80, second), second.style("claude-opus-4", { fg: "muted" }));
+  assert.equal(resolveFormat(set, segments, {}, seed, 80, second, { labelCount: 0 }).text, second.style("claude-opus-4", { fg: "muted" }));
 });
 
 test("a foreground colour of the theme is a modifier", () => {
@@ -727,7 +733,7 @@ test("a chain applies its string mutations in the order the format writes them",
 
 const shown: Readings = {
   ...seed,
-  notice: { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" }, shownUntil: 1 },
+  notice: { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" } },
 };
 
 test("a plain format takes the same escape as a cell's format", () => {
@@ -792,10 +798,184 @@ test("resolvePlain joins a literal and a value, an absent value as nothing", () 
 test("the pre-resolved value wins over the variable's own text", () => {
   const segments = parsed("$notice");
   const theme = fakeTheme();
-  assert.equal(resolveFormat(set, segments, {}, shown, 80, theme), "",
+  assert.equal(resolveFormat(set, segments, {}, shown, 80, theme, { labelCount: 0 }).text, "",
     "the composed variable's own text yields nothing");
-  assert.equal(resolveFormat(set, segments, {}, shown, 80, theme, { preResolved: { notice: "Cache miss: 20k" } }),
+  assert.equal(resolveFormat(set, segments, {}, shown, 80, theme, { preResolved: { notice: "Cache miss: 20k" }, labelCount: 0 }).text,
     theme.style("Cache miss: 20k", { fg: "warning" }), "the composed text takes the cell's warning colour");
+});
+
+// ---- `$timed(name, seconds)`: the grammar, its refusals, and the piece it renders (design D11, D13;
+// spec "$timed names the variable it shows and for how long") -------------------------------------
+
+/** The one sentence every refused timed shape takes, quoting what the format wrote. */
+const timedRefusal = (written: string): string =>
+  `format writes a timed piece it cannot read: ${JSON.stringify(written)}; a timed piece is written $timed(name, seconds), with seconds a whole number from 1 to 60, written with no leading zero`;
+
+test("S6a The shape the language accepts", () => {
+  assert.deepEqual(parsed("$timed(notice, 8)"), [{ kind: "timed", name: "notice", seconds: 8, modifiers: [] }]);
+  for (const seconds of [1, 60]) {
+    assert.deepEqual(parsed(`$timed(notice, ${seconds})`),
+      [{ kind: "timed", name: "notice", seconds, modifiers: [] }], String(seconds));
+  }
+});
+
+test("A bare visual", () => {
+  assert.throws(() => parsed("$model $timed"), { message: timedRefusal("$timed") });
+});
+
+test("No arguments", () => {
+  assert.throws(() => parsed("$timed()"), { message: timedRefusal("$timed()") });
+});
+
+test("No closing parenthesis", () => {
+  assert.throws(() => parsed("$timed(notice, 8"), { message: timedRefusal("$timed(notice, 8") });
+});
+
+test("A space before the comma", () => {
+  assert.throws(() => parsed("$timed(notice , 8)"), { message: timedRefusal("$timed(notice , 8)") });
+});
+
+test("No space after the comma", () => {
+  assert.throws(() => parsed("$timed(notice,8)"), { message: timedRefusal("$timed(notice,8)") });
+});
+
+test("A second argument", () => {
+  assert.throws(() => parsed("$timed(notice, 8, 2)"), { message: timedRefusal("$timed(notice, 8, 2)") });
+});
+
+test("Seconds outside the bounds", () => {
+  for (const written of ["$timed(notice, 0)", "$timed(notice, 61)", "$timed(notice, 1.5)"]) {
+    assert.throws(() => parsed(written), { message: timedRefusal(written) }, written);
+  }
+});
+
+test("A leading zero", () => {
+  assert.throws(() => parsed("$timed(notice, 08)"), { message: timedRefusal("$timed(notice, 08)") });
+});
+
+test("A name no variable has", () => {
+  // A timed piece names a variable as a bare `$name` does, so an unknown one takes its sentence.
+  assert.throws(() => parsed("$timed(nosuch, 5)"),
+    { message: 'format names a variable Jefferson does not provide: "$nosuch"' });
+});
+
+test("A provider's variable timed", () => {
+  const message = 'format times an extension\'s variable, which carries no change to count from: "$timed(taiknr.saved, 5)"';
+  assert.throws(() => parsed("$timed(taiknr.saved, 5)", lookupWith()), { message }, "while taiknr is pending");
+  assert.throws(() => parsed("$timed(taiknr.saved, 5)", lookupWith({}, { taiknr: { saved: { text: () => "$4.10" } } })),
+    { message }, "and once it has registered");
+});
+
+test("In a notice kind's text", () => {
+  assert.throws(() => parsePlain(noticeValues, "miss", "$timed(notice, 8)"),
+    { message: 'formats.miss puts a visual in a plain format: "$timed(notice, 8)"' });
+});
+
+/** The notice a timed piece shows: 3.7's shape, over `seed`'s zero instants. */
+const timedNotice = { kind: "miss" as const, values: { tokens: "20k", cost: " (~$0.10)" } };
+
+test("A chain after it", () => {
+  // A chain after `)` is read as one written after the variable the piece names, so the format's
+  // colour is the strongest and the piece hides at its instant (design D11; ADR 0021).
+  const readings = { ...seed, notice: timedNotice, sampledAt: 7_999 } as Readings;
+  const theme = fakeTheme();
+  assert.equal(rendered("model", "$timed(notice, 8)|accent", { readings }),
+    theme.style("Cache miss: 20k tokens re-billed (~$0.10)", { fg: "accent" }));
+  assert.equal(rendered("model", "$timed(notice, 8)|accent", { readings: { ...readings, sampledAt: 8_000 } }), "");
+});
+
+test("A form after it", () => {
+  // `|base` is the text a bare `$path` renders, so only a form that differs fails a resolution that
+  // drops the form.
+  assert.equal(rendered("model", "$timed(path, 5)|base", { readings: { ...seed, sampledAt: 4_999 } }), "pi-jefferson");
+  assert.equal(rendered("model", "$timed(path, 5)|absolute", { readings: { ...seed, sampledAt: 4_999 } }),
+    "/Users/joelleibow/Projects/pi-jefferson");
+  assert.equal(rendered("model", "$timed(path, 5)|base", { readings: { ...seed, sampledAt: 5_000 } }), "");
+});
+
+// ---- A hidden piece takes nothing with it (design D11; spec "A hidden piece takes nothing with it")
+
+/** A document's own definition, which carries no default label, as a definition carries none (D14). */
+const llm: InstrumentDeclaration = { name: "jefferson.custom.llm", defaultFormat: "$model", options: [] };
+
+/** A notice held at instant 0, in the shape the store hands a format. */
+const engineNotice = { kind: "miss" as const, values: { tokens: "20k", cost: " (~$0.10)" } };
+
+test("The rest of the format and the label stay", () => {
+  const theme = fakeTheme();
+  const shown = { ...seed, notice: engineNotice, sampledAt: 7_999 } as Readings;
+  assert.equal(rendered(llm, "$model $timed(notice, 8)", { label: "LLM:", readings: shown }),
+    `LLM: claude-opus-4 ${theme.style("Cache miss: 20k tokens re-billed (~$0.10)", { fg: "warning" })}`,
+    "before its time the piece shows");
+  assert.equal(rendered(llm, "$model $timed(notice, 8)", { label: "LLM:", readings: { ...shown, sampledAt: 8_000 } }),
+    "LLM: claude-opus-4", "eight seconds past it, only that piece hid");
+});
+
+test("The label of a format whose only content hid", () => {
+  // The label and its gap go too: nothing of the format's content showed (design D11 (b)).
+  const past = { ...seed, notice: engineNotice, sampledAt: 10_000 } as Readings;
+  assert.equal(rendered(llm, "$timed(notice, 10)", { label: "Notice:", readings: past }), "");
+});
+
+test("S6d A known empty value keeps the label", () => {
+  // The pin CR9-1 guards: `$path` is known and empty, and no timed piece hid, so the label stays.
+  assert.equal(rendered("path", "$path", { label: "Path:", readings: { ...seed, cwd: "/" } }), "Path: ");
+});
+
+test("A hidden piece at the front", () => {
+  const past = { ...seed, notice: engineNotice, sampledAt: 8_000 } as Readings;
+  assert.equal(rendered(llm, "$timed(notice, 8) $model", { label: "LLM:", readings: past }), "LLM: claude-opus-4",
+    "the space the piece left at the content's edge does not render");
+});
+
+test("A hidden piece between two that show", () => {
+  const past = { ...seed, notice: engineNotice, sampledAt: 8_000 } as Readings;
+  assert.equal(rendered(llm, "$model $timed(notice, 8) $provider", { label: "LLM:", readings: past }),
+    "LLM: claude-opus-4  anthropic", "the two spaces as written");
+});
+
+test("A hidden piece trims only the literal at the content's edge", () => {
+  // The whitespace the piece leaves goes, and the whitespace between two literals that render stays.
+  const theme = fakeTheme();
+  const past = { ...seed, notice: engineNotice, sampledAt: 8_000 } as Readings;
+  assert.equal(rendered(llm, "$model a b|dim $timed(notice, 8)", { readings: past }),
+    `claude-opus-4 a ${theme.style("b", { dim: true })}`);
+});
+
+test("Literal text beside a hidden piece at an edge", () => {
+  assert.equal(resolveHidden("⚠ $timed(notice, 10)"), "⚠");
+  assert.equal(resolveHidden("$timed(notice, 10) ⚠"), "⚠");
+});
+
+test("A timed piece whose variable is unknown", () => {
+  // No notice has arrived, so the piece renders nothing on its own, as an expired one does.
+  assert.equal(rendered(llm, "$model $timed(notice, 8)", { label: "LLM:" }), "LLM: claude-opus-4");
+});
+
+test("a timed piece beside the bar keeps the bar's columns", () => {
+  const theme = fakeTheme();
+  const track = theme.style("░".repeat(12), { dim: true });
+  for (const format of ["$timed(notice, 10) $bar(contextPercent)", "$bar(contextPercent) $timed(notice, 10)"]) {
+    const piece = rendered(llm, format, { width: 20 });
+    assert.equal(visibleWidth(piece), 20, format);
+    assert.equal(piece, "█".repeat(8) + track, format);
+  }
+  // The two spaces a hidden piece leaves between two pieces that show stay, so the bar gets what is
+  // left of the 20 columns: 13, of which 43.2% is 5 filled.
+  assert.equal(rendered(llm, "$contextPercent $timed(notice, 10) $bar(contextPercent)", { width: 20 }),
+    `43.2%  ${"█".repeat(5)}${theme.style("░".repeat(8), { dim: true })}`);
+});
+
+test("within rejects a function that never returns", async () => {
+  await assert.rejects(within(300, "./hidden-edges.ts", "spin", undefined),
+    { message: "spin did not return within 300 ms" });
+});
+
+test("the resolution returns, whatever a hidden piece leaves at either edge", async () => {
+  // A format whose segments loop: the guard is what proves the resolution answers rather than hangs.
+  for (const format of ["$timed(notice, 10) $model", "$model $timed(notice, 10)"]) {
+    assert.equal(await within(5_000, "./hidden-edges.ts", "resolveHidden", format), "claude-opus-4", format);
+  }
 });
 
 test("A21 the drawing applies the fill it is handed unchanged, and chooses no colour", async () => {

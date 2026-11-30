@@ -13,6 +13,7 @@ import { VERSION } from "../extensions/jefferson.ts";
 import { fakeTheme } from "./fake-theme.ts";
 import {
   blankRows, harness, useTempAgentDir, writeAgentDocument, writeProjectDocument,
+  type FakeSession, type Harness,
 } from "./session-harness.ts";
 
 /**
@@ -35,30 +36,54 @@ test("registers exactly one command", () => {
   assert.deepEqual([...harness().commands.keys()], ["jefferson"]);
 });
 
-test("the jefferson command reports the installed footer and how many rows it renders", async (t) => {
-  const agentDir = useTempAgentDir(t);
+test("the jefferson command shows every variable and what it shows now", async (t) => {
+  useTempAgentDir(t);
+  const pi = harness();
+  await pi.start({
+    model: { provider: "anthropic", id: "claude-opus-4" },
+    thinkingLevel: "high",
+    sessionName: "demo",
+    branch: "main",
+    statuses: [["job", "running"]],
+    afterSessionStart: (_running, events) => {
+      events.emit("jefferson:registration", {
+        extension: "taiknr",
+        variables: { contextTokens: { text: () => "125000" } },
+        instruments: [],
+      });
+    },
+  });
+  const def = pi.commands.get("jefferson");
+  assert.ok(def, "no jefferson command registered");
 
-  const notifiedBy = async (document: unknown): Promise<string[]> => {
-    writeAgentDocument(agentDir, document);
-    const h = harness();
-    await h.start();
-    const def = h.commands.get("jefferson");
-    assert.ok(def, "no jefferson command registered");
-
-    const notified: string[] = [];
-    await def.handler("", { ui: { notify: (message) => void notified.push(message) } });
-    return notified;
+  const notified = async (args: string): Promise<Array<{ message: string; type: string | undefined }>> => {
+    const told: Array<{ message: string; type: string | undefined }> = [];
+    await def.handler(args, { ui: { notify: (message, type) => void told.push({ message, type }) } });
+    return told;
   };
 
-  assert.deepEqual(await notifiedBy({}), [
-    "pi-jefferson — the statusline footer is installed, 1 row.",
-  ]);
-  assert.deepEqual(await notifiedBy({ rows: blankRows(3) }), [
-    "pi-jefferson — the statusline footer is installed, 3 rows.",
-  ]);
+  const [report, ...rest] = await notified("");
+  assert.ok(report !== undefined && rest.length === 0, "one message carries the whole report");
+  assert.equal(report.type, "info");
 
-  // The message must not print it: `VERSION` is `0.0.0-alpha` while `package.json` says `0.1.1`.
-  assert.equal(VERSION, "0.0.0-alpha");
+  const lines = report.message.split("\n");
+  const shown = (name: string): string | undefined =>
+    lines.find(line => line === name || line.startsWith(`${name} `))?.slice(name.length).trim();
+  assert.equal(lines[0], "Jefferson", "Jefferson's own table comes first");
+  assert.ok(lines[1]?.startsWith("Variable ") && lines[1]?.endsWith("Shows"), "headed by its two columns");
+  assert.equal(shown("$model"), "claude-opus-4", "the live sample's text for that variable");
+  assert.equal(shown("$thinking"), "high");
+  assert.equal(shown("$branch"), "main");
+  assert.equal(shown("$status"), "running");
+  assert.equal(shown("$contextTokens"), "", "a value the host does not carry shows as nothing");
+  assert.ok(lines.includes("Variables from other extensions"), "the wording an extension's variables need");
+  assert.ok(lines.includes("$taiknr"), "then one table per namespace, headed by it");
+  assert.equal(shown("$taiknr.contextTokens"), "125000", "with the text the extension reports now");
+
+  assert.deepEqual((await notified("variables")).map(one => one.message), [report.message],
+    "no argument decides it: the tables show whatever follows the command");
+  // The report must not print it: `VERSION` is `0.0.0-alpha` while `package.json` says `0.1.1`.
+  assert.equal(report.message.includes(VERSION), false);
 });
 
 test("outside TUI mode the jefferson command reports that no footer is installed", async (t) => {
@@ -72,6 +97,26 @@ test("outside TUI mode the jefferson command reports that no footer is installed
   const notified: string[] = [];
   await def.handler("", { ui: { notify: (message) => void notified.push(message) } });
   assert.deepEqual(notified, ["pi-jefferson — no statusline footer is installed."]);
+});
+
+test("once the footer is released the jefferson command reports that no footer is installed", async (t) => {
+  // The host disposes the footer when another extension sets its own, and the session's shutdown
+  // releases it too: either way no Jefferson footer is installed, so no table is printed.
+  useTempAgentDir(t);
+  const told = async (release: (pi: Harness, session: FakeSession) => void): Promise<string[]> => {
+    const pi = harness();
+    const session = await pi.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
+    const def = pi.commands.get("jefferson");
+    assert.ok(def, "no jefferson command registered");
+    release(pi, session);
+    const notified: string[] = [];
+    await def.handler("", { ui: { notify: (message) => void notified.push(message) } });
+    return notified;
+  };
+  assert.deepEqual(await told((_pi, session) => session.footers.at(-1)?.dispose?.()),
+    ["pi-jefferson — no statusline footer is installed."], "the host disposed the footer");
+  assert.deepEqual(await told(pi => pi.dispatch({ type: "session_shutdown", reason: "quit" })),
+    ["pi-jefferson — no statusline footer is installed."], "the session shut down");
 });
 
 test("a session_shutdown runs the release, so the session's subscriptions are taken", async (t) => {
@@ -249,13 +294,14 @@ test("every shipped file's exported keys are pinned, and registration is the onl
       ["CACHE_TTL_MS", "formatTokens", "messageNotice", "missNotice", "thinkingNotice", "usageNotice"]],
     ["../extensions/jefferson/data/provider-fields.ts", ["createProviderFields"]],
     ["../extensions/jefferson/data/session-data-feed.ts", ["feedSessionData"]],
-    ["../extensions/jefferson/data/session-data-store.ts", ["createSessionDataStore"]],
+    ["../extensions/jefferson/data/session-data-store.ts", ["INSTANT_NAMES", "createSessionDataStore"]],
     ["../extensions/jefferson/format.ts",
-      ["collapse", "foregroundCheck", "inspectFormats", "namesJeffersonComposed", "parseFormat", "parsePlain",
+      ["collapse", "composeSelected", "foregroundCheck", "inspectFormats", "parseFormat", "parsePlain",
         "providerNameFault", "resolveFormat", "resolvePlain", "validateStyle"]],
     ["../extensions/jefferson/faults.ts", ["createFaultLedger"]],
     ["../extensions/jefferson/instrument-contract.ts", []],
     ["../extensions/jefferson/registration.ts", ["createRegistry", "isProvidedName", "normalizeName"]],
+    ["../extensions/jefferson/variables-report.ts", ["variablesReport"]],
     ["../extensions/jefferson/registration-listener.ts", ["createRegistrationListener"]],
     ["../extensions/jefferson/footer-setup.ts", ["installFooter"]],
     ["../extensions/jefferson/startup.ts", ["startUp"]],
@@ -283,10 +329,10 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/components/instruments/branch.ts", ["branch"]],
     ["../extensions/jefferson/components/instruments/session.ts", ["session"]],
     ["../extensions/jefferson/components/instruments/status.ts", ["status"]],
-    ["../extensions/jefferson/components/instruments/notice.ts", ["NOTICE_SECONDS", "notice"]],
-    ["../extensions/jefferson/shipped.ts", ["FALLBACK", "NOTICE_GATE", "SHIPPED"]],
+    ["../extensions/jefferson/components/instruments/notice.ts", ["notice"]],
+    ["../extensions/jefferson/shipped.ts", ["FALLBACK", "SHIPPED"]],
     ["../extensions/jefferson/components/visuals/bar.ts", ["drawBar", "percentDrawn"]],
-    ["../extensions/jefferson/components/visuals/timed.ts", ["timed"]],
+    ["../extensions/jefferson/components/visuals/timed.ts", ["expiresAt", "timed"]],
     ["../extensions/jefferson/thresholds.ts", ["DEFAULT_THRESHOLDS", "layerThreshold", "readThresholds", "stateAt"]],
   ];
   const pinnedModules = new Map<string, Record<string, unknown>>();
@@ -394,6 +440,125 @@ test("a session placing a notice cell takes the three notice subscriptions, and 
     "the notice reaches the footer's cell");
   // The expiry's real timer would hold the process; the shutdown's release clears it.
   pi.dispatch({ type: "session_shutdown", reason: "test" });
+});
+
+test("A custom instrument names the notice", async (t) => {
+  // A document's own instrument naming `$notice` opens the same three subscriptions the shipped
+  // instrument does, and the notice reaches its row (design D10; readiness RDY-15).
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: { llm: { format: "$timed(notice, 8)" } },
+    rows: [[{ instrument: "llm" }]],
+  });
+  const pi = harness();
+  const session = await pi.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
+  assert.deepEqual(session.subscriptions.map((subscription) => subscription.event), [
+    "model_select", "thinking_level_select", "turn_end", "session_info_changed",
+    "message_end", "session_compact", "session_tree",
+  ]);
+  const previous = { type: "message", id: "previous", parentId: null, timestamp: "2026-11-10T00:00:00.000Z",
+    message: { role: "assistant", api: "anthropic", provider: "anthropic", model: "claude-opus-4",
+      content: [], stopReason: "stop", timestamp: 0,
+      usage: { input: 20_000, output: 0, cacheRead: 80_000, cacheWrite: 0, totalTokens: 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } } } as SessionEntry;
+  session.host.entries = [previous];
+  pi.dispatch({ type: "message_end", message: { role: "assistant", api: "anthropic", provider: "anthropic",
+    model: "claude-opus-4", content: [], stopReason: "stop", timestamp: 0,
+    usage: { input: 20_000, output: 0, cacheRead: 80_000, cacheWrite: 0, totalTokens: 0,
+      cost: { input: 0.1, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.1 } } } });
+  assert.ok(stripTerminalSequences(session.lines(80)[0] ?? "").includes("Cache miss: 20k tokens re-billed (~$0.10)"),
+    "the notice reaches the custom instrument's cell");
+  pi.dispatch({ type: "session_shutdown", reason: "test" });
+});
+
+test("A threshold's own format names the notice", async (t) => {
+  // A top-level format that names no notice still opens the path when one of its thresholds does.
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: {
+      context: {
+        format: "$contextPercent $bar(contextPercent)",
+        thresholds: [{ activeAt: 70, format: "$timed(notice, 8) $bar(contextPercent)" }],
+      },
+    },
+    rows: [[{ instrument: "context" }]],
+  });
+  const pi = harness();
+  const session = await pi.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
+  assert.deepEqual(session.subscriptions.map((subscription) => subscription.event), [
+    "model_select", "thinking_level_select", "turn_end", "session_info_changed",
+    "message_end", "session_compact", "session_tree",
+  ], "the placed instrument's formats can name the notice, so the feed subscribes");
+  pi.dispatch({ type: "session_shutdown", reason: "test" });
+});
+
+test("a provided instrument that registers after the session starts opens the notice path, and its row shows the notice", async (t) => {
+  // The read could not see the format a not-yet-registered instrument will post, so the bind is
+  // what opens the notice path (design D10; readiness RDY4-8).
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: { "taiknr.savings": { format: "$timed(notice, 8)" } },
+    rows: [[{ instrument: "taiknr.savings" }]],
+  });
+  const pi = harness();
+  const session = await pi.start({
+    model: { provider: "anthropic", id: "claude-opus-4" },
+    afterSessionStart: (_running, events) => {
+      events.emit("jefferson:registration", {
+        extension: "taiknr",
+        variables: { saved: { text: () => "saved" } },
+        instruments: [{ name: "savings", defaultFormat: "$taiknr.saved" }],
+      });
+    },
+  });
+  const previous = { type: "message", id: "previous", parentId: null, timestamp: "2026-11-10T00:00:00.000Z",
+    message: { role: "assistant", api: "anthropic", provider: "anthropic", model: "claude-opus-4",
+      content: [], stopReason: "stop", timestamp: 0,
+      usage: { input: 20_000, output: 0, cacheRead: 80_000, cacheWrite: 0, totalTokens: 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } } } as SessionEntry;
+  session.host.entries = [previous];
+  pi.dispatch({ type: "message_end", message: { role: "assistant", api: "anthropic", provider: "anthropic",
+    model: "claude-opus-4", content: [], stopReason: "stop", timestamp: 0,
+    usage: { input: 20_000, output: 0, cacheRead: 80_000, cacheWrite: 0, totalTokens: 0,
+      cost: { input: 0.1, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.1 } } } });
+  assert.ok(stripTerminalSequences(session.lines(80)[0] ?? "").includes("Cache miss: 20k tokens re-billed (~$0.10)"),
+    "the notice reaches the instrument that registered late");
+  pi.dispatch({ type: "session_shutdown", reason: "test" });
+});
+
+test("a session's timed piece arms one timer from its render and clears it at shutdown", async (t) => {
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: { llm: { format: "$timed(model, 5)" } },
+    rows: [[{ instrument: "llm" }]],
+  });
+
+  // The composition root's scheduler is the host's `setTimeout`, so the count of calls is what a
+  // render armed and what the shutdown released (design D11 point 3).
+  const timeouts: Array<{ handle: unknown; delay: number }> = [];
+  const cleared: unknown[] = [];
+  const realSetTimeout = globalThis.setTimeout;
+  const realClearTimeout = globalThis.clearTimeout;
+  t.mock.method(globalThis, "setTimeout", (callback: () => void, delayMs?: number) => {
+    const handle = realSetTimeout(callback, delayMs);
+    timeouts.push({ handle, delay: delayMs ?? 0 });
+    return handle;
+  });
+  t.mock.method(globalThis, "clearTimeout", (handle: Parameters<typeof realClearTimeout>[0]) => {
+    cleared.push(handle);
+    realClearTimeout(handle);
+  });
+
+  const pi = harness();
+  const session = await pi.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
+  const before = timeouts.length;
+  session.lines(80);
+  assert.equal(timeouts.length - before, 1, "one render arms exactly one timer");
+  const armed = timeouts[timeouts.length - 1]!;
+  assert.ok(armed.delay > 0 && armed.delay <= 5_000, `a delay within the piece's five seconds: ${armed.delay}`);
+
+  pi.dispatch({ type: "session_shutdown", reason: "test" });
+  assert.ok(cleared.includes(armed.handle), "the handle that call returned is cleared at shutdown");
 });
 
 test("in TUI mode a session takes exactly the four subscriptions it names", async (t) => {

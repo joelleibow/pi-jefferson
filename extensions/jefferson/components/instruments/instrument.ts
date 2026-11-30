@@ -26,11 +26,6 @@ export interface InstrumentDeclaration {
   readonly defaultLabel?: string;
   /** Whether the instrument takes the columns its row leaves, at every reading. */
   readonly fills?: boolean;
-  /**
-   * A timed datum's instant: the reading the timed visual compares against the render's instant.
-   * A declaration carrying it is timed, and the whole cell shows or hides with the datum.
-   */
-  readonly shownUntil?: (readings: Readings) => number | undefined;
   readonly options: readonly string[];
 }
 
@@ -38,8 +33,8 @@ export interface InstrumentDeclaration {
 export const FOUNDATIONAL_OPTIONS = Object.freeze(["format", "style", "label"] as const);
 
 /**
- * Every key a shipped declaration offers: the foundational three and the three the parse decides.
- * One constant, read by the ten declarations that offer them all, by `notice`'s own list, and by
- * `adaptProvidedDeclaration`'s accepted option names (design D8).
+ * Every key a declaration offers: the foundational three and the three the parse decides. One
+ * constant, read by every shipped declaration, by every definition a document makes
+ * (configuration.ts), and by `adaptProvidedDeclaration`'s accepted option names (design D8, D14).
  */
 export const OFFERED_OPTIONS = Object.freeze([...FOUNDATIONAL_OPTIONS, "thresholds", "fill", "formats"] as const);

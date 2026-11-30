@@ -34,5 +34,6 @@ export const noticeVariables: Readonly<Record<string, InternalVariable>> = {
     },
     // pi colours every kind this extension ships `warning`, and styling stays at the cell.
     foreground: () => "warning",
+    changedAt: readings => readings.instants.notice,
   },
 };

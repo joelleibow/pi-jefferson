@@ -15,5 +15,6 @@ export const thinkingVariables: Readonly<Record<string, InternalVariable>> = {
   thinking: {
     text: readings => readings.thinkingLevel,
     foreground: level => Object.hasOwn(THINKING_FG, level) ? THINKING_FG[level] : undefined,
+    changedAt: readings => readings.instants.thinkingLevel,
   },
 };

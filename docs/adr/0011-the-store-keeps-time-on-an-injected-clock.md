@@ -1,7 +1,7 @@
 # 11. The store keeps time on an injected clock, and one repaint expires a notice
 
 Date: 2026-11-10
-Status: Accepted. Revises a Non-Goal of the `instruments-for-every-datum` change, which forbade a repaint the extension requests on a timer and which never reached a spec. The living specs' rule against polling stays in force, and this record says what a poll is. Narrowed by [ADR 0013](0013-a-visual-shows-and-hides-a-datum-on-the-clock.md): the hiding moved to the timed visual; the store stamps the instant and requests the repaint.
+Status: Accepted. Revises a Non-Goal of the `instruments-for-every-datum` change, which forbade a repaint the extension requests on a timer and which never reached a spec. The living specs' rule against polling stays in force, and this record says what a poll is. Narrowed by [ADR 0013](0013-a-visual-shows-and-hides-a-datum-on-the-clock.md): the hiding moved to the timed visual; the store stamps the instant and requests the repaint. Narrowed again by [ADR 0027](0027-a-timed-piece-names-its-variable-in-the-format.md): the store converts no seconds, holds no deadline and drops no datum — it holds each reading's last-change instant, and the repaint it arms is the earliest instant a footer render collected. The persistent part of this record is the injected clock and scheduler and the single repaint. The rulings are Joel's of 2026-11-30, in the `custom-instruments` change's `owner-rulings.md`, and the decisions are that change's `design.md` (D11).
 
 ## Context
 

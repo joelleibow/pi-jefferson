@@ -25,8 +25,8 @@ function homeDirectory(readHome: () => string): Reading {
 
 /**
  * Create this install's store from the host's context, subscribe to the events that move it, and
- * hand back the store, the one release that undoes both, and the attachment the footer's own data
- * enters through.
+ * hand back the store, the one release that undoes both, the attachment the footer's own data enters
+ * through, and the one call that opens the notice subscriptions when a late bind names them.
  */
 export function feedSessionData(
   pi: ExtensionAPI,
@@ -35,8 +35,13 @@ export function feedSessionData(
   readHome: () => string,
   now: () => number,
   schedule: (callback: () => void, delayMs: number) => () => void,
-  noticeSeconds: number | undefined,
-): { store: SessionDataStore; release: () => void; attachFooterData: (footerData: FooterDatumSource) => void } {
+  namesNotice: boolean,
+): {
+  store: SessionDataStore;
+  release: () => void;
+  attachFooterData: (footerData: FooterDatumSource) => void;
+  openNotice: () => void;
+} {
   // Seeded from the context because the host reports no selection when it restores a session.
   const store = createSessionDataStore({
     seed: {
@@ -57,7 +62,6 @@ export function feedSessionData(
     readBranch: () => ctx.sessionManager.getBranch(),
     now,
     schedule,
-    ...(noticeSeconds === undefined ? {} : { noticeSeconds }),
   });
 
   // Pushes are unwrapped here, so the store names no host event.
@@ -70,10 +74,16 @@ export function feedSessionData(
   const releaseTurn = pi.on("turn_end", () => store.turnEnded());
   const releaseName = pi.on("session_info_changed", (event) => store.sessionNamed(event.name));
 
-  // The notice subscriptions exist only while a row places a notice cell: a document without one
-  // pays nothing for a notice, and the store is given no visible time.
+  let released = false;
+
+  // The notice subscriptions exist only while a placed instrument's formats can name `$notice`: the
+  // read's answer opens them at creation, and a late bind opens them through `openNotice`. Opening
+  // twice subscribes once, and each set joins the feed's one release (design D10).
   const noticeSubscriptions: Array<() => void> = [];
-  if (noticeSeconds !== undefined) {
+  let noticeOpen = false;
+  const openNotice = (): void => {
+    if (released || noticeOpen) return;
+    noticeOpen = true;
     const cacheReadRate = (message: MessageEndEvent["message"]): number | undefined =>
       message.role === "assistant"
         ? (ctx.modelRegistry.find(message.provider, message.model)?.cost.cacheRead ?? 0) / 1_000_000
@@ -83,9 +93,9 @@ export function feedSessionData(
       pi.on("session_compact", (event) => store.compactionEnded(event.compactionEntry.usage)),
       pi.on("session_tree", (event) => store.branchSummarised(event.summaryEntry?.usage)),
     );
-  }
+  };
+  if (namesNotice) openNotice();
 
-  let released = false;
   let releaseBranch: (() => void) | undefined;
 
   // The branch and the statuses exist only inside the footer's construction, so the footer's
@@ -116,5 +126,5 @@ export function feedSessionData(
     for (const releaseNotice of noticeSubscriptions) releaseNotice();
     store.dispose();
   };
-  return { store, release, attachFooterData };
+  return { store, release, attachFooterData, openNotice };
 }

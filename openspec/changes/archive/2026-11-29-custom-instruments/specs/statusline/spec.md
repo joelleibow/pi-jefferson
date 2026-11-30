@@ -1,8 +1,8 @@
 # Spec Delta
 
-<!-- Part 2 of two. **This change assumes `shared-variables` (part 1)**, which merges first and archives
-     before this part's readiness review begins. Five blocks below are written over part 1's text and are
-     re-diffed against part 1's archived spec text once it lands:
+<!-- Part 2 of two. **This change assumes `shared-variables` (part 1)**, which merges first. Five blocks
+     below are written over part 1's text and are re-diffed against part 1's archived spec text once it
+     lands:
        - A variable is shared, and any instrument may name it
        - The notice instrument
        - Only a variable the format names can blank an instrument
@@ -257,6 +257,34 @@ refused alone as a shipped instrument naming a provider's variable is. Source:
 - **WHEN** taiknr is registered and a document defines `llm` with the format `$taiknr.nosuch`
 - **THEN** `llm` alone is refused, its rows render `blank`, and one warning names `llm` and the
   variable taiknr does not provide
+
+### Requirement: A command lists every variable and what it shows
+
+`/jefferson` MUST list every variable a format may name and the text each shows now, as plain text,
+whatever argument follows. Jefferson's own come first under a `Jefferson` title, then the wording
+that says how to write an extension's, then one table per extension, headed `$<name>`, in
+registration order. Each table MUST head its columns `Variable` and `Shows`, an unknown value MUST
+show as nothing, and no footer MUST answer that none is installed. Source: `owner-rulings.md`,
+2026-11-30.
+
+#### Scenario: Jefferson's table alone
+
+- **WHEN** `/jefferson` runs and no extension has registered a variable
+- **THEN** Jefferson's own table is the whole report — a `Jefferson` title, a `Variable` and `Shows`
+  header, and one line per variable — with no wording for extensions' variables and no second title
+
+#### Scenario: An extension's table
+
+- **WHEN** taiknr has registered `contextTokens`, reporting `125000`, and `/jefferson` runs
+- **THEN** the wording for extensions' variables follows Jefferson's table, and taiknr's own table
+  comes after it, headed `$taiknr`, its header row over a line reading `$taiknr.contextTokens` with
+  `125000` beside it
+
+#### Scenario: The Shows column
+
+- **WHEN** `/jefferson` runs while the model is `claude-opus-4` and no notice is held
+- **THEN** the line for `$model` shows `claude-opus-4`, and the line for `$notice` shows nothing at
+  all, rather than a placeholder
 
 ## MODIFIED Requirements
 
