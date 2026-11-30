@@ -6,15 +6,16 @@ With no configuration file, the footer renders the default row: ten `blank` inst
 
 ## The configuration file
 
-The configuration file is a JSON object with three keys:
+The configuration file is a JSON object with four keys:
 
 | Key | Value |
 | --- | --- |
 | `rows` | A list of rows. When it is absent or empty, the footer renders the default row. |
 | `instruments` | An object that configures instruments by name. See [The instruments block](#the-instruments-block). |
 | `rowGap` | A whole number from 0 to 3: the empty lines between rows. The default is 1. |
+| `locale` | Optional. A language tag such as `en-US`, which decides how a number modifier writes a number. See [The locale](#the-locale). |
 
-Jefferson ignores a key it does not know, and it gives no warning. So a misspelt `rowgap` leaves the default gap.
+Jefferson ignores a key it does not know, and it gives no warning. So a misspelt `rowgap` leaves the default gap, and a misspelt `locales` leaves numbers to the machine.
 
 ## Rows
 
@@ -90,6 +91,28 @@ Two neighbours that both have text get one column between them. That column give
 ```
 
 With `rowGap: 0` the rows render with no empty line between them.
+
+## The locale
+
+A number a format writes with a [number modifier](formats.md#number-modifiers) follows the machine's own locale, which the platform resolves from the environment pi started with. A top-level `locale` replaces it for every number in the footer:
+
+```json
+{
+  "locale": "de-DE",
+  "rows": [[{ "instrument": "tokens" }]],
+  "instruments": { "tokens": { "format": "$totalTokens|group" } }
+}
+```
+
+That reads `117.986` for a session of 117986 tokens, whatever the machine's locale is.
+
+The value is a language tag the platform can answer numbers in, and it is used in its canonical form, so `en-us` is accepted and reads as `en-US` does. A value it cannot answer rejects the configuration file: `en_US.UTF-8`, `xx`, `""` and `5` each reject it rather than fall back to the machine in silence, with the fault `locale must be a language tag such as "en-US": "en_US.UTF-8"`.
+
+A trusted project's configuration file replaces the agent's whole, so a project's `locale` replaces the agent's.
+
+Jefferson reads no locale variable of the environment itself. `LC_NUMERIC` reaches nothing, because the platform reads none of it, and no value Jefferson does read is ever passed back to the platform: a machine whose own locale cannot be written as a tag still renders numbers, in the locale that machine resolves.
+
+The key is read before any instrument binds, so a document wrong in both `rowGap` and `locale` is rejected for `rowGap`.
 
 ## The instruments block
 
@@ -256,6 +279,7 @@ These faults reject the configuration file:
 - `instrument` is not a non-empty string.
 - `align` is not `left`, `right` or `center`.
 - `rowGap` is not a whole number from 0 to 3.
+- `locale` is not a language tag the platform can answer numbers in.
 - One of Jefferson's instruments is configured with a `format` or a `label` that is not a string, an option it does not take, a format Jefferson cannot parse, a style or a `fill` Jefferson cannot use, or a `formats` kind it cannot use.
 - One of Jefferson's instruments is configured with a `thresholds` value that is malformed: not a list, a threshold that is not an object, an `activeAt` that is missing or not a whole number at or above 0, two thresholds at one number, or a key inside a threshold that the instrument does not take.
 - One of Jefferson's instruments is configured with formats that name two different bar variables, or two composed variables.

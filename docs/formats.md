@@ -32,7 +32,7 @@ An extension may register after your footer first renders. Until it does, an ins
 
 ### The names
 
-Seventeen variables are Jefferson's, and [Instruments](instruments.md#the-shared-variables) lists them with the datum each one shows. Nine of them also carry a number, which is what a [bar](#the-bar) draws; the other eight show text alone.
+Seventeen variables are Jefferson's, and [Instruments](instruments.md#the-shared-variables) lists them with the datum each one shows. Nine of them also carry a number, which is what a [bar](#the-bar) draws and what a [number modifier](#number-modifiers) formats; the other eight show text alone.
 
 ### Upgrading from an earlier release
 
@@ -66,11 +66,13 @@ Some variables have named forms. A form gives you a different piece of the same 
 
 A form is not a modifier: it picks which text arrives. Jefferson applies the form first and the modifiers after it, so `$path|relative|capitalize` capitalizes the relative text, and `$path|bold` renders the directory's own name in bold.
 
+A form and a number modifier compose, in that order: the modifier formats the number, so `$taiknr.saved|short|decimal` reads the number as `4.10` where the form's own text is `$4`, and `$path|relative|round` renders the relative path, because `path` carries no number. Written the other way round, `$taiknr.saved|compact|short` is refused: a form still goes first.
+
 A form may follow only a variable that has it, once, and before anything else. `$model|base` is refused, because `model` has no forms. So is a form written anywhere else.
 
 ## Modifiers
 
-A `|name` after a variable, or after plain text, modifies that text. Modifiers chain, and they apply in the order the format writes them. After plain text, a modifier covers the run of non-whitespace characters directly before it, so each word of a phrase takes its own modifier:
+A `|name` after a variable, or after plain text, modifies that text. Modifiers chain, and each kind of modifier has its own rule: the string modifiers apply in the order the format writes them, a chain's number modifiers become one formatting of the number and run before any of them ([Number modifiers](#number-modifiers)), and an attribute or a colour takes effect wherever it is written. After plain text, a modifier covers the run of non-whitespace characters directly before it, so each word of a phrase takes its own modifier:
 
 ```
 🧠 $model via|dim $provider|capitalize
@@ -85,6 +87,36 @@ Here `via` renders dim, and the provider's value is capitalized.
 | `lower` | Lower-cases the whole value: `HIGH` becomes `high` |
 
 Six more modifiers set pi's text attributes: `bold`, `dim`, `italic`, `underline`, `inverse` and `strikethrough`. An attribute modifier only adds: `$model|bold` renders bold even where the instrument's `style` sets `bold: false`, and nothing in a format switches an attribute off. A colour is the other kind of modifier, and it sets the foreground of the text it attaches to ([Colours](#colours)).
+
+### Number modifiers
+
+Eleven modifiers format a number rather than text, and a number modifier never formats the text a variable prints and never parses a number out of text. Each formats the number the variable before it carries, so `$taiknr.contextTokens|group` reads `117,986` for 117986 and `$taiknr.rewriteDollars|decimal` reads `-0.10` for -0.0973, whatever those variables print as text.
+
+| Number modifier | Effect |
+| --- | --- |
+| `group` | The locale's separators: `$taiknr.contextTokens\|group` reads `117,986` for 117986 in en-US and `117.986` in de-DE. No other modifier writes a separator of its own. |
+| `compact` | The platform's short form: `$taiknr.contextTokens\|compact` reads `118K`, `$contextWindow\|compact` reads `1M` for a window of a million, and de-DE writes `1 Mio.`. |
+| `long` | The platform's long form: `$totalTokens\|long` reads `118 thousand` for 117986 in en-US. |
+| `currency` | The number as US dollars, in the locale's own pattern: `$cost\|currency` reads `$0.42`, and `0,42 $` in de-DE. |
+| `percent` | The number on the 0–100 scale: 43.2 reads `43.2%` and 0.5 reads `0.5%`, so a variable that already writes a percentage reads the same. |
+| `decimal` | Exactly two decimals, the zeroes written: 5 reads `5.00` and -0.0973 reads `-0.10`. It takes no argument, so `\|decimal2` is refused. |
+| `round` | The nearest whole number, a half going away from zero: 43.2 reads `43` and 0.5 reads `1`. |
+| `sign` | A plus on a positive and a minus on a negative, and nothing on zero: 5 reads `+5` and 0 reads `0`. |
+| `accounting` | The locale's own negative: -0.0973 reads `(0.10)` in en-US and `-0,10` in de-DE. It writes no currency symbol of its own, and beside `currency` it reads `($0.10)`. |
+| `duration` | The number read as seconds, split into days, hours, minutes and seconds: 66 reads `1m 6s`, 3725 `1h 2m 5s`, 66.75 `1m 6.75s` and 90000 `1d 1h`. |
+| `bytes` | The number read as a count of bytes on the base-1000 scale: 1337 reads `1.34 kB`, 1200000 `1.2 MB` and 512 `512 byte`. |
+
+A number shows at most two of its decimals and drops a trailing zero, so `group` on 0.0973 reads `0.1`. Money writes both of its own decimals, a written digit count replaces the count exactly, and a notation keeps its own rounding: `decimal` writes two and `round` none, so `$cost|round|currency` reads `$0`. No number reads as `-0`, so a value that rounds to zero renders with no sign whatever modifier wrote it.
+
+A number modifier may stand anywhere in a variable's chain, and the order of two of them never shows: `$contextPercent|percent|sign` and `$contextPercent|sign|percent` both read `+43.2%`. The number is formatted before any string modifier runs, so `$totalTokens|long|upper` reads `118 THOUSAND`, and an attribute or a colour written before a number modifier takes effect as it does after it. A chain that asks for two number formattings that cannot both apply is refused ([What Jefferson refuses](#what-jefferson-refuses)).
+
+A number modifier changes only the text it renders. The variable's own colour still reads the text the variable handed out, and a bar and a threshold still read the number they read before ([The bar](#the-bar)), so the number a format prints never decides where a fill changes colour.
+
+A number modifier does nothing where there is no number. `$model|group` renders the model, `via|round` renders `via`, `1234|group` renders `1234` because no number is parsed out of text, `$path|relative|round` renders the relative path, and a variable whose number the host has not reported renders its own text. The configuration file loads and nothing warns. A Boolean is no number either: a variable named for a field its extension declared `boolean` keeps its text, so a flag whose text is `deciding` and whose number is 1 reads `deciding` ([Provide instruments from your extension](extension-authors.md#number)), while a bar still draws that 1.
+
+A number modifier written after `$timed(...)` formats that variable's number as it would directly after the variable, and the piece still hides at its own instant: `$timed(contextPercent, 5)|round` reads `43` while it shows.
+
+Numbers follow the machine's locale, which the platform resolves from the environment pi started with, and a top-level `locale` in the configuration file replaces it ([Configuration](configuration.md#the-locale)). Jefferson's own default texts keep their own rules and are no part of this. A number modifier needs Jefferson 0.19.0 or later, and an earlier release refuses the format that names one.
 
 ### Colours
 
@@ -116,7 +148,7 @@ The escape changed meaning in an earlier release. A format written `\|` used to 
 
 `$bar(name)` draws a bar of the variable it names. `$bar(contextPercent)` fills the track as far as the context window is used, and `$bar(cost)` fills it as far as the session's dollars go. Any variable may be named, and any instrument may draw one. A bar is a visual rather than a variable: it is not in [the shared set](instruments.md#the-shared-variables), and it carries neither a form nor a modifier.
 
-The number comes from the variable itself, never from its text, so `$bar(contextPercent)` fills to the reading behind the `43.2%` the format prints and not to that rounded text. A value that is no number draws 0: `$bar(model)` draws its whole track unfilled, in `dim`, and the rest of the instrument renders. A value below 0 fills nothing and a value above 100 fills the track, because the number is clamped to 0–100 before anything reads it, and the drawing and the threshold that picks the state read the same clamped number.
+The number comes from the variable itself, never from its text, so `$bar(contextPercent)` fills to the reading behind the `43.2%` the format prints and not to that rounded text. A number modifier changes the text and never this number: in `$contextPercent|round $bar(contextPercent)` the text reads `43` and the bar still fills 43.2% of its track. A value that is no number draws 0: `$bar(model)` draws its whole track unfilled, in `dim`, and the rest of the instrument renders. A value below 0 fills nothing and a value above 100 fills the track, because the number is clamped to 0–100 before anything reads it, and the drawing and the threshold that picks the state read the same clamped number.
 
 The bar takes the width the rest of the format leaves, and it shrinks to nothing when none is left. An instrument whose format in force holds a bar fills the row, and the bar can come and go with the percentage: a threshold whose own format adds or drops it starts or ends that fill there ([Configuration](configuration.md#how-a-row-fills-the-width) says how instruments that fill share the spare columns).
 
@@ -164,6 +196,7 @@ Jefferson refuses a format with:
 
 - a bare `$` (write `\$` for a literal dollar);
 - a name after the pipe that is neither a modifier Jefferson implements nor a foreground colour of the theme;
+- two number formattings that cannot both apply: two of `currency`, `percent`, `bytes` and `duration`, two of `compact` and `long`, two of `round` and `decimal`, `compact` or `long` beside `bytes` or `duration`, and `accounting` beside another style or beside `compact` or `long`;
 - a form on a variable that has none, or in a place where a form cannot go;
 - a second dot and a name after it, because a variable carries at most one namespace;
 - `$jefferson.x`, because a bare name is the only spelling of Jefferson's own;
