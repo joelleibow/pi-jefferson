@@ -66,7 +66,7 @@ None. Nothing in this change removes a file.
 
 ## 1. The number formatter and its own proof
 
-- [ ] 1.1 Write `tests/number-format.test.ts` before any production code: one case per family, every
+- [x] 1.1 Write `tests/number-format.test.ts` before any production code: one case per family, every
   locale named explicitly, and every space that is not U+0020 asserted as its code point. Cover A1
   grouping, A2 the platform's short form, A3 a notation grouped on request, A4 the long notation, A5
   the two-decimal bound, A6 a half on the third decimal on each path, A7 two decimals, A8 the 0–100
@@ -79,7 +79,7 @@ None. Nothing in this change removes a file.
   Boundary: `0`, `-0`, `-0.001`, `-0.0001`, `0.4` bytes, `1e-7`, `1e21`, `-1e21`, `Number.MAX_VALUE`,
   `Number.MIN_VALUE`, the petabyte cap at `1e18`, the empty chain through a spec that fills no slot, and
   `formatNumber` called with no locale at all.
-- [ ] 1.2 Create `extensions/jefferson/number-format.ts` with `formatNumber(spec, value, locale?)` and
+- [x] 1.2 Create `extensions/jefferson/number-format.ts` with `formatNumber(spec, value, locale?)` and
   the `NumberSpec` type, assembling the platform's options from the six slots: `useGrouping` is `true`
   whenever `group` is written, beside a notation too; otherwise it is left unset when a notation is
   written, so the notation's own grouping decides, and it is `false` on every other path; `long` mapped
@@ -134,7 +134,7 @@ None. Nothing in this change removes a file.
   and A6 went red for the second (`redgreen-derek.md`, Deliberate breaks); and a relative import in
   `number-format.ts`, such as one from `./format.ts`, turns A60 red as `…number-format.ts imports
   ./format.ts`.
-- [ ] 1.3 Add the duration path: the number read as seconds, split into days, hours, minutes and seconds
+- [x] 1.3 Add the duration path: the number read as seconds, split into days, hours, minutes and seconds
   after the rounding step, each part that is not zero written with the platform's narrow unit and the
   parts joined with the platform's narrow unit list, the sign on the first part, `sign`'s plus included,
   and `group`'s separators in each part's number, the digits of the seconds part alone set by a written
@@ -145,7 +145,7 @@ None. Nothing in this change removes a file.
   a day or more, a written digit count beside the modifier, and, as assertions in A15 in en-US, `66`
   under `sign` rendering `+1m 6s`, `-66` under `sign` rendering `-1m 6s`, `0` under `sign` rendering
   `0s`, and `1e9` under `group` rendering `11,574d 1h 46m 40s`.
-- [ ] 1.4 Add the byte path: the number scaled by 1000 from the byte to at most the petabyte while the
+- [x] 1.4 Add the byte path: the number scaled by 1000 from the byte to at most the petabyte while the
   number, rounded as it will be shown, is 1000 or more, written with the platform's short unit for the
   locale, the magnitude scaled and the sign kept, `sign`'s plus included, with `group`'s separators.
   Test: A17 green, red after 1.2 at its assertions, before the byte path exists; A14's byte family and
@@ -154,7 +154,7 @@ None. Nothing in this change removes a file.
   `999.999`, `999600` under `round`, `1e18`, a locale whose unit and separator differ (de-DE), and, as
   assertions in A17 in en-US, `1337` under `sign` rendering `+1.34 kB`, `0` under `sign` rendering
   `0 byte`, and `1e18` under `group` rendering `1,000 PB`.
-- [ ] 1.5 Prove every path on an input whose shortest string is exponential or extreme: each of the
+- [x] 1.5 Prove every path on an input whose shortest string is exponential or extreme: each of the
   eleven specs renders text for `1e-7`, `1e21`, `-1e21`, `Number.MAX_VALUE` and `Number.MIN_VALUE`, in
   en-US and with no locale, with no throw and no `NaN`.
   Test: A18 green. At the base the file fails on import (1.1). A18 turns red if any path writes `NaN` or
@@ -162,7 +162,7 @@ None. Nothing in this change removes a file.
   (`redgreen-derek.md`, "A. The formatter").
   Boundary: the absent-locale case, which a formatter built with `[locale]` throws on, and `1e-7`, which
   renders `0 byte` and `0s`.
-- [ ] 1.6 Close the group: `pnpm typecheck` clean and `pnpm test` green, the suite being the base's 861
+- [x] 1.6 Close the group: `pnpm typecheck` clean and `pnpm test` green, the suite being the base's 861
   plus this group's cases.
   Boundary: none.
 

@@ -293,6 +293,7 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/data/notice.ts",
       ["CACHE_TTL_MS", "formatTokens", "messageNotice", "missNotice", "thinkingNotice", "usageNotice"]],
     ["../extensions/jefferson/data/provider-fields.ts", ["createProviderFields"]],
+    ["../extensions/jefferson/number-format.ts", ["formatNumber"]],
     ["../extensions/jefferson/data/session-data-feed.ts", ["feedSessionData"]],
     ["../extensions/jefferson/data/session-data-store.ts", ["INSTANT_NAMES", "createSessionDataStore"]],
     ["../extensions/jefferson/format.ts",
@@ -368,18 +369,20 @@ function importSpecifiers(source: string): string[] {
   return [...source.matchAll(/(?:from\s+|import\s*\(\s*|import\s+)"([^"]+)"/g)].map(match => match[1]!);
 }
 
-test("A60 a visual and the threshold reader import nothing of this package", () => {
-  // The bar is a visual another file mixes in, and the reader is the innermost rule in the change:
-  // each must depend on the platform alone, so neither can reach a row, a host or a settings path
-  // (ADR 0009; design DEC-1, DEC-3). The check reads the files rather than their exports, because a
-  // relative import is what would couple them.
+test("A60 a visual, the threshold reader and the number formatter import nothing of this package", () => {
+  // The bar is a visual another file mixes in, the reader is the innermost rule in the change, and
+  // the number formatter is the leaf the format language calls: each must depend on the platform
+  // alone, so none can reach a row, a host or a settings path (ADR 0009; design DEC-1, DEC-3; the
+  // number-modifiers design, "Dependencies run one way"). The check reads the files rather than their
+  // exports, because a relative import is what would couple them.
   const root = join(import.meta.dirname, "..", "extensions", "jefferson");
   const visuals = join(root, "components", "visuals");
   const files = [
     ...readdirSync(visuals).filter(name => name.endsWith(".ts")).map(name => join(visuals, name)),
     join(root, "thresholds.ts"),
+    join(root, "number-format.ts"),
   ];
-  assert.ok(files.length > 2, "the visuals and the reader are the files read");
+  assert.ok(files.length > 3, "the visuals, the reader and the number formatter are the files read");
   for (const path of files) {
     for (const specifier of importSpecifiers(readFileSync(path, "utf8"))) {
       assert.equal(specifier.startsWith("."), false, `${path} imports ${specifier}`);
