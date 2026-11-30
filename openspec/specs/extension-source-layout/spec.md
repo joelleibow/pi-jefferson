@@ -384,13 +384,17 @@ Source: Joel's bar ruling, extended by his 2026-11-10 ruling on the visual.
 
 #### Scenario: Looking for the bar
 
-- **WHEN** a reader looks for how the bar is drawn or when it turns warning or error colored
-- **THEN** `components/visuals/bar.ts` holds the drawing and the thresholds, and `format.ts` holds neither
+- **WHEN** a reader looks for how the bar is drawn or for the percentage it changes colour at
+- **THEN** `components/visuals/bar.ts` holds the drawing and no percentage, `format.ts` holds
+  neither, and handed a fill style the drawing applies it unchanged at every percentage, so no
+  percentage-to-colour choice is the visual's
 
 #### Scenario: The bar renders as before
 
-- **WHEN** a format containing `$bar` is resolved at any width and percent
-- **THEN** the text is byte for byte what it was before the change
+- **WHEN** a format containing `$bar` is resolved at any width and percentage, and the fill style is
+  the one the state in force gives it
+- **THEN** the filled columns and the `dim` track are the ones the drawing produced before this
+  change, and only the fill's style comes from the settings: its `fg`, its `bg` and its attributes
 
 #### Scenario: A user places the bar
 
