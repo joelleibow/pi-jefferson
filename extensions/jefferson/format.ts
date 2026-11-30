@@ -697,8 +697,8 @@ export function resolveFormat(
     const spec = numberSpec(segment.modifiers);
     // Literal text carries no number, so a number modifier on it changes nothing (owner-rulings R3).
     const number = spec === undefined || segment.kind === "literal" ? undefined : numberOf(segment.name);
-    const piece = spec === undefined || number === undefined ? arrived[index]! : formatNumber(spec, number, options.locale);
-    return segment.modifiers.reduce((text, modifier) => "mutate" in modifier ? modifier.mutate(text) : text, piece);
+    const base = spec === undefined || number === undefined ? arrived[index]! : formatNumber(spec, number, options.locale);
+    return segment.modifiers.reduce((piece, modifier) => "mutate" in modifier ? modifier.mutate(piece) : piece, base);
   });
   // The content is every segment after the label, and a hidden piece's two rules are about it alone
   // (design D11 (a), (b)). A format with no timed piece in its content keeps every byte it had.
