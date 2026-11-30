@@ -825,4 +825,4 @@ task it passes at.
 
 This group changes no code. Its task is Joel's, and the writer of this file never ticks it.
 
-- [ ] 7.1 **Joel's observation.** Joel runs the finished change in his own pi, after rewriting his own `~/.pi/agent/pi-jefferson.json` with the two edits the Migration Plan names, and reports what he sees. The writer of this file records his words verbatim and ticks this task only on his report. Boundary cases: none.
+- [x] 7.1 **Joel's observation.** Joel runs the finished change in his own pi, after rewriting his own `~/.pi/agent/pi-jefferson.json` with the two edits the Migration Plan names, and reports what he sees. The writer of this file records his words verbatim and ticks this task only on his report. Boundary cases: none.
