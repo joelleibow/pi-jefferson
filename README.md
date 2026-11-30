@@ -16,7 +16,7 @@ Pre-1.0. A configuration file written for an earlier version can be rejected, an
 pi install npm:pi-jefferson
 ```
 
-Then run `/jefferson`. It reports whether the footer is installed and how many rows it renders.
+Then run `/jefferson`. It lists every variable a format may name, and what each one shows now: Jefferson's own first, then one table for each extension that provides variables. With no footer installed, it says that instead.
 
 ## Configure
 

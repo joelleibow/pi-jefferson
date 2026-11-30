@@ -13,6 +13,8 @@ This page uses two words for two different things.
 
 A variable is written `$<extension>.<name>`: your extension's name, a dot, and the variable's own name. **A bare name is Jefferson's**, so your default formats spell your variables in full — `$taiknr.saved`, never `$saved` — and so does a user's format.
 
+A user lists your variables, and the text each one shows now, with `/jefferson`: a table headed with your extension's name, as `$taiknr`, and one line per variable. An extension that registered no variables prints no table.
+
 ## The contract
 
 The contract is a set of TypeScript types in the `pi-jefferson` package. Install the package as a development dependency:

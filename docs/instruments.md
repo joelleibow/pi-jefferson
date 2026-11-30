@@ -50,6 +50,8 @@ A variable is shared: any instrument's format may name any of them, and no instr
 
 Nine carry a number, and that number is what `$bar(name)` draws; the other eight show text alone ([The bar](formats.md#the-bar)). `$thinking` and `$notice` own a foreground colour, `$path` has three forms, and `$notice` is composed. An extension provides its own variables under its name, `$taiknr.saved` for taiknr's `saved`, and its documentation lists them.
 
+`/jefferson` is the live list: every variable a format may name and the text each one shows now, the seventeen above first, then one table for each extension that provides variables.
+
 An earlier release gave these names to the instrument that showed them, and nine of them have new spellings. [Upgrading from an earlier release](formats.md#upgrading-from-an-earlier-release) has the table.
 
 ## Options
