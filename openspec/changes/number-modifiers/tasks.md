@@ -513,7 +513,7 @@ None. Nothing in this change removes a file.
 
 ## 6. The finished code proves every scenario
 
-- [ ] 6.1 Confirm no existing test's expectation changed and none was deleted. Apart from the added
+- [x] 6.1 Confirm no existing test's expectation changed and none was deleted. Apart from the added
   tests and cases and the added pin row, the diff's only edits to existing lines in `tests/` are:
   - `rendered()`'s `locale` and `lookup` options;
   - the import lines those cases widen;
@@ -521,12 +521,12 @@ None. Nothing in this change removes a file.
   - A60's file list, its length guard, its title and its comment, which add `number-format.ts`.
   Test: the base's 861 tests, all still passing.
   Boundary: none.
-- [ ] 6.2 Rerun the two checks the design's Risks table rests on, against the finished code: the walk
+- [x] 6.2 Rerun the two checks the design's Risks table rests on, against the finished code: the walk
   over every chain the parser accepts (B13), and the width-0-against-200 test over formats that write a
   number modifier (2.5).
   Test: B13 green, and that width test green.
   Boundary: as 2.6, including its count of 155, plus the formats that test names.
-- [ ] 6.3 Close the group: `pnpm typecheck` clean and `pnpm test` green on Node 26.13.1 and again on
+- [x] 6.3 Close the group: `pnpm typecheck` clean and `pnpm test` green on Node 26.13.1 and again on
   Node 22.22.0, the count being the base's 861 plus the change's new cases, with no failure on either
   ICU (`redgreen-derek.md`, "How the spike ran").
   Test: the whole suite on Node 26.13.1 and again on 22.22.0.
