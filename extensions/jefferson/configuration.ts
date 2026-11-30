@@ -711,6 +711,26 @@ function normalizeRow(
   return { distribution: DISTRIBUTIONS[0], cells };
 }
 
+/**
+ * The canonical language tag a document's `locale` names, or the one rejection. A value the platform
+ * cannot answer numbers in refuses the document rather than falling back in silence (design D5; M11).
+ */
+function readLocale(value: unknown): string {
+  const rejection = (): RejectedConfiguration =>
+    new RejectedConfiguration(`locale must be a language tag such as "en-US": ${JSON.stringify(value)}`);
+  // The string check runs first: `Intl.getCanonicalLocales(5)` answers `[]` rather than throwing and
+  // `null` throws a `TypeError`, which this reader would otherwise rethrow past the document's own
+  // rejection and install no footer (design D5).
+  if (typeof value !== "string") throw rejection();
+  try {
+    const [canonical] = Intl.getCanonicalLocales(value);
+    if (canonical !== undefined && Intl.NumberFormat.supportedLocalesOf([canonical]).length > 0) return canonical;
+  } catch {
+    // A malformed tag throws a `RangeError`, which is this same rejection and nothing else.
+  }
+  throw rejection();
+}
+
 /** A document's rows, the empty lines its footer renders between them, and the notice's gate. */
 interface NormalizedDocument {
   rows: Row[];
@@ -762,8 +782,12 @@ function normalizeDocument(
     rowGap = value;
   }
 
+  // The locale is read after `rowGap`, so a document wrong in both is rejected for `rowGap`, and
+  // before anything binds, so every instrument renders in the tag it names (design D5).
+  const locale = "locale" in doc ? readLocale(doc.locale) : undefined;
+
   const { configured } = readInstruments(doc.instruments, source, reading, check);
-  const binding = instrumentBindings(check, source.variable, source.expireAt, configured);
+  const binding = instrumentBindings(check, source.variable, source.expireAt, configured, locale);
   /**
    * Every name a placed instrument's formats write, gathered as the cells bind: the read's notice
    * gate and the join's hook both read this one map, and gathering the names here is what keeps the

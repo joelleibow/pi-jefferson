@@ -430,14 +430,14 @@ None. Nothing in this change removes a file.
 
 ## 4. The document's locale and the machine default
 
-- [ ] 4.1 Create `tests/fixtures/machine-locale.ts`. It builds the binding the way `rendered()` in
+- [x] 4.1 Create `tests/fixtures/machine-locale.ts`. It builds the binding the way `rendered()` in
   `tests/format.test.ts` does, with no locale argument. That is the binding `normalizeDocument` builds
   for a document that sets no `locale` (D5). The binding is over a configured `tokens` whose format is
   `$totalTokens|group`, and the fixture renders readings whose total is 3000. The fixture writes the
   rendered text to stdout and nothing else, then exits 0.
   Test: the fixture is what C10 spawns; it cannot be proved before C10 is written in 4.2.
   Boundary: it must survive an empty environment, which C10's last spawn runs.
-- [ ] 4.2 Write C1–C6 and C10 in `tests/configuration.test.ts` before any production code, each locale
+- [x] 4.2 Write C1–C6 and C10 in `tests/configuration.test.ts` before any production code, each locale
   case naming its locale and every space that is not U+0020 asserted as its code point (M27). C10 spawns
   the fixture with `process.execPath`, because a spawn of `node` by name fails with `ENOENT` under the
   empty environment. Each spawn's `env` is exactly the environment named. C10 asserts each spawn's stdout
@@ -460,7 +460,7 @@ None. Nothing in this change removes a file.
   spawns under `LANG=de_DE.UTF-8`, `LC_ALL=C` beside `LANG=de_DE.UTF-8`, `LANG=C.UTF-8` and
   `LANG=de_DE.UTF-8@euro` exit 1 with a `RangeError` (measured on macOS with Node 22.22.0 and 26.13.1,
   and on Linux with Node 22.22.0).
-- [ ] 4.3 In `extensions/jefferson/configuration.ts`, read and validate `locale` beside `rowGap` in
+- [x] 4.3 In `extensions/jefferson/configuration.ts`, read and validate `locale` beside `rowGap` in
   `normalizeDocument`, before `readInstruments` and `instrumentBindings` run, and pass the tag at
   `:766`. `locale` is read after `rowGap`'s check, so a document wrong in both is rejected for `rowGap`.
   A value is accepted when it is a string, `Intl.getCanonicalLocales` accepts it, and
@@ -480,7 +480,7 @@ None. Nothing in this change removes a file.
   decides.
   Shown catching its mistake: the spike's fourth deliberate break left the document's locale unhanded
   to the formatter, and C1, C2, C4 and C5 went red (`redgreen-derek.md`, Deliberate breaks).
-- [ ] 4.4 Close the group: `pnpm typecheck` clean and `pnpm test` green, with the machine-default case
+- [x] 4.4 Close the group: `pnpm typecheck` clean and `pnpm test` green, with the machine-default case
   green in its own child process and the rest of the suite unaffected by the environment it runs in.
   Boundary: none.
 
