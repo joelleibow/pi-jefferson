@@ -486,7 +486,7 @@ None. Nothing in this change removes a file.
 
 ## 5. The CI job that keeps the floor
 
-- [ ] 5.1 In `.github/workflows/ci.yml`, keep one job named `check`, because `main`'s ruleset requires the
+- [x] 5.1 In `.github/workflows/ci.yml`, keep one job named `check`, because `main`'s ruleset requires the
   status check `check` and a matrix would report `check (22)` and `check (26)` instead. Its steps:
   - `actions/checkout@v7`, then `pnpm/action-setup@v4`, kept first and as they are, because `cache:
     pnpm` needs pnpm on PATH before setup-node;
@@ -508,7 +508,7 @@ None. Nothing in this change removes a file.
   26.13.1 and fails under 22.22.0, where ICU 77.1 writes `1 Std.` (measured on both). Remove the
   assertion afterwards, because no test pins a de-DE hour (`design.md`, Open Questions).
   Boundary: none.
-- [ ] 5.2 Close the group: `pnpm typecheck` clean and `pnpm test` green.
+- [x] 5.2 Close the group: `pnpm typecheck` clean and `pnpm test` green.
   Boundary: none.
 
 ## 6. The finished code proves every scenario

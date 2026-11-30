@@ -13,6 +13,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # One job, not a matrix: main's ruleset requires the status check `check`, and a matrix reports
+  # `check (22)` and `check (26)` instead, so the required check would never report. The floor runs
+  # first because the pinned number strings are ICU's, and a lower ICU is what changes them.
   check:
     runs-on: ubuntu-latest
     steps:
@@ -23,11 +26,18 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26
+          node-version: 22
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      - run: pnpm test
+
+      # The store the first setup restored serves this one, so one install covers both versions.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
       - run: pnpm test
 
       # Catches a `files` mistake before it reaches a publish, where it is permanent, and pins
