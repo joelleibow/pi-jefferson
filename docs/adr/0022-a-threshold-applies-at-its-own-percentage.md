@@ -1,7 +1,7 @@
 # 22. A threshold applies at its own percentage, and the defaults are the owner's
 
 Date: 2026-11-26
-Status: Accepted. Retires the strict "above" boundary this repository copied from pi 1.4.0's own footer, and the parity it stood for. Amends one sentence each of [ADR 0007](0007-a-cell-takes-the-width-its-content-needs.md), [ADR 0009](0009-components-hold-the-parts-and-the-bar-stands-alone.md) and [ADR 0020](0020-only-a-variable-the-format-names-can-blank-an-instrument.md); all three stay Accepted. The rulings are Joel's of 2026-11-25, recorded in `openspec/changes/bar-thresholds/owner-rulings.md`, and the decisions they took are that change's `design.md` (DEC-2, DEC-3, DEC-10, DEC-15).
+Status: Accepted. Retires the strict "above" boundary this repository copied from pi 1.4.0's own footer, and the parity it stood for. Amends one sentence each of [ADR 0007](0007-a-cell-takes-the-width-its-content-needs.md), [ADR 0009](0009-components-hold-the-parts-and-the-bar-stands-alone.md) and [ADR 0020](0020-only-a-variable-the-format-names-can-blank-an-instrument.md); all three stay Accepted. The rulings are Joel's of 2026-11-25, recorded in `openspec/changes/archive/2026-11-29-bar-thresholds/owner-rulings.md`, and the decisions they took are that change's `design.md` (DEC-2, DEC-3, DEC-10, DEC-15).
 
 ## Context
 

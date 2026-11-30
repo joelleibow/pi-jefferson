@@ -617,7 +617,7 @@ deduplicates by scope and kind); `components/instruments/blank.ts` and `componen
 
 ## 5. Joel's live observation
 
-- [ ] 5.1 **Joel's — the writer never ticks this.** Joel watches the bar on the real thing:
+- [x] 5.1 **Joel's — the writer never ticks this.** Joel watches the bar on the real thing:
   `context`'s bar turning `warning` at exactly 70 and `error` at exactly 90; a `thresholds` list
   turning the fill at its own percentage and the label and format changing with it; a threshold whose
   format adds `$bar` filling from that percentage on; five thresholds warning once and honouring the
