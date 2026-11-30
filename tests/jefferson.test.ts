@@ -13,6 +13,7 @@ import { VERSION } from "../extensions/jefferson.ts";
 import { fakeTheme } from "./fake-theme.ts";
 import {
   blankRows, harness, useTempAgentDir, writeAgentDocument, writeProjectDocument,
+  type FakeSession, type Harness,
 } from "./session-harness.ts";
 
 /**
@@ -96,6 +97,26 @@ test("outside TUI mode the jefferson command reports that no footer is installed
   const notified: string[] = [];
   await def.handler("", { ui: { notify: (message) => void notified.push(message) } });
   assert.deepEqual(notified, ["pi-jefferson — no statusline footer is installed."]);
+});
+
+test("once the footer is released the jefferson command reports that no footer is installed", async (t) => {
+  // The host disposes the footer when another extension sets its own, and the session's shutdown
+  // releases it too: either way no Jefferson footer is installed, so no table is printed.
+  useTempAgentDir(t);
+  const told = async (release: (pi: Harness, session: FakeSession) => void): Promise<string[]> => {
+    const pi = harness();
+    const session = await pi.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
+    const def = pi.commands.get("jefferson");
+    assert.ok(def, "no jefferson command registered");
+    release(pi, session);
+    const notified: string[] = [];
+    await def.handler("", { ui: { notify: (message) => void notified.push(message) } });
+    return notified;
+  };
+  assert.deepEqual(await told((_pi, session) => session.footers.at(-1)?.dispose?.()),
+    ["pi-jefferson — no statusline footer is installed."], "the host disposed the footer");
+  assert.deepEqual(await told(pi => pi.dispatch({ type: "session_shutdown", reason: "quit" })),
+    ["pi-jefferson — no statusline footer is installed."], "the session shut down");
 });
 
 test("a session_shutdown runs the release, so the session's subscriptions are taken", async (t) => {
@@ -275,7 +296,7 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/data/session-data-feed.ts", ["feedSessionData"]],
     ["../extensions/jefferson/data/session-data-store.ts", ["INSTANT_NAMES", "createSessionDataStore"]],
     ["../extensions/jefferson/format.ts",
-      ["collapse", "foregroundCheck", "inspectFormats", "parseFormat", "parsePlain",
+      ["collapse", "composeSelected", "foregroundCheck", "inspectFormats", "parseFormat", "parsePlain",
         "providerNameFault", "resolveFormat", "resolvePlain", "validateStyle"]],
     ["../extensions/jefferson/faults.ts", ["createFaultLedger"]],
     ["../extensions/jefferson/instrument-contract.ts", []],

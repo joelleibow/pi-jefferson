@@ -462,6 +462,21 @@ export function resolvePlain(
   }).join("");
 }
 
+/**
+ * A composed variable's text now: the kind its set selects, composed from that kind's own segments,
+ * and nothing for a kind the segments do not hold. A key is looked up as an own key, never through
+ * `Object.prototype`, so an inherited name is no kind at all.
+ */
+export function composeSelected(
+  composed: ComposedSet<Readings>,
+  plain: Readonly<Record<string, FormatSegment[]>>,
+  readings: Readings,
+): string {
+  const key = composed.select(readings);
+  const chosen = key === undefined || !Object.hasOwn(plain, key) ? undefined : plain[key];
+  return chosen === undefined ? "" : resolvePlain(composed, chosen, readings);
+}
+
 /** What a resolution may be handed: an already-composed text, and the number the bar draws. */
 export interface ResolveOptions {
   /** A composed variable's text, keyed by the variable's full name. */

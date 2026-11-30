@@ -6,7 +6,7 @@
  */
 import { OWN_EXTENSION, variableKey, type InternalVariable } from "./components/variables/variable.ts";
 import type { Readings } from "./data/session-data-store.ts";
-import { collapse, parsePlain, resolvePlain } from "./format.ts";
+import { collapse, composeSelected, parsePlain } from "./format.ts";
 import type { ComposedSet } from "./instrument-contract.ts";
 import type { VariableSet } from "./registration.ts";
 
@@ -31,36 +31,36 @@ const INSTRUCTIONS = [
   "An instrument that names one waits until that extension loads, and shows nothing until then.",
 ] as const;
 
-/** One row of a table: the name a format writes, and the text beside it. */
-type Row = readonly [name: string, shows: string];
+/** One line of a table: the name a format writes, and the text beside it. */
+type Line = readonly [name: string, shows: string];
 
 /** The text a composed variable shows now: the kind its set selects, in the set's own words. */
 function composedShown(composed: ComposedSet<Readings>, readings: Readings): string {
-  const kind = composed.select(readings);
-  // A kind the set does not name composes nothing, as a format's composition leaves it empty.
-  if (kind === undefined || !Object.hasOwn(composed.formats, kind)) return "";
-  // A kind text the registration carried parsed at its vet (registration-listener.ts), so it parses
-  // here.
-  return resolvePlain(composed, parsePlain(Object.keys(composed.values), kind, composed.formats[kind]!), readings);
+  // A kind text the registration carried parsed at its vet (registration-listener.ts), so every one
+  // of them parses here, and the one the set selects is the one that shows.
+  const names = Object.keys(composed.values);
+  const plain = Object.fromEntries(Object.entries(composed.formats)
+    .map(([kind, text]) => [kind, parsePlain(names, kind, text)]));
+  return composeSelected(composed, plain, readings);
 }
 
 /** The text one variable shows now: its own or its composed kind's, and nothing when unknown. */
 function shown(variable: InternalVariable, readings: Readings): string {
   const text = variable.composed === undefined ? variable.text?.(readings)
     : composedShown(variable.composed, readings);
-  // One row is one line, whatever a provider's text carries, and the name's gap is the only one
-  // before the value (statusline, "A command lists every variable and what it shows").
+  // A provider's text arrives as it posted it, so its control characters become spaces as a
+  // format's do (`collapse`), and the name's gap is the only space before the value.
   return text === undefined ? "" : collapse(text).trim();
 }
 
-/** One set's rows in the order it declares them, each name spelled as a format writes it. */
-function rows(set: VariableSet, readings: Readings): Row[] {
+/** One set's lines in the order it declares them, each name spelled as a format writes it. */
+function lines(set: VariableSet, readings: Readings): Line[] {
   return Object.entries(set.variables)
-    .map(([name, variable]): Row => [`$${variableKey(set.extension, name)}`, shown(variable, readings)]);
+    .map(([name, variable]): Line => [`$${variableKey(set.extension, name)}`, shown(variable, readings)]);
 }
 
 /** One table: its title, its column heads, and one line per variable, its names aligned. */
-function table(title: string, body: readonly Row[]): string[] {
+function table(title: string, body: readonly Line[]): string[] {
   const width = Math.max(COLUMNS[0].length, ...body.map(([name]) => name.length));
   return [
     title,
@@ -78,7 +78,7 @@ export function variablesReport(readings: Readings, sets: readonly VariableSet[]
   for (const [index, set] of sets.filter(one => Object.keys(one.variables).length > 0).entries()) {
     if (index === 1) blocks.push([...INSTRUCTIONS]);
     const title = set.extension === OWN_EXTENSION ? OWN_TITLE : `$${set.extension}`;
-    blocks.push(table(title, rows(set, readings)));
+    blocks.push(table(title, lines(set, readings)));
   }
   return blocks.map(block => block.join("\n")).join("\n\n");
 }

@@ -112,24 +112,25 @@ export function startUp(pi: ExtensionAPI): void {
     requestRepaint = undefined;
     expireAt = undefined;
     noticeNamed = undefined;
-    // The sample goes with the store: a released session holds no value to report, so the command
-    // answers that no footer is installed, as it does outside TUI mode.
-    liveSample = undefined;
   });
 
   pi.registerCommand("jefferson", {
     description: "List every variable, and what each one shows now",
     handler: async (_args, ctx) => {
-      // The tables are the command, so no argument asks for anything else, and a session with no
-      // live sample has none to print (owner-rulings.md, 2026-11-30). `VERSION` is deliberately not
-      // printed either: it is `0.0.0-alpha` while `package.json` says `0.1.1`, so it would report a
-      // wrong version.
-      if (liveSample === undefined) {
+      // The tables are the command, so no argument asks for anything else, and a session whose store
+      // is released, or that never installed one, has none to print (owner-rulings.md, 2026-11-30).
+      // `VERSION` is deliberately not printed either: it is `0.0.0-alpha` while `package.json` says
+      // `0.1.1`, so it would report a wrong version.
+      //
+      // A released store reads no instant (`Readings.sampledAt`), and its footer is gone whichever
+      // path released it: the host disposing it for another footer, or the session's shutdown.
+      const readings = liveSample?.();
+      if (readings?.sampledAt === undefined) {
         ctx.ui.notify("pi-jefferson — no statusline footer is installed.", "info");
         return;
       }
       // Jefferson's set first, then one table per extension, in registration order.
-      ctx.ui.notify(variablesReport(liveSample(), registry.variableSets()), "info");
+      ctx.ui.notify(variablesReport(readings, registry.variableSets()), "info");
     },
   });
 

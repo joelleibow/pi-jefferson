@@ -458,11 +458,13 @@ directory — so `tests/variables-report.test.ts` asserts the whole text and `st
 retained sample and the one `notify`. The function takes that live sample and the sets in the order
 they print, which is the registry's one new read: `variableSets()` answers every set it holds in
 registration order, Jefferson's own first because its payload is the first registration (D9). A Shows
-cell is the variable's text, composed the way a format composes it when the variable is composed, and
-empty when it is unknown; a set holding no variable prints no table, and the four-line wording the
-owner approved prints only before the first extension's. The one-line row report retires with the
-argument that chose it: an argument changes nothing, and a session with no live sample answers that no
-footer is installed.
+column's text is the variable's text, composed through `format.ts`'s `composeSelected` when the
+variable is composed, and empty when it is unknown; a set holding no variable prints no table, and the
+wording the owner approved (owner-rulings.md, 2026-11-30) prints only before the first extension's.
+The one-line row report retires with the argument that chose it: an argument changes nothing, and a
+session whose store is released, or that never installed one, answers that no footer is installed: a
+released store's sample reads no instant, whether the host disposed the footer for another's or the
+session shut down.
 
 ## Risks / Trade-offs
 

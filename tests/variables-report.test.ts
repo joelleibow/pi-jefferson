@@ -82,14 +82,27 @@ test("An extension's table", () => {
 });
 
 test("The Shows column", () => {
+  // The scenario's session: the model is known, no notice is held, and the host carries no branch.
   const { notice: held, ...unheld } = live;
   assert.ok(held !== undefined, "the fixture holds a notice to leave out");
-  const unknown: Readings = { ...unheld, model: undefined };
-  const lines = variablesReport(unknown, own).split("\n");
+  const lines = variablesReport({ ...unheld, branch: undefined }, own).split("\n");
   const row = (name: string): string | undefined => lines.find(line => line === name || line.startsWith(`${name} `));
-  assert.equal(row("$model"), "$model", "an unknown value shows as nothing, not a placeholder");
-  assert.equal(row("$notice"), "$notice", "and a composed variable with no kind live is unknown too");
-  assert.equal(row("$provider"), "$provider          anthropic", "a known one shows its text beside its name");
+  assert.equal(row("$model"), "$model             claude-opus-4", "a known value shows its text beside its name");
+  assert.equal(row("$notice"), "$notice", "a composed variable with no kind live shows nothing, not a placeholder");
+  assert.equal(row("$branch"), "$branch", "and so does a value the host does not carry");
+});
+
+test("An extension's text shows on one line, and a kind its set does not carry shows nothing", () => {
+  // A provider's text arrives as it posted it, and its select may answer any string, an inherited
+  // name included: each variable stays on one line, and only a kind the set carries composes.
+  const lines = variablesReport(live, [...own, {
+    extension: "taiknr",
+    variables: {
+      status: { text: () => " saving\nnow " },
+      mode: { composed: { select: () => "constructor", values: {}, formats: { on: "on" } } },
+    },
+  }]).split("\n");
+  assert.deepEqual(lines.slice(-2), ["$taiknr.status  saving now", "$taiknr.mode"]);
 });
 
 test("An extension that registered no variable prints no table", () => {

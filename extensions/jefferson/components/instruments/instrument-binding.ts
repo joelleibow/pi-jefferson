@@ -6,12 +6,12 @@ import { DEFAULT_THRESHOLDS, layerThreshold, stateAt, type Threshold } from "../
 import { percentDrawn } from "../visuals/bar.ts";
 import {
   collapse,
+  composeSelected,
   foregroundCheck,
   inspectFormats,
   parseFormat,
   parsePlain,
   resolveFormat,
-  resolvePlain,
   type ForegroundCheck,
   type FormatSegment,
   type Parsed,
@@ -450,12 +450,7 @@ export function instrumentBindings(
           const state = outcome.state;
           let preResolved: Record<string, string> | undefined;
           if (state.composed !== undefined && composedName !== undefined) {
-            const key = state.composed.select(readings);
-            // A key the provider chose is looked up as its own, never through `Object.prototype`: an
-            // unknown key composes nothing, and inherited names are not entries at all.
-            const chosen = key === undefined ? undefined
-              : Object.hasOwn(state.plain, key) ? state.plain[key] : undefined;
-            const composedText = chosen === undefined ? "" : resolvePlain(state.composed, chosen, readings);
+            const composedText = composeSelected(state.composed, state.plain, readings);
             // A composed variable with nothing to compose leaves its place empty, and only a format
             // that names it is blanked by it: variables are never coupled, so a neighbour's silence
             // cannot take another variable's text with it (owner-rulings.md, 2026-11-16).
