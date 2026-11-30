@@ -450,6 +450,20 @@ in `registration-listener.ts`, which D13's `second-composed` channel replaces. D
 `notice-outside` row. Retire part 1's eight cases as task 3.3 lists them, and D5's exception goes with
 the vet check that carried it. Remove the requirement from `statusline`, migrating nothing.
 
+### D21. The variables command (Joel's 2026-11-30 "one table per namespace")
+
+`/jefferson` prints plain text from one pure function, `variablesReport` in
+`extensions/jefferson/variables-report.ts` — a new file at the extension root, and no new grouping
+directory — so `tests/variables-report.test.ts` asserts the whole text and `startup.ts` keeps only the
+retained sample and the one `notify`. The function takes that live sample and the sets in the order
+they print, which is the registry's one new read: `variableSets()` answers every set it holds in
+registration order, Jefferson's own first because its payload is the first registration (D9). A Shows
+cell is the variable's text, composed the way a format composes it when the variable is composed, and
+empty when it is unknown; a set holding no variable prints no table, and the four-line wording the
+owner approved prints only before the first extension's. The one-line row report retires with the
+argument that chose it: an argument changes nothing, and a session with no live sample answers that no
+footer is installed.
+
 ## Risks / Trade-offs
 
 | Concrete case | Mitigation |

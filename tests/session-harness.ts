@@ -21,7 +21,8 @@ import { fakeTheme } from "./fake-theme.ts";
 
 export interface CommandDef {
   description: string;
-  handler: (args: string, ctx: { ui: { notify(message: string): void } }) => Promise<void>;
+  /** `notify` takes the level it is shown at, as pi's own `ctx.ui.notify` does. */
+  handler: (args: string, ctx: { ui: { notify(message: string, type?: string): void } }) => Promise<void>;
 }
 
 export type Handler = (event: unknown, ctx: unknown) => unknown;

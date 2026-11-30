@@ -25,9 +25,20 @@ export function isProvidedName(name: string): boolean {
   return !name.startsWith(`${OWN_EXTENSION}.`);
 }
 
+/** One registered extension's variable set: the name it registered under, and its own names. */
+export interface VariableSet {
+  readonly extension: string;
+  readonly variables: Readonly<Record<string, InternalVariable>>;
+}
+
 export interface Registry {
   /** The declaration registered under a full name, or `undefined`. Own keys only. */
   instrument(name: string): InstrumentDeclaration | undefined;
+  /**
+   * Every set the registry holds, in the order the extensions registered, Jefferson's own first
+   * because its payload is the first registration. The one read `/jefferson` prints from (D21).
+   */
+  variableSets(): readonly VariableSet[];
   /**
    * What one variable's full name means: the variable a registered extension declares, no such
    * variable, or a namespace that has not registered. Own keys only, at every level (design D9).
@@ -65,6 +76,9 @@ export function createRegistry(): Registry {
   return {
     instrument(name) {
       return declarations.get(name);
+    },
+    variableSets() {
+      return [...variables].map(([extension, set]) => ({ extension, variables: set }));
     },
     variable(name) {
       const { extension, name: bare } = splitVariableKey(name);

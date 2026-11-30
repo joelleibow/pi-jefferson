@@ -67,3 +67,4 @@ Joel's rulings for this change, quoted and dated. They bind, and they are newer 
   ```
 
   The command is `/jefferson variables`.
+- **`/jefferson` itself shows the variables.** Told that plain `/jefferson` only reports whether the footer is installed and how many rows it has: *"That one line isn't all that useful to anyone 🤷 I'd make the default without args show the variables. It can include the status line if it is helpful somehow"*. **`/jefferson` prints the variable tables; the one-line row report retires. When no footer is installed, it gives the existing "no statusline footer is installed" message instead, the only part of the old line worth keeping.**

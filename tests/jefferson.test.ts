@@ -35,30 +35,54 @@ test("registers exactly one command", () => {
   assert.deepEqual([...harness().commands.keys()], ["jefferson"]);
 });
 
-test("the jefferson command reports the installed footer and how many rows it renders", async (t) => {
-  const agentDir = useTempAgentDir(t);
+test("the jefferson command shows every variable and what it shows now", async (t) => {
+  useTempAgentDir(t);
+  const pi = harness();
+  await pi.start({
+    model: { provider: "anthropic", id: "claude-opus-4" },
+    thinkingLevel: "high",
+    sessionName: "demo",
+    branch: "main",
+    statuses: [["job", "running"]],
+    afterSessionStart: (_running, events) => {
+      events.emit("jefferson:registration", {
+        extension: "taiknr",
+        variables: { contextTokens: { text: () => "125000" } },
+        instruments: [],
+      });
+    },
+  });
+  const def = pi.commands.get("jefferson");
+  assert.ok(def, "no jefferson command registered");
 
-  const notifiedBy = async (document: unknown): Promise<string[]> => {
-    writeAgentDocument(agentDir, document);
-    const h = harness();
-    await h.start();
-    const def = h.commands.get("jefferson");
-    assert.ok(def, "no jefferson command registered");
-
-    const notified: string[] = [];
-    await def.handler("", { ui: { notify: (message) => void notified.push(message) } });
-    return notified;
+  const notified = async (args: string): Promise<Array<{ message: string; type: string | undefined }>> => {
+    const told: Array<{ message: string; type: string | undefined }> = [];
+    await def.handler(args, { ui: { notify: (message, type) => void told.push({ message, type }) } });
+    return told;
   };
 
-  assert.deepEqual(await notifiedBy({}), [
-    "pi-jefferson — the statusline footer is installed, 1 row.",
-  ]);
-  assert.deepEqual(await notifiedBy({ rows: blankRows(3) }), [
-    "pi-jefferson — the statusline footer is installed, 3 rows.",
-  ]);
+  const [report, ...rest] = await notified("");
+  assert.ok(report !== undefined && rest.length === 0, "one message carries the whole report");
+  assert.equal(report.type, "info");
 
-  // The message must not print it: `VERSION` is `0.0.0-alpha` while `package.json` says `0.1.1`.
-  assert.equal(VERSION, "0.0.0-alpha");
+  const lines = report.message.split("\n");
+  const shown = (name: string): string | undefined =>
+    lines.find(line => line === name || line.startsWith(`${name} `))?.slice(name.length).trim();
+  assert.equal(lines[0], "Jefferson", "Jefferson's own table comes first");
+  assert.ok(lines[1]?.startsWith("Variable ") && lines[1]?.endsWith("Shows"), "headed by its two columns");
+  assert.equal(shown("$model"), "claude-opus-4", "the live sample's text for that variable");
+  assert.equal(shown("$thinking"), "high");
+  assert.equal(shown("$branch"), "main");
+  assert.equal(shown("$status"), "running");
+  assert.equal(shown("$contextTokens"), "", "a value the host does not carry shows as nothing");
+  assert.ok(lines.includes("Variables from other extensions"), "the wording an extension's variables need");
+  assert.ok(lines.includes("$taiknr"), "then one table per namespace, headed by it");
+  assert.equal(shown("$taiknr.contextTokens"), "125000", "with the text the extension reports now");
+
+  assert.deepEqual((await notified("variables")).map(one => one.message), [report.message],
+    "no argument decides it: the tables show whatever follows the command");
+  // The report must not print it: `VERSION` is `0.0.0-alpha` while `package.json` says `0.1.1`.
+  assert.equal(report.message.includes(VERSION), false);
 });
 
 test("outside TUI mode the jefferson command reports that no footer is installed", async (t) => {
@@ -256,6 +280,7 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/faults.ts", ["createFaultLedger"]],
     ["../extensions/jefferson/instrument-contract.ts", []],
     ["../extensions/jefferson/registration.ts", ["createRegistry", "isProvidedName", "normalizeName"]],
+    ["../extensions/jefferson/variables-report.ts", ["variablesReport"]],
     ["../extensions/jefferson/registration-listener.ts", ["createRegistrationListener"]],
     ["../extensions/jefferson/footer-setup.ts", ["installFooter"]],
     ["../extensions/jefferson/startup.ts", ["startUp"]],

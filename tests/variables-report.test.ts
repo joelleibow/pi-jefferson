@@ -1,0 +1,98 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  INSTANT_NAMES, type Instants, type Readings,
+} from "../extensions/jefferson/data/session-data-store.ts";
+import { SHIPPED } from "../extensions/jefferson/shipped.ts";
+import { variablesReport } from "../extensions/jefferson/variables-report.ts";
+
+/** Every instant a store created at 0 holds: these cases read values, not times. */
+const zeroInstants = Object.fromEntries(INSTANT_NAMES.map(name => [name, 0])) as Instants;
+
+/** A session with a value in every part of the shared set, so every row shows something. */
+const live: Readings = {
+  provider: "anthropic",
+  model: "claude-opus-4",
+  thinkingLevel: "high",
+  cwd: "/home/joel/projects/pi-jefferson",
+  home: "/home/joel",
+  branch: "custom-instruments",
+  sessionName: "demo",
+  statuses: new Map([["job", "running"]]),
+  contextUsage: { tokens: 86_400, contextWindow: 200_000, percent: 43.2 },
+  totals: { input: 1_200, output: 340, cacheRead: 20_400, cacheWrite: 3, cost: 0.042 },
+  notice: { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" } },
+  instants: zeroInstants,
+  sampledAt: 0,
+};
+
+/** Jefferson's own set, as its payload carries it. */
+const own = [{ extension: "jefferson", variables: SHIPPED.variables }];
+
+test("Jefferson's table alone", () => {
+  assert.equal(variablesReport(live, own), [
+    "Jefferson",
+    "Variable           Shows",
+    "$provider          anthropic",
+    "$model             claude-opus-4",
+    "$thinking          high",
+    "$contextTokens     86.4k",
+    "$contextWindow     200k",
+    "$contextPercent    43.2%",
+    "$inputTokens       1.2k",
+    "$outputTokens      340",
+    "$cacheReadTokens   20.4k",
+    "$cacheWriteTokens  3",
+    "$totalTokens       21.9k",
+    "$cost              $0.042",
+    "$sessionName       demo",
+    "$path              pi-jefferson",
+    "$branch            custom-instruments",
+    "$status            running",
+    "$notice            Cache miss: 20k tokens re-billed (~$0.10)",
+  ].join("\n"), "no extension registered a variable, so nothing follows Jefferson's table");
+});
+
+test("An extension's table", () => {
+  const report = variablesReport(live, [
+    ...own,
+    {
+      extension: "taiknr",
+      variables: {
+        contextTokens: { text: () => "125000" },
+        savingDollars: { text: () => "$4.10" },
+      },
+    },
+  ]);
+  // The wording stands between Jefferson's table and the first extension's, and each table counts
+  // its own name column, so the extension's longer names line up under its own header.
+  assert.equal(report.slice(report.indexOf("Variables from other extensions")), [
+    "Variables from other extensions",
+    "Write an extension's variable with its name in front, as each table shows: $taiknr.contextTokens.",
+    "Modifiers and theme colours follow it like any other variable: $taiknr.savingDollars|warning.",
+    "$bar(...) draws any of them that holds a number: $bar(taiknr.contextPercent).",
+    "An instrument that names one waits until that extension loads, and shows nothing until then.",
+    "",
+    "$taiknr",
+    "Variable               Shows",
+    "$taiknr.contextTokens  125000",
+    "$taiknr.savingDollars  $4.10",
+  ].join("\n"));
+});
+
+test("The Shows column", () => {
+  const { notice: held, ...unheld } = live;
+  assert.ok(held !== undefined, "the fixture holds a notice to leave out");
+  const unknown: Readings = { ...unheld, model: undefined };
+  const lines = variablesReport(unknown, own).split("\n");
+  const row = (name: string): string | undefined => lines.find(line => line === name || line.startsWith(`${name} `));
+  assert.equal(row("$model"), "$model", "an unknown value shows as nothing, not a placeholder");
+  assert.equal(row("$notice"), "$notice", "and a composed variable with no kind live is unknown too");
+  assert.equal(row("$provider"), "$provider          anthropic", "a known one shows its text beside its name");
+});
+
+test("An extension that registered no variable prints no table", () => {
+  const report = variablesReport(live, [...own, { extension: "taiknr", variables: {} }]);
+  assert.equal(report, variablesReport(live, own), "the whole report is Jefferson's, with no wording and no title");
+});

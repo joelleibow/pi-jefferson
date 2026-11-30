@@ -9,11 +9,13 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { acceptedWarning, configurationPaths, readConfiguration, type Configuration } from "./configuration.ts";
 import { createProviderFields } from "./data/provider-fields.ts";
 import { feedSessionData } from "./data/session-data-feed.ts";
+import type { Readings } from "./data/session-data-store.ts";
 import { createFaultLedger } from "./faults.ts";
 import { installFooter } from "./footer-setup.ts";
 import { createRegistry } from "./registration.ts";
 import { createRegistrationListener } from "./registration-listener.ts";
 import { FALLBACK, SHIPPED } from "./shipped.ts";
+import { variablesReport } from "./variables-report.ts";
 
 /** One timer, and the cancel that clears it: the scheduler the composition root supplies. */
 function schedule(callback: () => void, delayMs: number): () => void {
@@ -91,9 +93,9 @@ export function startUp(pi: ExtensionAPI): void {
   // exists.
   let releasePrevious: (() => void) | undefined;
 
-  // Retained for the same reason: how many rows the footer this session installed renders, so
-  // `/jefferson` describes the installed footer rather than claiming there is none.
-  let footerRows: number | undefined;
+  // Retained for the same reason: the live sample `/jefferson` prints every variable's text from, so
+  // the command answers with the session's own values rather than claiming there are none (D21).
+  let liveSample: (() => Readings) | undefined;
 
   // The host does not dispose the footer on every reload, so the release runs on shutdown too:
   // a pending expiry must not repaint a context the host has invalidated.
@@ -110,21 +112,24 @@ export function startUp(pi: ExtensionAPI): void {
     requestRepaint = undefined;
     expireAt = undefined;
     noticeNamed = undefined;
+    // The sample goes with the store: a released session holds no value to report, so the command
+    // answers that no footer is installed, as it does outside TUI mode.
+    liveSample = undefined;
   });
 
   pi.registerCommand("jefferson", {
-    description: "Report the installed statusline footer",
+    description: "List every variable, and what each one shows now",
     handler: async (_args, ctx) => {
-      // `VERSION` is deliberately not printed: it is `0.0.0-alpha` while `package.json` says
-      // `0.1.1`, so it would report a wrong version.
-      ctx.ui.notify(
-        footerRows === undefined
-          ? "pi-jefferson — no statusline footer is installed."
-          : `pi-jefferson — the statusline footer is installed, ${footerRows} ${
-              footerRows === 1 ? "row" : "rows"
-            }.`,
-        "info",
-      );
+      // The tables are the command, so no argument asks for anything else, and a session with no
+      // live sample has none to print (owner-rulings.md, 2026-11-30). `VERSION` is deliberately not
+      // printed either: it is `0.0.0-alpha` while `package.json` says `0.1.1`, so it would report a
+      // wrong version.
+      if (liveSample === undefined) {
+        ctx.ui.notify("pi-jefferson — no statusline footer is installed.", "info");
+        return;
+      }
+      // Jefferson's set first, then one table per extension, in registration order.
+      ctx.ui.notify(variablesReport(liveSample(), registry.variableSets()), "info");
     },
   });
 
@@ -170,7 +175,7 @@ export function startUp(pi: ExtensionAPI): void {
 
     if (warning !== undefined) ctx.ui.notify(warning, "warning");
 
-    footerRows = rows.length;
+    liveSample = () => store.sample();
     installFooter(ctx.ui, {
       rows,
       rowGap,

@@ -2903,6 +2903,20 @@ test("clearProvided drops each provider's set with its mark and keeps Jefferson'
   assert.equal(registry.hasRegistration("jefferson"), true);
 });
 
+test("the registry lists every set it holds, in the order the extensions registered", () => {
+  // The one read `/jefferson` prints from: one table per namespace, and the order a reader expects is
+  // the order the extensions registered (design D21).
+  const registry = createRegistry();
+  registry.accept("jefferson", { model: { text: () => "m" } }, []);
+  registry.accept("taiknr", { saved: { text: () => "$4.10" } }, []);
+  registry.accept("other", undefined, []);
+  assert.deepEqual(registry.variableSets().map(set => set.extension), ["jefferson", "taiknr", "other"]);
+  assert.deepEqual(Object.keys(registry.variableSets()[1]?.variables ?? {}), ["saved"]);
+  assert.deepEqual(registry.variableSets()[2]?.variables, {}, "a registration carrying no variables fixes an empty set");
+  registry.clearProvided();
+  assert.deepEqual(registry.variableSets().map(set => set.extension), ["jefferson"], "a provider's set goes with its mark");
+});
+
 // ---- The listener's tolerance and the arrival's copy (task 2.7) ----------------------------------
 
 test("S9d A change made after registering", async (t) => {
