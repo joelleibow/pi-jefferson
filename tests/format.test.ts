@@ -1232,7 +1232,11 @@ test("B9 a Boolean is not a number", () => {
 
 test("B10 a number modifier changes the value's text alone", () => {
   const theme = fakeTheme();
-  const saved = providerLookup({ saved: { text: () => "$4.10", number: () => 4.1, foreground: () => "warning" } });
+  // The colour answers only for the text the variable handed out, so a colour handed the formatted
+  // number instead answers nothing and the assertion below fails.
+  const saved = providerLookup({
+    saved: { text: () => "$4.10", number: () => 4.1, foreground: value => value === "$4.10" ? "warning" : undefined },
+  });
   assert.equal(rendered("tokens", "$taiknr.saved|group", { lookup: saved, locale: "en-US", theme }),
     theme.style("4.1", { fg: "warning" }), "the colour still reads the text the variable handed out");
   assert.equal(rendered("context", "$contextPercent|percent $bar(contextPercent)", { width: 20, locale: "en-US", theme }),

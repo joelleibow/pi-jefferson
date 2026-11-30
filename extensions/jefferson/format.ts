@@ -42,21 +42,19 @@ export interface Parsed {
 
 type StyleAttribute = Exclude<keyof ThemeStyle, "fg" | "bg">;
 
-/** The six slots a chain's number modifiers fill, as the number formatter's spec lays them out (D1). */
-type NumberSlot = "grouping" | "notation" | "style" | "digits" | "plus" | "accounting";
+/** The slots a chain's number modifiers fill, read off the number formatter's spec (design D1). */
+type NumberSlot = keyof NumberSpec;
 
 /**
  * One number modifier's line: the name as a format writes it, which a refusal names, and the one slot
- * of the spec it fills, with the one value it puts there (design D1).
+ * of the spec it fills, with the one value it puts there. Both come from `NumberSpec`, so a slot or a
+ * value the spec gains or loses is felt here rather than left behind in a second declaration of it
+ * (design D1).
  */
 type NumberFilling = { readonly written: string } & {
-  readonly fills:
-  | { readonly slot: "grouping"; readonly value: "always" }
-  | { readonly slot: "notation"; readonly value: "short" | "long" }
-  | { readonly slot: "style"; readonly value: "currency" | "percent" | "bytes" | "duration" }
-  | { readonly slot: "digits"; readonly value: 0 | 2 }
-  | { readonly slot: "plus"; readonly value: "always" }
-  | { readonly slot: "accounting"; readonly value: "always" };
+  readonly fills: {
+    readonly [S in NumberSlot]-?: { readonly slot: S; readonly value: NonNullable<NumberSpec[S]> };
+  }[NumberSlot];
 };
 
 type Modifier =
