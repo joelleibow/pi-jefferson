@@ -2913,3 +2913,43 @@ test("formats over a provider's variable that is not composed", () => {
   assert.equal(firstText(late.configuration), DEFAULT_CELL_TEXT);
   assert.equal(late.configuration.rows[1]?.cells[0]?.holder.current.render(seed, 80, fakeTheme()), "Path: pi-jefferson");
 });
+
+// ---- A refused chain, at each of the three boundaries (design D2; statusline, "A refused chain names
+// its instrument and its two modifiers") ------------------------------------------------------------
+
+test("C7 a chain that cannot apply rejects a document for Jefferson's own instruments", () => {
+  rejected({ instruments: { cost: { format: "$cost|bytes|duration" } }, rows: [[{ instrument: "cost" }]] },
+    '"cost"\'s format cannot apply |bytes and |duration: a chain takes at most one style');
+});
+
+test("C8 a clash in a provided instrument the document configures refuses that instrument alone", () => {
+  const { configuration, reported } = readWithProvider({
+    instruments: { "taiknr.savings": { format: "$cost|round|decimal" } },
+    rows: [[{ instrument: "taiknr.savings" }, { instrument: "model" }]],
+  }, { taiknr: { saved: { text: () => "$4.10" } } }, [
+    { name: "taiknr.savings", defaultFormat: "Savings: $taiknr.saved", options: FOUNDATIONAL_OPTIONS },
+  ]);
+  assert.equal(configuration.warning, undefined, "the document loads");
+  assert.deepEqual(reported, [{
+    scope: "taiknr.savings", kind: "settings-parse",
+    part: '"taiknr.savings"\'s format cannot apply |round and |decimal: a chain takes at most one digit count; it renders blank',
+  }], "one warning, naming the instrument and both modifiers");
+  assert.deepEqual(configuration.rows[0]?.cells.map(cellText), [DEFAULT_CELL_TEXT, "Model: anthropic/claude-opus-4"],
+    "only that instrument is refused, and its rows render blank");
+});
+
+test("C9 a clash found when the extension registers refuses that instrument alone, and its neighbour renders", () => {
+  const { configuration, reported, registry } = readWithProvider({
+    instruments: { cost: { format: "$taiknr.saved|bytes|compact" } },
+    rows: [[{ instrument: "cost" }, { instrument: "model" }]],
+  }, {});
+  assert.deepEqual(reported, [], "nothing is checked until the namespace it waits on lands");
+  registry.accept("taiknr", { saved: { text: () => "$4.10" } }, []);
+  assert.equal(configuration.warning, undefined, "the document loads");
+  assert.deepEqual(reported, [{
+    scope: "jefferson.default.cost", kind: "settings-parse",
+    part: '"cost"\'s format cannot apply |bytes and |compact: bytes scales its own number and a notation would scale it again',
+  }], "one warning, naming cost and both modifiers");
+  assert.deepEqual(configuration.rows[0]?.cells.map(cellText), [DEFAULT_CELL_TEXT, "Model: anthropic/claude-opus-4"],
+    "cost alone renders blank, and its neighbour renders");
+});

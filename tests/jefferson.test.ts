@@ -1086,6 +1086,22 @@ test("every modifier name is spelled once, in format.ts's table", () => {
   }
 });
 
+test("every number modifier is one entry of format.ts's table, and no other file holds one", () => {
+  // The eleven names are also Intl option and slot values number-format.ts must spell, so the check
+  // is keyed to the table entry, not to the bare name.
+  const root = join(import.meta.dirname, "..", "extensions", "jefferson");
+  const files = sourceFiles(root);
+  assert.ok(files.length > 20, `the shipped files are read: ${files.length}`);
+  for (const name of ["group", "compact", "long", "currency", "percent", "bytes", "duration", "round", "decimal", "sign", "accounting"]) {
+    const entry = `["${name}", {`;
+    const holding = files.flatMap(path => {
+      const count = readFileSync(path, "utf8").split(entry).length - 1;
+      return count === 0 ? [] : [`${path.slice(root.length + 1)} x${count}`];
+    });
+    assert.deepEqual(holding, ["format.ts x1"], name);
+  }
+});
+
 test("every string mutation a modifier performs is a call into the declared dependency", () => {
   // The three string modifiers name a binding `format.ts` imports, and no file of the package calls
   // a case-changing method of its own: the dependency stays the one place they come from.

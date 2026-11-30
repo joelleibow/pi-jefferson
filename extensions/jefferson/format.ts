@@ -9,6 +9,7 @@ import toLower from "lodash-es/toLower.js";
 import toUpper from "lodash-es/toUpper.js";
 import upperFirst from "lodash-es/upperFirst.js";
 
+import { formatNumber, type NumberSpec } from "./number-format.ts";
 import { drawBar } from "./components/visuals/bar.ts";
 import { expiresAt, timed } from "./components/visuals/timed.ts";
 import {
@@ -41,10 +42,33 @@ export interface Parsed {
 
 type StyleAttribute = Exclude<keyof ThemeStyle, "fg" | "bg">;
 
+/** The six slots a chain's number modifiers fill, as the number formatter's spec lays them out (D1). */
+type NumberSlot = "grouping" | "notation" | "style" | "digits" | "plus" | "accounting";
+
+/**
+ * One number modifier's line: the name as a format writes it, which a refusal names, and the one slot
+ * of the spec it fills, with the one value it puts there (design D1).
+ */
+type NumberFilling = { readonly written: string } & {
+  readonly fills:
+  | { readonly slot: "grouping"; readonly value: "always" }
+  | { readonly slot: "notation"; readonly value: "short" | "long" }
+  | { readonly slot: "style"; readonly value: "currency" | "percent" | "bytes" | "duration" }
+  | { readonly slot: "digits"; readonly value: 0 | 2 }
+  | { readonly slot: "plus"; readonly value: "always" }
+  | { readonly slot: "accounting"; readonly value: "always" };
+};
+
 type Modifier =
   | { readonly style: StyleAttribute }
-  | { readonly mutate: (text: string) => string };
+  | { readonly mutate: (text: string) => string }
+  | NumberFilling;
 
+/**
+ * The one table of every name a `|` may carry, with the slot and value each number name fills. A chain
+ * of number modifiers becomes one formatting of the number, so an order between them never shows
+ * (design D1, D2; owner-rulings.md, R6).
+ */
 const MODIFIERS: ReadonlyMap<string, Modifier> = new Map<string, Modifier>([
   ["bold", { style: "bold" }],
   ["dim", { style: "dim" }],
@@ -57,7 +81,89 @@ const MODIFIERS: ReadonlyMap<string, Modifier> = new Map<string, Modifier>([
   ["capitalize", { mutate: upperFirst }],
   ["upper", { mutate: toUpper }],
   ["lower", { mutate: toLower }],
+  ["group", { written: "group", fills: { slot: "grouping", value: "always" } }],
+  ["compact", { written: "compact", fills: { slot: "notation", value: "short" } }],
+  ["long", { written: "long", fills: { slot: "notation", value: "long" } }],
+  ["currency", { written: "currency", fills: { slot: "style", value: "currency" } }],
+  ["percent", { written: "percent", fills: { slot: "style", value: "percent" } }],
+  ["bytes", { written: "bytes", fills: { slot: "style", value: "bytes" } }],
+  ["duration", { written: "duration", fills: { slot: "style", value: "duration" } }],
+  ["round", { written: "round", fills: { slot: "digits", value: 0 } }],
+  ["decimal", { written: "decimal", fills: { slot: "digits", value: 2 } }],
+  ["sign", { written: "sign", fills: { slot: "plus", value: "always" } }],
+  ["accounting", { written: "accounting", fills: { slot: "accounting", value: "always" } }],
 ]);
+
+/** What a slot is called in a refusal: the three a chain may fill twice, and every other slot's own name. */
+const SLOT_WORDS: Readonly<Partial<Record<NumberSlot, string>>> = {
+  style: "style", notation: "notation", digits: "digit count",
+};
+
+/** The refusal a chain's two number names take, written in the order the format wrote them. */
+function numberError(first: string, second: string, reason: string): Error {
+  return formatError(`cannot apply |${first} and |${second}: ${reason}`);
+}
+
+/** The four cross-slot rules D1 lists, for one earlier-written name and the one being added. */
+function crossSlot(a: NumberFilling, b: NumberFilling): string | undefined {
+  const notation = a.fills.slot === "notation" || b.fills.slot === "notation";
+  const style = a.fills.slot === "style" ? a.fills : b.fills.slot === "style" ? b.fills : undefined;
+  if (notation && style !== undefined) {
+    if (style.value === "bytes") return "bytes scales its own number and a notation would scale it again";
+    if (style.value === "duration") return "duration splits its own number and a notation would scale it again";
+  }
+  const accounting = a.fills.slot === "accounting" || b.fills.slot === "accounting";
+  if (accounting && style !== undefined && style.value !== "currency") {
+    return "accounting is written beside |currency or beside no style";
+  }
+  if (accounting && notation) return "the platform writes no parentheses beside a notation";
+  return undefined;
+}
+
+/**
+ * Whether a chain's number modifiers can apply together, and the sentence that refuses them when they
+ * cannot: the slot clash first — which carries "at most one style", "one notation" and "one digit
+ * count" alike — then the cross-slot rules in the order D1 lists them, naming the earlier-written
+ * name and the one being added (design D1, D2).
+ */
+function numberRefusal(held: readonly NumberFilling[], added: NumberFilling): Error | undefined {
+  const clash = held.find(fill => fill.fills.slot === added.fills.slot && fill.fills.value !== added.fills.value);
+  if (clash !== undefined) {
+    return numberError(clash.written, added.written,
+      `a chain takes at most one ${SLOT_WORDS[clash.fills.slot] ?? clash.fills.slot}`);
+  }
+  for (const fill of held) {
+    const reason = crossSlot(fill, added);
+    if (reason !== undefined) return numberError(fill.written, added.written, reason);
+  }
+  return undefined;
+}
+
+/** The number names a segment's chain holds, in the order the format wrote them. */
+function numberFills(modifiers: readonly Modifier[]): NumberFilling[] {
+  return modifiers.flatMap(modifier => "fills" in modifier ? [modifier] : []);
+}
+
+/**
+ * The one formatting a chain's number names ask for: each slot filled with the value its name puts
+ * there, so the order they are written in leaves no trace (design D2, D3).
+ */
+function numberSpec(modifiers: readonly Modifier[]): NumberSpec | undefined {
+  const fills = numberFills(modifiers);
+  if (fills.length === 0) return undefined;
+  const spec: { -readonly [K in keyof NumberSpec]: NumberSpec[K] } = {};
+  for (const { fills: fill } of fills) {
+    switch (fill.slot) {
+      case "grouping": spec.grouping = fill.value; break;
+      case "notation": spec.notation = fill.value; break;
+      case "style": spec.style = fill.value; break;
+      case "digits": spec.digits = fill.value; break;
+      case "plus": spec.plus = fill.value; break;
+      case "accounting": spec.accounting = fill.value; break;
+    }
+  }
+  return spec;
+}
 
 /**
  * The one name grammar: a run of letters, digits and underscores, then at most one dot and a second
@@ -289,7 +395,14 @@ export function parseFormat(lookup: VariableLookup, format: string, check: Foreg
           if (subject.kind === "bar") {
             throw formatError(`puts a modifier on ${JSON.stringify(`$bar(${subject.name})`)}: ${JSON.stringify("|" + name)}`);
           }
-          if (modifier !== undefined) segments[segments.length - 1] = { ...subject, modifiers: [...subject.modifiers, modifier] };
+          if (modifier !== undefined) {
+            // A number name fills one slot of the chain's one formatting, checked as it is written.
+            if ("fills" in modifier) {
+              const refusal = numberRefusal(numberFills(subject.modifiers), modifier);
+              if (refusal !== undefined) throw refusal;
+            }
+            segments[segments.length - 1] = { ...subject, modifiers: [...subject.modifiers, modifier] };
+          }
           else if (colour !== undefined) segments[segments.length - 1] = { ...subject, colour };
         } else {
           const text = collapse(literal);
@@ -488,6 +601,8 @@ export interface ResolveOptions {
    * the hidden piece's two rules never trim it and never take it away (design D11).
    */
   readonly labelCount: number;
+  /** The document's locale, absent when it sets none, so the platform's own default decides (D5). */
+  readonly locale?: string;
 }
 
 /** What a resolution answered: the text it renders, and the hide instant of each timed piece it showed. */
@@ -554,10 +669,36 @@ export function resolveFormat(
     return segment.kind === "literal" ? segment.text
       : values.get(segment.form === undefined ? segment.name : `${segment.name}|${segment.form}`)!;
   });
-  /** One segment's text before styling, with each modifier applied in the order the format writes it. */
+  /**
+   * One variable's number, read the first time a piece whose chain writes a number modifier asks for
+   * it: a Boolean answers first and is no number, so its reading never runs, and an answer that is
+   * not a finite number is no number either (design D3, D4).
+   */
+  const numbers = new Map<string, number | undefined>();
+  const numberOf = (name: string): number | undefined => {
+    if (numbers.has(name)) return numbers.get(name);
+    const answer = lookup(name);
+    let number: number | undefined;
+    if (answer.kind === "known") {
+      const variable = answer.variable;
+      const reading = variable.isBoolean?.(readings) === true ? undefined : variable.number?.(readings);
+      number = reading === undefined || reading === null || !Number.isFinite(reading) ? undefined : reading;
+    }
+    numbers.set(name, number);
+    return number;
+  };
+  /**
+   * One segment's text before styling: its chain's number formatting first, then each mutation in the
+   * order the format writes it. `arrived` is left alone, so the variable's own colour still reads the
+   * text it handed out (design D3; statusline, "A number modifier changes the value's text alone").
+   */
   const texts = segments.map((segment, index) => {
     if (segment.kind === "bar" || hidden(index)) return "";
-    return segment.modifiers.reduce((piece, modifier) => "mutate" in modifier ? modifier.mutate(piece) : piece, arrived[index]!);
+    const spec = numberSpec(segment.modifiers);
+    // Literal text carries no number, so a number modifier on it changes nothing (owner-rulings R3).
+    const number = spec === undefined || segment.kind === "literal" ? undefined : numberOf(segment.name);
+    const piece = spec === undefined || number === undefined ? arrived[index]! : formatNumber(spec, number, options.locale);
+    return segment.modifiers.reduce((text, modifier) => "mutate" in modifier ? modifier.mutate(text) : text, piece);
   });
   // The content is every segment after the label, and a hidden piece's two rules are about it alone
   // (design D11 (a), (b)). A format with no timed piece in its content keeps every byte it had.

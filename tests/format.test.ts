@@ -15,7 +15,8 @@ import { shippedInstrument } from "./shipped-instrument.ts";
 import { answering, lookupWith } from "./lookup.ts";
 import { resolveHidden, within } from "./hidden-edges.ts";
 import { createFooter } from "../extensions/jefferson/components/row/row-renderer.ts";
-import { instrumentBindings } from "../extensions/jefferson/components/instruments/instrument-binding.ts";
+import { adaptProvidedVariables, instrumentBindings } from "../extensions/jefferson/components/instruments/instrument-binding.ts";
+import { createFaultLedger } from "../extensions/jefferson/faults.ts";
 import { INSTANT_NAMES, type Instants, type Readings } from "../extensions/jefferson/data/session-data-store.ts";
 import { fakeTheme } from "./fake-theme.ts";
 
@@ -58,14 +59,18 @@ function parsed(format: string, lookup: VariableLookup = set, check = fgCheck): 
  */
 function rendered(written: string | InstrumentDeclaration, format: string, options: {
   readings?: Readings; width?: number; style?: ThemeStyle; theme?: Theme; label?: string;
+  /** The locale every number modifier writes in, as the document's `locale` reaches the binding. */
+  locale?: string;
+  /** The set both the parse and the render read, when a case hands in a provider's variables. */
+  lookup?: VariableLookup;
 } = {}): string {
   const declaration = typeof written === "string" ? named(written) : written;
   const theme = options.theme ?? fakeTheme();
   const check = foregroundCheck(theme);
-  const lookup = lookupWith();
+  const lookup = options.lookup ?? lookupWith();
   const bound = instrumentBindings(check, lookup, () => {}, new Map([
     [declaration.name, { parsed: parseFormat(lookup, format, check), style: options.style ?? {}, label: options.label ?? "" }],
-  ]))(declaration);
+  ]), options.locale)(declaration);
   return bound.render(options.readings ?? seed, options.width ?? 80, theme);
 }
 
@@ -1092,4 +1097,252 @@ test("S5c A number above 100", () => {
   const drawn = stripTerminalSequences(rendered("context", "$bar(contextPercent)",
     { readings: { ...seed, contextUsage: { tokens: 0, percent: 150, contextWindow: 200000 } } }));
   assert.equal(drawn, "█".repeat(80));
+});
+
+// ---- Number modifiers: the table, the refusals, the chain by kind (design D1–D11; the statusline
+// delta's number requirements) -------------------------------------------------------------------
+
+/** The session B1's count cases render: a total, and a cost with three decimals in its own text. */
+const totalsOf = (input: number, cost = 0) => ({ input, output: 0, cacheRead: 0, cacheWrite: 0, cost });
+const counted: Readings = { ...seed, totals: totalsOf(117986, 0.0973) };
+
+/** A provider's variables, handed in as the set a case reads through `rendered`'s own lookup. */
+function providerLookup(variables: Readonly<Record<string, InternalVariable>>): VariableLookup {
+  return lookupWith({}, { taiknr: variables });
+}
+
+test("B1 a number modifier formats the number, never the text", () => {
+  assert.equal(rendered("tokens", "$totalTokens|group", { readings: counted, locale: "en-US" }), "117,986",
+    "a count, formatted");
+  assert.equal(rendered("cost", "$cost|decimal", { readings: counted, locale: "en-US" }), "0.10",
+    "the number, not the text: the variable's own text is $0.097");
+  assert.equal(rendered("context", "$contextPercent|round", { locale: "en-US" }), "43",
+    "a percentage the variable already writes as text");
+  assert.equal(rendered("tokens", "$totalTokens|round", {
+    readings: { ...counted, totals: totalsOf(117986.6) }, locale: "en-US",
+  }), "117987", "no other modifier groups either");
+  assert.equal(rendered("context", "$contextTokens|compact", {
+    readings: { ...counted, contextUsage: { tokens: 117986, percent: 43.2, contextWindow: 200000 } }, locale: "en-US",
+  }), "118K", "a notation writes its own pattern");
+  assert.equal(rendered("tokens", "$totalTokens $totalTokens|group", { readings: counted, locale: "en-US" }),
+    "118k 117,986", "one piece keeps the text the variable handed out, the other formats the number");
+  assert.equal(rendered("tokens", "$totalTokens|compact $totalTokens|group", { readings: counted, locale: "en-US" }),
+    "118K 117,986", "and a chain's own name reaches only its own piece");
+});
+
+test("B2 a form and a number modifier compose", () => {
+  const savings = providerLookup({ saved: { text: () => "$4.10", forms: { short: () => "$4" }, number: () => 4.1 } });
+  assert.equal(rendered("tokens", "$taiknr.saved|short|decimal", { lookup: savings, locale: "en-US" }), "4.10",
+    "the number modifier formats the number the variable carries, not the form's text");
+  assert.equal(rendered("path", "$path|relative|group", {
+    readings: { ...seed, cwd: "/a/b", home: "/a" }, locale: "en-US",
+  }), "~/b", "a form on a variable whose number is absent is the form's own text");
+});
+
+test("B3 a form written after a number modifier is refused", () => {
+  assert.throws(() => parseFormat(set, "$path|group|relative", fgCheck), {
+    message: 'format names neither a modifier Jefferson implements nor a foreground colour of the theme: "|relative"',
+  }, "$path|group|relative");
+  const savings = providerLookup({ saved: { text: () => "$4.10", forms: { short: () => "$4" } } });
+  assert.throws(() => parseFormat(savings, "$taiknr.saved|compact|short", fgCheck), {
+    message: 'format names neither a modifier Jefferson implements nor a foreground colour of the theme: "|short"',
+  }, "$taiknr.saved|compact|short");
+});
+
+test("B4 a chain applies its modifiers by kind, not as written", () => {
+  const theme = fakeTheme();
+  assert.equal(rendered("context", "$contextPercent|percent|sign", { locale: "en-US" }), "+43.2%", "as written");
+  assert.equal(rendered("context", "$contextPercent|sign|percent", { locale: "en-US" }), "+43.2%", "and the other way round");
+  assert.equal(rendered("tokens", "$totalTokens|accent|group", { readings: counted, locale: "en-US", theme }),
+    theme.style("117,986", { fg: "accent" }), "a colour written before a number modifier");
+  assert.equal(rendered("tokens", "$totalTokens|bold|group", { readings: counted, locale: "en-US", theme }),
+    theme.style("117,986", { bold: true }), "a style written before one");
+  assert.equal(rendered("tokens", "$totalTokens|compact|upper", { readings: counted, locale: "en-US" }), "118K",
+    "a mutation after a short compaction");
+  assert.equal(rendered("tokens", "$totalTokens|long|upper", { readings: counted, locale: "en-US" }), "118 THOUSAND",
+    "a mutation after a long compaction");
+  assert.equal(stripTerminalSequences(rendered("thinking", "$thinking|upper|lower", {
+    readings: { ...seed, thinkingLevel: "high" },
+  })), "high", "two mutations keep the order written");
+  assert.equal(rendered("model", "$model|upper|group"), "CLAUDE-OPUS-4",
+    "a number modifier that does nothing beside a mutation leaves the mutation its work");
+});
+
+test("B5 two number formattings that cannot both apply are refused, naming both", () => {
+  const refusal = (format: string, detail: string): void => {
+    assert.throws(() => parseFormat(set, format, fgCheck), { message: `format cannot apply ${detail}` }, format);
+  };
+  refusal("$cost|percent|currency", "|percent and |currency: a chain takes at most one style");
+  refusal("$cost|bytes|duration", "|bytes and |duration: a chain takes at most one style");
+  refusal("$cost|compact|long", "|compact and |long: a chain takes at most one notation");
+  refusal("$cost|round|decimal", "|round and |decimal: a chain takes at most one digit count");
+  refusal("$cost|duration|compact",
+    "|duration and |compact: duration splits its own number and a notation would scale it again");
+  refusal("$cost|long|duration",
+    "|long and |duration: duration splits its own number and a notation would scale it again");
+  refusal("$cost|bytes|compact|accounting",
+    "|bytes and |compact: bytes scales its own number and a notation would scale it again");
+  refusal("$cost|accounting|compact", "|accounting and |compact: the platform writes no parentheses beside a notation");
+  refusal("$cost|accounting|percent", "|accounting and |percent: accounting is written beside |currency or beside no style");
+  refusal("$cost|percent|accounting", "|percent and |accounting: accounting is written beside |currency or beside no style");
+  // Whatever its subject: a variable that carries no number, literal text, and a timed piece.
+  refusal("$model|percent|currency", "|percent and |currency: a chain takes at most one style");
+  refusal("via|percent|currency $model", "|percent and |currency: a chain takes at most one style");
+  refusal("$timed(contextPercent, 5)|percent|currency", "|percent and |currency: a chain takes at most one style");
+});
+
+test("B6 everything else composes", () => {
+  assert.equal(rendered("cost", "$cost|currency|compact", { readings: { ...seed, totals: totalsOf(0, 117986) }, locale: "en-US" }),
+    "$118K", "a style and a notation");
+  assert.equal(rendered("cost", "$cost|decimal|percent", { readings: { ...seed, totals: totalsOf(0, 43.2) }, locale: "en-US" }),
+    "43.20%", "a digit count and a style");
+  assert.equal(rendered("cost", "$cost|sign|accounting", { readings: { ...seed, totals: totalsOf(0, 5) }, locale: "en-US" }),
+    "+5.00", "sign beside accounting");
+  assert.equal(rendered("cost", "$cost|accounting|sign", { readings: { ...seed, totals: totalsOf(0, -5) }, locale: "en-US" }),
+    "(5.00)", "and the same written the other way round");
+  assert.equal(rendered("cost", "$cost|round|round", { readings: { ...seed, totals: totalsOf(0, 43.2) }, locale: "en-US" }),
+    "43", "a name written twice is no clash");
+  assert.equal(rendered("tokens", "$totalTokens|compact|group", { readings: { ...seed, totals: totalsOf(1234) }, locale: "de-DE" }),
+    "1.234", "a notation grouped on request");
+});
+
+test("B7 a number modifier on a value that has no number is ignored", () => {
+  assert.equal(rendered("model", "$model|group", { locale: "en-US" }), "claude-opus-4", "a variable that carries no number");
+  assert.equal(rendered("context", "$contextTokens|group", { readings: pressure(null), locale: "en-US" }), "?",
+    "a number the store has not reported: the variable's own text");
+  assert.equal(rendered("model", "via|round $model", { locale: "en-US" }), "via claude-opus-4", "literal text");
+  assert.equal(rendered("model", "1234|group", { locale: "en-US" }), "1234", "literal digits, with no number parsed out");
+  assert.equal(rendered("model", "$taiknr.note|group", { lookup: providerLookup({ note: { text: () => "$4.10" } }), locale: "en-US" }),
+    "$4.10", "a provider's variable with no number");
+});
+
+test("B8 a number modifier cannot make known what the text leaves unknown", () => {
+  const x = providerLookup({ x: { text: () => undefined, number: () => 5 } });
+  assert.equal(rendered("model", "$taiknr.x|group", { lookup: x, locale: "en-US" }), "",
+    "a known number beside an unknown text renders nothing, label included");
+  assert.equal(rendered("thinking", "$thinking|group", { readings: { ...seed, thinkingLevel: undefined }, locale: "en-US" }), "",
+    "an unknown level");
+});
+
+test("B9 a Boolean is not a number", () => {
+  const flag = providerLookup({ recallRunning: { text: () => "deciding", number: () => 1, isBoolean: () => true } });
+  assert.equal(rendered("model", "$taiknr.recallRunning|round", { lookup: flag, locale: "en-US" }), "deciding",
+    "a flag's 1 is no number a modifier formats");
+});
+
+test("B10 a number modifier changes the value's text alone", () => {
+  const theme = fakeTheme();
+  const saved = providerLookup({ saved: { text: () => "$4.10", number: () => 4.1, foreground: () => "warning" } });
+  assert.equal(rendered("tokens", "$taiknr.saved|group", { lookup: saved, locale: "en-US", theme }),
+    theme.style("4.1", { fg: "warning" }), "the colour still reads the text the variable handed out");
+  assert.equal(rendered("context", "$contextPercent|percent $bar(contextPercent)", { width: 20, locale: "en-US", theme }),
+    "43.2% " + "█".repeat(6) + theme.style("░".repeat(8), { dim: true }), "a bar beside a formatted number");
+});
+
+test("B11 a modifier on the width-taking variable is refused", () => {
+  for (const name of ["round", "percent", "group"]) {
+    assert.throws(() => parseFormat(set, `$bar(contextPercent)|${name}`, fgCheck),
+      { message: `format puts a modifier on "$bar(contextPercent)": "|${name}"` }, name);
+  }
+});
+
+test("B12 a number modifier after a timed piece formats its number, and the piece still hides", () => {
+  const showing = { ...seed, sampledAt: 4_999 } as Readings;
+  assert.equal(rendered(llm, "$timed(contextPercent, 5)|round", { readings: showing, locale: "en-US" }), "43",
+    "a rounded timed piece");
+  assert.equal(rendered(llm, "$model $timed(contextPercent, 5)|round", {
+    label: "LLM:", readings: { ...showing, sampledAt: 5_000 }, locale: "en-US",
+  }), "LLM: claude-opus-4", "the piece hides at its instant and the rest of the format and the label stay");
+});
+
+test("B13 every chain the parser accepts renders text, in every locale and with none", () => {
+  const names = ["group", "compact", "long", "currency", "percent", "bytes", "duration", "round", "decimal", "sign", "accounting"];
+  const accepted: FormatSegment[][] = [];
+  for (let mask = 1; mask < 1 << names.length; mask++) {
+    const chain = names.filter((_, index) => (mask & (1 << index)) !== 0).map(name => `|${name}`).join("");
+    try {
+      accepted.push(parseFormat(set, `$totalTokens${chain}`, fgCheck).segments);
+    } catch {
+      // A chain that cannot apply is refused when the format is parsed, which is B5's to prove.
+    }
+  }
+  assert.equal(accepted.length, 155, "the subsets that can apply number 155; the empty one writes no number modifier");
+  for (const segments of accepted) {
+    for (const value of [0, -0, 2.675, 1e-7, 1e21, Number.MAX_VALUE]) {
+      const readings = { ...seed, totals: totalsOf(value) } as Readings;
+      for (const locale of ["en-US", "de-DE", "ar-EG", undefined]) {
+        const text = resolveFormat(set, segments, {}, readings, 80, fakeTheme(), {
+          labelCount: 0, ...(locale === undefined ? {} : { locale }),
+        }).text;
+        const where = `${JSON.stringify(segments)} on ${value} in ${locale ?? "no locale"}`;
+        assert.equal(typeof text, "string", where);
+        assert.equal(text.includes("NaN"), false, where);
+      }
+    }
+  }
+});
+
+test("B14 a numeric reading that fails renders the text and records one fault", () => {
+  const faults = createFaultLedger();
+  const variables = adaptProvidedVariables("taiknr", {
+    contextTokens: { text: () => "117.9k", number: () => { throw new Error("no reading"); } },
+    saved: { text: () => "$4.10", number: () => Number.NaN },
+  }, () => ({}), fault => faults.record(fault));
+  const lookup = lookupWith({}, { taiknr: variables });
+  for (const pass of [1, 2]) {
+    assert.equal(rendered("tokens", "$taiknr.contextTokens|group", { lookup, locale: "en-US" }), "117.9k",
+      `the text taiknr hands out renders, pass ${pass}`);
+    assert.equal(rendered("tokens", "$taiknr.saved|group", { lookup, locale: "en-US" }), "$4.10",
+      `a reading that answers NaN leaves the text too, pass ${pass}`);
+  }
+  const told: string[] = [];
+  faults.open(message => told.push(message));
+  assert.deepEqual(told, [
+    "pi-jefferson: taiknr's variable contextTokens's number threw"
+    + "; taiknr's variable saved's number returned a number, where a finite number or null is declared",
+  ], "one fault per failing reading, recorded once under its own variable's scope");
+});
+
+test("B15 a digit count in a modifier's name is refused", () => {
+  for (const name of ["decimal2", "round1"]) {
+    assert.throws(() => parseFormat(set, `$cost|${name}`, fgCheck),
+      { message: `format names neither a modifier Jefferson implements nor a foreground colour of the theme: "|${name}"` }, name);
+  }
+});
+
+test("B16 a provider's negative zero renders as zero", () => {
+  const saved = providerLookup({ saved: { text: () => "$0.00", number: () => -0 } });
+  assert.equal(rendered("tokens", "$taiknr.saved|group", { lookup: saved, locale: "en-US" }), "0",
+    "no number renders as negative zero");
+});
+
+test("B17 a bar still draws a Boolean's number", () => {
+  const theme = fakeTheme();
+  const flag = providerLookup({ recallRunning: { text: () => "deciding", number: () => 100, isBoolean: () => true } });
+  assert.equal(rendered("context", "$bar(taiknr.recallRunning)", { lookup: flag, width: 10, theme }),
+    theme.style("█".repeat(10), { fg: "error" }), "the bar and the thresholds are left alone");
+});
+
+test("B18 a form's text decides blanking, never the number beside it", () => {
+  const saved = providerLookup({ saved: { text: () => undefined, forms: { short: () => undefined }, number: () => 4.1 } });
+  assert.equal(rendered("tokens", "$taiknr.saved|short|group", { lookup: saved, locale: "en-US", label: "Saved:" }), "",
+    "a number cannot rescue the text a form failed to hand out");
+});
+
+test("a format that writes a number modifier renders the same text at width 0 and at width 200", () => {
+  const readings = { ...seed, totals: totalsOf(117986, 0.0973) };
+  for (const format of [
+    "$totalTokens|compact", "$contextPercent|percent", "$cost|currency|accounting",
+    "$totalTokens|bytes", "$cost|duration",
+  ]) {
+    const narrow = rendered("tokens", format, { readings, width: 0, locale: "en-US" });
+    const wide = rendered("tokens", format, { readings, width: 200, locale: "en-US" });
+    assert.equal(narrow, wide, format);
+    assert.notEqual(narrow, "", format);
+  }
+});
+
+test("a number modifier with nothing before it is refused, as any modifier is", () => {
+  assert.throws(() => parseFormat(set, "🧠 |round $model", fgCheck),
+    { message: 'format has a modifier with nothing before it: "|round"' });
 });

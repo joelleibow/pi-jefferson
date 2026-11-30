@@ -168,7 +168,7 @@ None. Nothing in this change removes a file.
 
 ## 2. The one table and the format language
 
-- [ ] 2.1 Write the new cases in `tests/format.test.ts` before any production code: B1–B18, a format
+- [x] 2.1 Write the new cases in `tests/format.test.ts` before any production code: B1–B18, a format
   that writes a number modifier rendering the same text at width 0 and at width 200, and the case for a
   number modifier with nothing before it; and widen `rendered()` with two options:
   - `locale?: string`, passed as `instrumentBindings`' fifth argument;
@@ -232,13 +232,13 @@ None. Nothing in this change removes a file.
   takes at most one style`, whatever the chain's subject: `$model|percent|currency`, on a variable that
   carries no number; `via|percent|currency $model`, on literal text; and
   `$timed(contextPercent, 5)|percent|currency`, after a timed piece.
-- [ ] 2.2 Add `InternalVariable.isBoolean?: (readings) => boolean` to
+- [x] 2.2 Add `InternalVariable.isBoolean?: (readings) => boolean` to
   `extensions/jefferson/components/variables/variable.ts`: an optional member the adapter sets and
   Jefferson's own variables never carry (D4).
   Test: none. The member is a type, and `pnpm typecheck` is its check. What reads it is proven by B9
   under 2.5's third deliberate break and by D1 and D2 (3.3).
   Boundary: a variable carrying no member, a member answering false, and a member answering true.
-- [ ] 2.3 Before adding the entries, add this test to `tests/jefferson.test.ts`, beside "every modifier
+- [x] 2.3 Before adding the entries, add this test to `tests/jefferson.test.ts`, beside "every modifier
   name is spelled once, in format.ts's table":
 
   ```ts
@@ -281,7 +281,7 @@ None. Nothing in this change removes a file.
   - A name written twice belongs to 2.4.
   Shown catching its mistake: a second Map-shaped table of the names, in `number-format.ts` or in
   `format.ts`, turns it red.
-- [ ] 2.4 Fill the slots while parsing and refuse a chain that cannot apply, through the one refusal the
+- [x] 2.4 Fill the slots while parsing and refuse a chain that cannot apply, through the one refusal the
   unknown-name path already raises, so the message body is
   `cannot apply |A and |B: <reason>` with both names in the order the format wrote them and the reason
   one of `a chain takes at most one style`, `a chain takes at most one notation`,
@@ -301,7 +301,7 @@ None. Nothing in this change removes a file.
   subject" sentence names; a document refused whole (C7), a provided instrument the document configures
   refused alone (C8), a clash found when the extension registers (C9), and a provider's default format
   refused as `unparseable-default-format` (D3).
-- [ ] 2.5 Fold a chain's number modifiers into one formatting at resolve and apply it once: read the
+- [x] 2.5 Fold a chain's number modifiers into one formatting at resolve and apply it once: read the
   number from the answer the resolver's own lookup already returned for the piece's text, and a timed
   piece's from the answer `timedPiece` returned, only while the piece shows; ask the variable's
   `isBoolean` first, and when it answers true treat the piece as having no number without calling
@@ -327,7 +327,7 @@ None. Nothing in this change removes a file.
   clips a formatted piece to its render width turns the width test red on all five formats, because
   under those readings each renders at least two columns at width 200, while
   `tests/instrument.test.ts`'s comparison of the shipped defaults stays green under the same break.
-- [ ] 2.6 Prove that no chain the parser accepts is refused or throws: write each subset of the eleven
+- [x] 2.6 Prove that no chain the parser accepts is refused or throws: write each subset of the eleven
   names as one chain after a variable that carries a number, parse it, set the refused ones aside, and
   resolve the rest for `0`, `-0`, `2.675`, `1e-7`, `1e21` and `Number.MAX_VALUE` in en-US, de-DE,
   ar-EG and with no locale, asserting text with no throw and no `NaN`.
@@ -342,7 +342,7 @@ None. Nothing in this change removes a file.
   Shown catching its mistake: two breaks each turn B13 red — a formatter built with `[locale]`, which
   throws a `TypeError` on the no-locale case; and a parser that refuses one legal pair (`sign` beside
   `accounting`), which leaves 143 chains, because every accepted chain that holds both names is refused.
-- [ ] 2.7 Close the group: `pnpm typecheck` clean and `pnpm test` green, with the base's 861 tests still
+- [x] 2.7 Close the group: `pnpm typecheck` clean and `pnpm test` green, with the base's 861 tests still
   passing unedited, which is what proves "a format that writes no number modifier renders byte for byte
   as it does today" (`redgreen-derek.md`, Pins). The notice path and `$bar(...)` need no change (D10),
   and their existing tests stay green.

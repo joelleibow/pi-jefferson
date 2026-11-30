@@ -3708,3 +3708,21 @@ test("A provider's default format naming two of its own composed variables", asy
     ["pi-jefferson: \"taiknr.status\"'s default format names two composed variables: $taiknr.mode"]);
   assert.equal(registry.instrument("taiknr.status"), undefined, "the registration never landed");
 });
+
+test("D3 a provider's default format with a chain that cannot apply is refused as unparseable-default-format", async (t) => {
+  documentShowing(t, [["taiknr.savings"]]);
+  const h = harness();
+  h.events.emit("jefferson:registration", defaultingTo("Savings: $taiknr.saved|percent|currency"));
+  const session = await h.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
+  await settle();
+  const messages = session.notified.map(notified => notified.message);
+  assert.equal(messages.length, 2, JSON.stringify(messages));
+  assert.ok(messages[0]?.endsWith('row 1: "taiknr.savings" is not a known instrument'),
+    "a refused registration registers none of its names, so the notice comes first");
+  assert.ok(messages[1]?.endsWith(
+    '"taiknr.savings"\'s default format cannot apply |percent and |currency: a chain takes at most one style',
+  ), String(messages[1]));
+  assert.equal(messages.filter(message => message.includes("|currency")).length, 1,
+    "exactly one message carries the refusal");
+  assert.equal(line(session).includes("Savings"), false, "only that instrument is refused");
+});

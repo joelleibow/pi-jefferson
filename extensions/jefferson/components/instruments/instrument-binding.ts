@@ -331,6 +331,7 @@ export function instrumentBindings(
   lookup: VariableLookup,
   expireAt: (instant: number) => void,
   configured: ReadonlyMap<string, ConfiguredInstrument> = new Map(),
+  locale?: string,
 ): (declaration: InstrumentDeclaration) => BoundInstrument {
   const bound = new Map<string, BoundInstrument>();
   return declaration => {
@@ -461,6 +462,7 @@ export function instrumentBindings(
           const drawsBar = state.segments.some(segment => segment.kind === "bar");
           const { text, expiries } = resolveFormat(lookup, state.segments, state.style, readings, width, renderTheme, {
             labelCount: state.labelCount,
+            ...(locale === undefined ? {} : { locale }),
             ...(preResolved === undefined ? {} : { preResolved }),
             ...(drawsBar && outcome.number !== undefined
               ? { bar: { number: outcome.number, fill: state.fill } } : {}),
