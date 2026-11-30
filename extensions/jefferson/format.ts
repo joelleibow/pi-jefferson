@@ -158,6 +158,7 @@ function numberSpec(modifiers: readonly Modifier[]): NumberSpec | undefined {
       case "digits": spec.digits = fill.value; break;
       case "plus": spec.plus = fill.value; break;
       case "accounting": spec.accounting = fill.value; break;
+      default: fill satisfies never;
     }
   }
   return spec;
