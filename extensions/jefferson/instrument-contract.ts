@@ -31,8 +31,8 @@ export type ComposedSet<R> = {
 
 /**
  * One variable, over the readings its functions receive: its text, the named forms of it, the number
- * a bar may draw, and the colour it owns. A composed variable carries none of those, so the two
- * halves are exclusive (design D3, D4).
+ * a bar draws and a number modifier formats, and the colour it owns. A composed variable carries none
+ * of those, so the two halves are exclusive (design D3, D4).
  */
 export type ContractVariable<R> = { foreground?: (value: string) => string | undefined } & (
   | {

@@ -350,7 +350,7 @@ None. Nothing in this change removes a file.
 
 ## 3. Which values are Booleans
 
-- [ ] 3.1 Write the new cases in `tests/registration.test.ts` before any production code: D1 and D2
+- [x] 3.1 Write the new cases in `tests/registration.test.ts` before any production code: D1 and D2
   through the real `createRegistrationListener` and `createProviderFields`, so the Boolean answer is
   proven live rather than injected.
 
@@ -385,7 +385,7 @@ None. Nothing in this change removes a file.
   Boundary: a field declared `number`, a field declared `boolean`, a name that is no field of the
   extension, an extension that has declared no field at all, a boolean field a later registration
   declares, and a flag whose numeric reading throws.
-- [ ] 3.2 Add `declaredType(extension, field)` to `extensions/jefferson/data/provider-fields.ts`:
+- [x] 3.2 Add `declaredType(extension, field)` to `extensions/jefferson/data/provider-fields.ts`:
   `declaredType(extension: string, field: string): FieldType | undefined` on the `ProviderFields`
   interface, with `FieldType` taken from `data/field-value.ts`. It answers `undefined` where the
   extension declared no such field. It reads the declarations the store already holds and merges;
@@ -393,7 +393,7 @@ None. Nothing in this change removes a file.
   Test: D1 and D2 go green with 3.3, which reads it.
   Boundary: an undeclared field, a declared number, a declared boolean, and an extension with nothing
   declared.
-- [ ] 3.3 In `extensions/jefferson/components/instruments/instrument-binding.ts`, take
+- [x] 3.3 In `extensions/jefferson/components/instruments/instrument-binding.ts`, take
   `declaredType: (field: string) => FieldType | undefined` as `adaptProvidedVariables`'s last
   parameter, after `record`. It sets `isBoolean` beside `number`, only on a provided variable that
   declares a number, and answers per render from the live reader. `registration-listener.ts` hands it
@@ -413,7 +413,7 @@ None. Nothing in this change removes a file.
   ignores `isBoolean`, and D1 and D2 go red (`redgreen-derek.md`, Deliberate breaks, item 3); a
   resolver that calls `number` before asking `isBoolean` turns that assertion red, delivering
   `pi-jefferson: taiknr's variable recallRunning's number threw` (measured). Restore it afterwards.
-- [ ] 3.4 In `extensions/jefferson/instrument-contract.ts`, in `ContractVariable`'s doc block
+- [x] 3.4 In `extensions/jefferson/instrument-contract.ts`, in `ContractVariable`'s doc block
   (`:33-34`), change 'the number a bar may draw' to 'the number a bar draws and a number modifier
   formats'. That doc block is the only comment that speaks of the `number` member (`:41`), which has
   none of its own. No type moves, and the published export keeps its target.
@@ -425,7 +425,7 @@ None. Nothing in this change removes a file.
   step "The tarball and the load contract are what we expect", and a comment changes nothing that step
   reads.
   Boundary: none.
-- [ ] 3.5 Close the group: `pnpm typecheck` clean and `pnpm test` green.
+- [x] 3.5 Close the group: `pnpm typecheck` clean and `pnpm test` green.
   Boundary: none.
 
 ## 4. The document's locale and the machine default

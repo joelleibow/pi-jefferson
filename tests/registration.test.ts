@@ -10,9 +10,10 @@ import { stripTerminalSequences, truncateToWidth, visibleWidth } from "@earendil
 
 import type { InstrumentDeclaration } from "../extensions/jefferson/components/instruments/instrument.ts";
 import {
-  adaptProvidedDeclaration, adaptProvidedVariables,
+  adaptProvidedDeclaration, adaptProvidedVariables, instrumentBindings,
 } from "../extensions/jefferson/components/instruments/instrument-binding.ts";
-import { foregroundCheck } from "../extensions/jefferson/format.ts";
+import { foregroundCheck, parseFormat } from "../extensions/jefferson/format.ts";
+import { shippedInstrument } from "./shipped-instrument.ts";
 import type { Readings } from "../extensions/jefferson/data/session-data-store.ts";
 import { createProviderFields } from "../extensions/jefferson/data/provider-fields.ts";
 import type { InternalVariable } from "../extensions/jefferson/components/variables/variable.ts";
@@ -2268,7 +2269,7 @@ test("A1 a provider variable reads its view", () => {
     const view = { saved: `$${reads.length + 1}` };
     reads.push(view);
     return view;
-  }, () => {});
+  }, () => {}, () => undefined);
   const readings = {} as Readings;
   assert.equal(adapted.saved?.text?.(readings), "$1");
   assert.equal(adapted.saved?.text?.(readings), "$2", "each call asks the provider's view again");
@@ -2280,7 +2281,7 @@ test("A1 a provided colour answers the names the theme carries and refuses the n
   const faults: Fault[] = [];
   const adapt = (token: string): InternalVariable => adaptProvidedVariables("taiknr", {
     saved: { text: () => "$4.10", foreground: () => token },
-  }, () => ({}), fault => faults.push(fault)).saved!;
+  }, () => ({}), fault => faults.push(fault), () => undefined).saved!;
 
   const carried = adapt("invented");
   assert.equal(carried.foreground?.("$4.10", fakeTheme({ invented: "\x1b[35m" })), "invented");
@@ -2379,7 +2380,7 @@ function providedReported(
   );
   assert.ok(!("refused" in adapted), "the declaration is accepted");
   registry.accept("taiknr", adaptProvidedVariables(
-    "taiknr", payload.variables ?? {}, () => ({}) as ReadingsView, () => {},
+    "taiknr", payload.variables ?? {}, () => ({}) as ReadingsView, () => {}, () => undefined,
   ), [adapted]);
   readConfiguration(source);
   return reported;
@@ -3279,7 +3280,7 @@ test("A provided declaration's members", async (t) => {
   });
   registry.accept("taiknr", adaptProvidedVariables("taiknr", {
     state: { composed: { select: () => "busy", values: { secs: () => "12" }, formats: { busy: "Busy $secs" } } },
-  }, () => ({}) as ReadingsView, () => {}), [adapted]);
+  }, () => ({}) as ReadingsView, () => {}, () => undefined), [adapted]);
   const configuration = readConfiguration(source);
   const cell = configuration.rows[0]!.cells[1]!;
   assert.equal(cell.holder.current.fills({} as Readings), true, "it takes the row's spare columns");
@@ -3725,4 +3726,84 @@ test("D3 a provider's default format with a chain that cannot apply is refused a
   assert.equal(messages.filter(message => message.includes("|currency")).length, 1,
     "exactly one message carries the refusal");
   assert.equal(line(session).includes("Savings"), false, "only that instrument is refused");
+});
+
+// ---- Which values are Booleans (design D4; the instrument-registration delta's one requirement) ----
+
+/**
+ * The listener, the one field store and its ledger, as A8 builds them: the Boolean answer is proved
+ * live through the real registration path rather than injected (design D4).
+ */
+function liveProvider(): { events: EventBus; faults: ReturnType<typeof createFaultLedger>; render: (format: string) => string } {
+  const events = createEventBus();
+  const registry = createRegistry();
+  const fields = createProviderFields(() => {});
+  const faults = createFaultLedger();
+  const listener = createRegistrationListener({
+    events, registry, faults, fields, repaint: () => {}, own: SHIPPED,
+  });
+  // A held message is not accepted until the handle is handed a theme.
+  listener.receiveTheme(fakeTheme());
+  const check = foregroundCheck(fakeTheme());
+  const declaration = shippedInstrument("model");
+  assert.ok(declaration, "the model instrument is a shipped one");
+  return {
+    events,
+    faults,
+    // One render of Jefferson's own instrument, configured with the format given, in en-US so the
+    // strings are the same on any host (2.5's fifth argument).
+    render: (format: string): string => {
+      const parsed = parseFormat(name => registry.variable(name), format, check);
+      const bound = instrumentBindings(check, name => registry.variable(name), () => {}, new Map([
+        [declaration.name, { parsed, style: {}, label: "" }],
+      ]), "en-US")(declaration);
+      return bound.render({} as Readings, 80, fakeTheme());
+    },
+  };
+}
+
+test("D1 a variable named for a boolean field counts as a Boolean, and no other name does", () => {
+  const session = liveProvider();
+  session.events.emit("jefferson:registration", {
+    extension: "taiknr",
+    fields: { recallRunning: "boolean", pendingArchive: "number" },
+    variables: {
+      recallRunning: { text: () => "deciding", number: () => 1 },
+      pendingArchive: { text: () => "archived", number: () => 1200 },
+      note: { text: () => "$4.10", number: () => 1200 },
+    },
+    instruments: [],
+  });
+  assert.equal(session.render("$taiknr.recallRunning|round"), "deciding",
+    "the flag's text renders and its 1 is never formatted");
+  assert.equal(session.render("$taiknr.pendingArchive|group"), "1,200",
+    "a declared number is no Boolean");
+  assert.equal(session.render("$taiknr.note|group"), "1,200",
+    "a variable that is no field of its extension is no Boolean either");
+
+  // A flag whose numeric reading throws: the reading never runs, so no fault is recorded.
+  const throwing = liveProvider();
+  throwing.events.emit("jefferson:registration", {
+    extension: "taiknr",
+    fields: { recallRunning: "boolean" },
+    variables: { recallRunning: { text: () => "deciding", number: () => { throw new Error("no number"); } } },
+    instruments: [],
+  });
+  assert.equal(throwing.render("$taiknr.recallRunning|round"), "deciding", "an unread number cannot fault");
+  const told: string[] = [];
+  throwing.faults.open(message => told.push(message));
+  assert.deepEqual(told, [], "the Boolean answers from the field store, and no provider code runs");
+});
+
+test("D2 a boolean field a later registration declares applies from the next render", () => {
+  const session = liveProvider();
+  session.events.emit("jefferson:registration", {
+    extension: "taiknr",
+    variables: { archiving: { text: () => "archiving", number: () => 1200 } },
+    instruments: [],
+  });
+  assert.equal(session.render("$taiknr.archiving|group"), "1,200", "no field is declared yet, so the number shows");
+  session.events.emit("jefferson:registration", { extension: "taiknr", fields: { archiving: "boolean" }, instruments: [] });
+  assert.equal(session.render("$taiknr.archiving|group"), "archiving",
+    "the answer follows the fields the extension holds when the instrument renders");
 });

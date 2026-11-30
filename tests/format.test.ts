@@ -1287,7 +1287,7 @@ test("B14 a numeric reading that fails renders the text and records one fault", 
   const variables = adaptProvidedVariables("taiknr", {
     contextTokens: { text: () => "117.9k", number: () => { throw new Error("no reading"); } },
     saved: { text: () => "$4.10", number: () => Number.NaN },
-  }, () => ({}), fault => faults.record(fault));
+  }, () => ({}), fault => faults.record(fault), () => undefined);
   const lookup = lookupWith({}, { taiknr: variables });
   for (const pass of [1, 2]) {
     assert.equal(rendered("tokens", "$taiknr.contextTokens|group", { lookup, locale: "en-US" }), "117.9k",
