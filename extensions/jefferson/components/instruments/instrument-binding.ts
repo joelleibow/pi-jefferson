@@ -12,9 +12,11 @@ import {
   parseFormat,
   parsePlain,
   resolveFormat,
+  stateFormats,
   type ForegroundCheck,
   type FormatSegment,
   type Parsed,
+  type StateFormats,
 } from "../../format.ts";
 import { splitVariableKey, variableKey, type InternalVariable, type VariableLookup } from "../variables/variable.ts";
 import type { ComposedSet } from "../../instrument-contract.ts";
@@ -73,7 +75,8 @@ export interface ConfiguredInstrument {
 
 /**
  * One state of an instrument, bound once when the instrument is bound: what its render reads, with
- * nothing re-derived per frame (design DEC-4). At most five exist per instrument.
+ * nothing re-derived per frame (design DEC-4). At most five states exist per instrument, and each
+ * binds at most three of these: its `format`, `active` and `inactive` (design D2).
  */
 interface BoundState {
   readonly segments: FormatSegment[];
@@ -86,6 +89,12 @@ interface BoundState {
   /** Every kind text this state renders, parsed: its own where it wrote one, else the default. */
   readonly plain: Readonly<Record<string, FormatSegment[]>>;
 }
+
+/**
+ * One state's three bound formats: each a `BoundState` of its own, because the label and its gap,
+ * the composed choice, the kind texts and the fill all answer for one format (design D2).
+ */
+type BoundStateFormats = StateFormats<BoundState>;
 
 /** What choosing a state for one sample answered: the normalised number and its state, or a throw. */
 type Outcome =
@@ -360,13 +369,21 @@ export function instrumentBindings(
     let instrument = bound.get(declaration.name);
     if (instrument === undefined) {
       const entry = configured.get(declaration.name);
-      const { thresholds, ...written } = entry ?? {};
+      const { thresholds, flag, ...written } = entry ?? {};
       const top: InstrumentSettings = written;
       const honouredSettings = thresholds ?? DEFAULT_THRESHOLDS;
       // Every state's settings: the top level, and each honoured threshold layered on it and on no
-      // other threshold (design DEC-5). Each state's format is its written one, else the default.
+      // other threshold (design DEC-5). Each state's format is its written one, else the default,
+      // and its two flag formats are the two keys only where it writes them: a threshold that leaves
+      // one out carries none, so the layer above supplies it (design D1).
       const states: InstrumentSettings[] = [top, ...honouredSettings.map(threshold => layerThreshold<InstrumentSettings>(top, threshold.settings))];
-      const parsed: Parsed[] = states.map(settings => settings.parsed ?? parseFormat(lookup, declaration.defaultFormat, check));
+      const parsedStates: StateFormats[] = states.map(settings => ({
+        format: settings.parsed ?? parseFormat(lookup, declaration.defaultFormat, check),
+        ...(settings.active === undefined ? {} : { active: settings.active }),
+        ...(settings.inactive === undefined ? {} : { inactive: settings.inactive }),
+      }));
+      // Every format the instrument can render, in the one order the instrument-wide readers walk.
+      const parsed = stateFormats(parsedStates);
       // The instrument's one bar variable and one composed variable, found once here from every
       // state's parse and never from the state in force, so the choice is not circular (design D6).
       const inspected = inspectFormats(parsed, lookup);
@@ -413,16 +430,41 @@ export function instrumentBindings(
         };
       };
 
-      const topState = bindState(states[0]!, parsed[0]!);
+      /** Bind one state's three formats, each a `BoundState` of its own (design D2). */
+      const bindFormats = (settings: InstrumentSettings, formats: StateFormats): BoundStateFormats => ({
+        format: bindState(settings, formats.format),
+        ...(formats.active === undefined ? {} : { active: bindState(settings, formats.active) }),
+        ...(formats.inactive === undefined ? {} : { inactive: bindState(settings, formats.inactive) }),
+      });
+
+      const topState = bindFormats(states[0]!, parsedStates[0]!);
       const honoured = honouredSettings.map((threshold, index) => ({
         activeAt: threshold.activeAt,
-        bound: bindState(states[index + 1]!, parsed[index + 1]!),
+        bound: bindFormats(states[index + 1]!, parsedStates[index + 1]!),
         settings: threshold.settings,
       }));
-      // Whether the reading can change what renders, decided once here: the top-level format draws
-      // the bar, or an honoured threshold sets an option other than `fill` (design DEC-8).
-      const readsBar = barName !== undefined && (topState.segments.some(segment => segment.kind === "bar")
+      // Whether the reading can change what renders, decided once here: some format the flag can pick
+      // draws the bar, or an honoured threshold sets an option other than `fill` (design DEC-8, D7).
+      // A bar only a state's `active` draws still needs its number, so the number is read every
+      // sample whichever text is picked.
+      const readsBar = barName !== undefined && (stateFormats([topState, ...honoured.map(threshold => threshold.bound)])
+        .some(bound => bound.segments.some(segment => segment.kind === "bar"))
         || honoured.some(threshold => Object.keys(threshold.settings).some(key => key !== "fill")));
+
+      /**
+       * Which of a state's three formats renders: the latest value the provider reported for the
+       * instrument's flag picks `active` or `inactive`, and the state's `format` renders when there
+       * is no report or no key for it (design D2; statusline, "The latest value the provider
+       * reported picks the format").
+       */
+      const pick = (bound: BoundStateFormats): BoundState => {
+        if (flag === undefined || (bound.active === undefined && bound.inactive === undefined)) return bound.format;
+        const answer = lookup(flag);
+        const reported = answer.kind === "known" ? answer.variable.booleanValue?.() : undefined;
+        if (reported === true && bound.active !== undefined) return bound.active;
+        if (reported === false && bound.inactive !== undefined) return bound.inactive;
+        return bound.format;
+      };
 
       // One slot per bound instrument per sample: the number and the state it chose, or the throw
       // choosing one raised. A call with the same sample answers from it, a new sample replaces it,
@@ -432,7 +474,7 @@ export function instrumentBindings(
         if (slot !== undefined && slot.readings === readings) return slot.outcome;
         let outcome: Outcome;
         if (!readsBar || barName === undefined) {
-          outcome = { kind: "reading", number: undefined, state: topState };
+          outcome = { kind: "reading", number: undefined, state: pick(topState) };
         } else {
           try {
             // The bar's slot reads that variable's number once per sample, and the one normaliser
@@ -446,7 +488,7 @@ export function instrumentBindings(
             outcome = {
               kind: "reading",
               number: reading === undefined ? undefined : number,
-              state: stateAt(honoured, number)?.bound ?? topState,
+              state: pick(stateAt(honoured, number)?.bound ?? topState),
             };
           } catch (error) {
             outcome = { kind: "thrown", error };
@@ -461,7 +503,7 @@ export function instrumentBindings(
         // Empty when the inspection refuses, as `namespaces` is: a refused instrument names nothing
         // the read can gate on (design D10).
         names: "refused" in inspected ? [] : inspected.names,
-        topLevelFills: topState.fills,
+        topLevelFills: topState.format.fills,
         fills: readings => {
           const outcome = atSample(readings);
           if (outcome.kind === "thrown") throw outcome.error;

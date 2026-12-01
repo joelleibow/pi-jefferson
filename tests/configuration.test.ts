@@ -3473,3 +3473,339 @@ test("A3 pin: a definition still writes a format, so the two keys never stand in
     /was rejected \(instrument "recall" writes no format, and Jefferson ships no instrument by that name\)/);
   assert.equal(shown(configuration), placeholder());
 });
+
+test("A1 Joel's recall flag: `active` renders while the provider reports true", () => {
+  // The spec's own example: label `Recall:`, format `$taiknr.recallRunning`, active `deciding`,
+  // inactive `idle`, taiknr reports true → `Recall: deciding`.
+  const { configuration, reported } = read(
+    recallDocument({ active: "deciding", inactive: "idle" }), { taiknr: recall(() => true) });
+  assert.equal(configuration.warning, undefined);
+  assert.equal(shown(configuration), "Recall: deciding");
+  assert.deepEqual(parts(reported), []);
+});
+
+test("A4 one setting, two rows: the settings belong to the instrument's name", () => {
+  const { configuration } = read({
+    instruments: { recallState: { label: "Recall:", format: "$taiknr.recallRunning", active: "deciding", inactive: "idle" } },
+    rows: [[{ instrument: "recallState" }], [{ instrument: "recallState" }]],
+  }, { taiknr: recall(() => true) });
+  assert.equal(configuration.warning, undefined);
+  assert.equal(shown(configuration, seed, 80, 0, 0), "Recall: deciding");
+  assert.equal(shown(configuration, seed, 80, 0, 1), "Recall: deciding");
+});
+
+test("B1 a flag that starts and stops", () => {
+  // True renders `active`, false renders `inactive`.
+  let reported: boolean | undefined = true;
+  const { configuration } = read(recallDocument({ active: "on call", inactive: "round over" }), {
+    taiknr: {
+      variables: {
+        recallRunning: {
+          text: () => reported === true ? "deciding" : "idle", isBoolean: () => true, booleanValue: () => reported,
+        },
+      },
+    },
+  });
+  assert.equal(configuration.warning, undefined);
+  assert.equal(shown(configuration, { ...seed }), "Recall: on call");
+  reported = false;
+  assert.equal(shown(configuration, { ...seed }), "Recall: round over");
+});
+
+test("B2 a provider's own wording is not what picks", () => {
+  // The variable words false `idle`, and the row renders the document's `round over` while false.
+  const { configuration } = read(
+    recallDocument({ active: "on call", inactive: "round over" }), { taiknr: recall(() => false) });
+  assert.equal(shown(configuration), "Recall: round over");
+});
+
+test("B3 a value once reported stays in force", () => {
+  // Several renders, no further report.
+  const { configuration } = read(
+    recallDocument({ active: "on call", inactive: "round over" }), { taiknr: recall(() => true) });
+  for (const sampledAt of [1_000, 2_000, 3_000]) {
+    assert.equal(shown(configuration, { ...seed, sampledAt }), "Recall: on call", String(sampledAt));
+  }
+});
+
+test("B4 the provider's own text is not consulted", () => {
+  // The text resolver would throw, `active` names no variable, and the row renders `active`'s text
+  // with no fault: the pick reads the field store, not the variable.
+  const throwing: InternalVariable = {
+    text: () => { throw new Error("no text"); },
+    number: () => { throw new Error("no number"); },
+    isBoolean: () => true,
+    booleanValue: () => true,
+  };
+  const { configuration, reported } = read(
+    recallDocument({ label: "", active: "deciding" }), { taiknr: { variables: { recallRunning: throwing } } });
+  assert.equal(configuration.warning, undefined);
+  assert.equal(shown(configuration), "deciding");
+  assert.deepEqual(parts(reported), []);
+});
+
+test("C1 the whole text replaces the format", () => {
+  // The ids are gone: the chosen format is the instrument's whole text.
+  const { configuration, reported } = read({
+    instruments: {
+      recallState: {
+        label: "Recall:",
+        format: "$taiknr.recallRunning · $taiknr.recallIds ids",
+        active: "deciding",
+      },
+    },
+    rows: row("recallState"),
+  }, { taiknr: { variables: { ...recall(() => true).variables, recallIds: { text: () => "4" } } } });
+  assert.equal(configuration.warning, undefined);
+  assert.equal(shown(configuration), "Recall: deciding");
+  assert.deepEqual(parts(reported), []);
+});
+
+test("C4 the label still goes in front", () => {
+  // `Recall: idle`, with the one gap.
+  const { configuration } = read(
+    recallDocument({ active: "deciding", inactive: "idle" }), { taiknr: recall(() => false) });
+  assert.equal(shown(configuration), "Recall: idle");
+});
+
+test("C5 the style covers the chosen text", () => {
+  // The instrument's background covers the label and the chosen text.
+  const theme = fakeTheme();
+  const { configuration } = read(
+    recallDocument({ active: "deciding", inactive: "idle", style: { bg: "selectedBg" } }), { taiknr: recall(() => true) });
+  const drawn = rendered(configuration);
+  assert.ok(drawn.includes(theme.style("deciding", { bg: "selectedBg" })), drawn);
+  assert.ok(drawn.includes(theme.style("Recall: ", { bg: "selectedBg" })), drawn);
+});
+
+test("D1 before the provider's first report, the state in force's format renders", () => {
+  // Nothing at all where the format names only the flag.
+  const { configuration, reported } = read(
+    recallDocument({ active: "deciding", inactive: "idle" }), { taiknr: recall(() => undefined) });
+  assert.equal(configuration.warning, undefined);
+  assert.equal(shown(configuration), "");
+  assert.deepEqual(parts(reported), []);
+});
+
+test("D2 a provider that never reports renders the format, never `inactive`", () => {
+  const { configuration } = read(
+    recallDocument({ active: "deciding", inactive: "idle" }), { taiknr: recall(() => undefined, { text: () => "flagged" }) });
+  assert.equal(shown(configuration), "Recall: flagged");
+});
+
+test("D3 a number is no value", () => {
+  // The numeric reading answers 0 and the format still renders.
+  const { configuration } = read(
+    recallDocument({ active: "deciding", inactive: "idle" }),
+    { taiknr: recall(() => undefined, { text: () => "flagged", number: () => 0 }) });
+  assert.equal(shown(configuration), "Recall: flagged", "a number does not stand in for a reported value");
+});
+
+test("E1 only active written", () => {
+  // `active` while true, the state in force's format while false.
+  let reported: boolean | undefined = true;
+  const { configuration, reported: faults } = read(
+    recallDocument({ active: "deciding" }),
+    { taiknr: { variables: { recallRunning: { text: () => reported === true ? "deciding" : "idle", isBoolean: () => true, booleanValue: () => reported } } } });
+  assert.equal(configuration.warning, undefined);
+  assert.equal(shown(configuration, { ...seed }), "Recall: deciding");
+  reported = false;
+  assert.equal(shown(configuration, { ...seed }), "Recall: idle");
+  assert.deepEqual(parts(faults), []);
+});
+
+test("E2 only inactive written", () => {
+  // `inactive` while false, the format while true.
+  let reported: boolean | undefined = false;
+  const { configuration } = read(
+    recallDocument({ inactive: "round over" }),
+    { taiknr: { variables: { recallRunning: { text: () => reported === true ? "deciding" : "idle", isBoolean: () => true, booleanValue: () => reported } } } });
+  assert.equal(configuration.warning, undefined);
+  assert.equal(shown(configuration, { ...seed }), "Recall: round over");
+  reported = true;
+  assert.equal(shown(configuration, { ...seed }), "Recall: deciding");
+});
+
+test("E3 no warning for the missing key", () => {
+  const { configuration, reported } = read(
+    recallDocument({ active: "deciding" }), { taiknr: recall(() => true) });
+  assert.equal(configuration.warning, undefined);
+  assert.deepEqual(parts(reported), []);
+});
+
+test("F3 a bar of a flag", () => {
+  // `$bar(...)` names its variable as a format does.
+  const { configuration } = read({
+    instruments: { recallState: { label: "", format: "$bar(taiknr.recallRunning)", active: "busy" } },
+    rows: row("recallState"),
+  }, { taiknr: recall(() => true) });
+  assert.equal(configuration.warning, undefined);
+  assert.equal(shown(configuration), "busy");
+});
+
+test("I4 an empty string leaves the label alone", () => {
+  // An empty `inactive` renders the label alone.
+  const { configuration } = read(
+    recallDocument({ inactive: "" }), { taiknr: recall(() => false) });
+  assert.equal(configuration.warning, undefined);
+  assert.equal(shown(configuration), "Recall:");
+});
+
+test("J1 a colour per state", () => {
+  // The first text renders in the theme's `warning` foreground, and the second keeps the
+  // instrument's own style.
+  const theme = fakeTheme();
+  let reported: boolean | undefined = true;
+  const { configuration } = read(recallDocument({ active: "deciding|warning", inactive: "idle" }),
+    { taiknr: { variables: { recallRunning: { text: () => reported === true ? "deciding" : "idle", isBoolean: () => true, booleanValue: () => reported } } } });
+  assert.ok(rendered(configuration, { ...seed }).includes(theme.style("deciding", { fg: "warning" })), rendered(configuration));
+  reported = false;
+  assert.equal(shown(configuration, { ...seed }), "Recall: idle");
+  assert.equal(rendered(configuration, { ...seed }).includes(theme.style("idle", { fg: "warning" })), false,
+    "the second keeps the instrument's own style");
+});
+
+test("J4 a timed piece in a state", () => {
+  // The notice for eight seconds, then `deciding`: a state's format opens the notice path and its
+  // timed piece hides at its own instant.
+  const theme = fakeTheme();
+  const { configuration } = read({
+    instruments: { llm: { label: "", format: "$taiknr.working", active: "$timed(notice, 8) deciding" } },
+    rows: row("llm"),
+  }, { taiknr: { variables: { working: { text: () => "working", isBoolean: () => true, booleanValue: () => true } } } });
+  assert.equal(configuration.warning, undefined);
+  assert.equal(configuration.namesNotice, true, "a state's format naming the notice opens the feed");
+  const notice = { kind: "miss" as const, values: { tokens: "20k", cost: " (~$0.10)" } };
+  assert.equal(rendered(configuration, { ...seed, notice, sampledAt: 4_000 }),
+    `${theme.style("Cache miss: 20k tokens re-billed (~$0.10)", { fg: "warning" })} deciding`);
+  assert.equal(rendered(configuration, { ...seed, notice, sampledAt: 8_000 }), "deciding");
+});
+
+test("J5 whitespace at a key's edges", () => {
+  // `  idle  ` renders `idle`.
+  const { configuration } = read(
+    recallDocument({ inactive: "  idle  " }), { taiknr: recall(() => false) });
+  assert.equal(shown(configuration), "Recall: idle");
+});
+
+test("L1 a threshold that writes only a format", () => {
+  // The row renders the top-level `active`: the threshold inherits both keys, and the flag picks
+  // before its own `format` is consulted.
+  const reported: boolean = true;
+  const { configuration } = read({
+    instruments: {
+      recallState: {
+        label: "", format: "$taiknr.recallRunning $bar(taiknr.pct)", active: "on call", inactive: "resting",
+        thresholds: [{ activeAt: 90, format: "busy at 90" }],
+      },
+    },
+    rows: row("recallState"),
+  }, { taiknr: layered({ pct: () => 95, reported: () => reported }) });
+  assert.equal(configuration.warning, undefined);
+  assert.equal(shown(configuration), "on call");
+});
+
+test("L2 a threshold's format where the top level writes one key", () => {
+  // The threshold's `format` renders, because the state in force carries no `inactive` for the
+  // reported value.
+  const { configuration } = read({
+    instruments: {
+      recallState: {
+        label: "", format: "$taiknr.recallRunning $bar(taiknr.pct)", active: "on call",
+        thresholds: [{ activeAt: 90, format: "busy at 90" }],
+      },
+    },
+    rows: row("recallState"),
+  }, { taiknr: layered({ pct: () => 95, reported: () => false }) });
+  assert.equal(configuration.warning, undefined);
+  assert.equal(shown(configuration), "busy at 90");
+});
+
+test("L3 a threshold's own two keys", () => {
+  // The row renders that threshold's `active`.
+  const { configuration } = read({
+    instruments: {
+      recallState: {
+        label: "", format: "$taiknr.recallRunning $bar(taiknr.pct)",
+        thresholds: [{ activeAt: 70, active: "surging", inactive: "quiet" }],
+      },
+    },
+    rows: row("recallState"),
+  }, { taiknr: layered({ pct: () => 75, reported: () => true }) });
+  assert.equal(configuration.warning, undefined);
+  assert.equal(shown(configuration), "surging");
+});
+
+test("L4 a key the threshold leaves out comes from the top level", () => {
+  // The row renders the top-level `inactive`.
+  const { configuration } = read({
+    instruments: {
+      recallState: {
+        label: "", format: "$taiknr.recallRunning $bar(taiknr.pct)", inactive: "round over",
+        thresholds: [{ activeAt: 70, active: "surging" }],
+      },
+    },
+    rows: row("recallState"),
+  }, { taiknr: layered({ pct: () => 75, reported: () => false }) });
+  assert.equal(configuration.warning, undefined);
+  assert.equal(shown(configuration), "round over");
+});
+
+test("Q5 a fault from an extension only `active` names is contained", () => {
+  // An extension named only in `active` wraps the instrument, so a fault from it cannot escape the
+  // row: the row renders nothing and one fault names the extension.
+  const { configuration, reported } = read({
+    instruments: { llm: { label: "", format: "$model", active: "$taiknr.working" } },
+    rows: row("llm"),
+  }, { taiknr: { variables: {
+    working: {
+      text: () => "working", isBoolean: () => true,
+      booleanValue: () => { throw new Error("no report"); },
+    },
+  } } });
+  assert.equal(configuration.warning, undefined);
+  assert.equal(shown(configuration), "", "the row renders nothing rather than letting the fault escape");
+  assert.equal(parts(reported).length, 1, JSON.stringify(parts(reported)));
+  assert.ok(parts(reported)[0]!.includes("taiknr"), parts(reported)[0]!);
+});
+
+test("J2 a bar in one state", () => {
+  // The bar draws where that format puts it, with 60% filled at `pct` 60; while the flag is false
+  // the format renders and the instrument takes the width its text needs.
+  let reported: boolean | undefined = true;
+  const { configuration } = read({
+    instruments: { recallState: { label: "", format: "$taiknr.recallRunning", active: "$bar(taiknr.pct)" } },
+    rows: row("recallState"),
+  }, { taiknr: { variables: {
+    recallRunning: { text: () => reported === true ? "deciding" : "idle", isBoolean: () => true, booleanValue: () => reported },
+    pct: { text: () => "60%", number: () => 60 },
+  } } });
+  assert.equal(configuration.warning, undefined);
+  assert.equal(shown(configuration, { ...seed }, 100), "\u2588".repeat(60) + "\u2591".repeat(40));
+  reported = false;
+  assert.equal(shown(configuration, { ...seed }, 100), "idle", "no state draws a bar while the flag is false");
+  assert.equal(cellOf(configuration).fills({ ...seed }), false, "the instrument takes the width its text needs");
+});
+
+test("J3 thresholds a state's bar makes acceptable", () => {
+  // Accepted on the strength of a bar only `active` draws: with the flag false the row renders
+  // `idle, busy` where `pct` reads 60, and the top-level format's own text where it reads 40.
+  let pct = 60;
+  const { configuration, reported } = read({
+    instruments: {
+      recallState: {
+        label: "", format: "$taiknr.recallRunning", active: "$bar(taiknr.pct) deciding",
+        thresholds: [{ activeAt: 50, inactive: "idle, busy" }],
+      },
+    },
+    rows: row("recallState"),
+  }, { taiknr: { variables: {
+    recallRunning: { text: () => "idle", isBoolean: () => true, booleanValue: () => false },
+    pct: { text: () => `${pct}%`, number: () => pct },
+  } } });
+  assert.equal(configuration.warning, undefined);
+  assert.deepEqual(parts(reported), []);
+  assert.equal(shown(configuration, { ...seed }), "idle, busy");
+  pct = 40;
+  assert.equal(shown(configuration, { ...seed }), "idle", "the top-level format renders at 40");
+});

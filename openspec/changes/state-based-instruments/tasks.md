@@ -285,13 +285,13 @@ them.
 
 ## 4. The binding: three formats per state, and one pick per sample (D2, D6, D7's bind-side readers)
 
-- [ ] 4.1 `tests/instrument.test.ts`: the binding-level tests, building a bound instrument from a
+- [x] 4.1 `tests/instrument.test.ts`: the binding-level tests, building a bound instrument from a
   configured map as `:98` and `:464-534` do. Red → green: `K1` (`fills()` is true while the flag is
   true and false while it is false), `K3` (one row, two placements → both render `active`'s text), `C2`
   (an unreported variable the picked format does not name cannot blank the row), `C3` (an unknown
   variable the picked format does name blanks the instrument, label included). Boundary: no report, an
   unknown name the picked format names, an unknown name only the unpicked format names.
-- [ ] 4.2 `tests/format.test.ts`: `redgreen K2` (red → green) — a state's format renders the same text
+- [x] 4.2 `tests/format.test.ts`: `redgreen K2` (red → green) — a state's format renders the same text
   at width 0 and at width 200.
   - Fixture: build over `instrumentBindings`, which this file already imports (`:18`), from a
     configured map, as `rendered` (`:60-72`) builds one. Bind `model` with `parsed`
@@ -305,7 +305,7 @@ them.
     the binding still renders `format`. Measured: red at `78ce638`, red with the pick of `active`
     removed, green with the change, and `pnpm typecheck` clean.
   - Boundary: width 0, width 200, the same report both times.
-- [ ] 4.3 `tests/configuration.test.ts`: the renders, one test each, all red at `78ce638` and green with
+- [x] 4.3 `tests/configuration.test.ts`: the renders, one test each, all red at `78ce638` and green with
   the change: `A1` (`Recall: deciding`), `A4` (two rows, one setting, the same words), `B1` (true, then
   false), `B2` (the provider's `idle` does not pick; the document's `round over` renders), `B3` (three
   renders after one report all show `active`'s text), `B4` (a throwing text resolver, `active` naming no
@@ -324,17 +324,17 @@ them.
   fault names `taiknr`). Boundary: no report, a numeric 0, an empty string, whitespace at a key's
   edges, a threshold writing only a `format`, a threshold writing its own keys, a key a threshold
   leaves out.
-- [ ] 4.4 `tests/configuration.test.ts`: the bar a state draws. `redgreen J2` (red → green): a bar
+- [x] 4.4 `tests/configuration.test.ts`: the bar a state draws. `redgreen J2` (red → green): a bar
   `active` places draws where that format puts it, 60% of its columns filled at `pct` 60, and while the
   flag is false the instrument is `idle` and does not fill. `redgreen J3` (red → green): `thresholds`
   is accepted on the strength of a bar only `active` draws; with the flag false the row renders
   `idle, busy` at `pct` 60 and the top-level format's own text at 40. Boundary: `pct` 60 and 40, the
   flag true and false.
-- [ ] 4.5 `tests/registration.test.ts`: `redgreen F2`'s second assertion (red → green) — through the
+- [x] 4.5 `tests/registration.test.ts`: `redgreen F2`'s second assertion (red → green) — through the
   real adapter, a provider declaring the boolean field `working` and a variable of that name with no
   numeric reading, and a document writing both keys around it, renders the two states. Boundary: a
   boolean field with no number, both states.
-- [ ] 4.6 `tests/registration.test.ts`: two tests through the harness, `useTempAgentDir` and
+- [x] 4.6 `tests/registration.test.ts`: two tests through the harness, `useTempAgentDir` and
   `writeAgentDocument`. `redgreen J8`, moved here to follow `design.md`'s placement row (red → green):
   `model` with `label: ""`, `format: "$taiknr.working"` and `active: "$taiknr.state"`, alone in its
   row; before `h.start`, emit a registration with `fields: {saved: "string", working: "boolean"}`, a
@@ -347,7 +347,7 @@ them.
   `{ get then() { throw } }`; assert that `line(session)` is `Cost: $0.000`. Shown catching a mistake:
   widening `topLevelFills` to any threshold's `fills` fails it (measured). Boundary: a composed variable
   a state names; a bar only a threshold draws with the state's choice throwing.
-- [ ] 4.7 `extensions/jefferson/components/instruments/instrument-binding.ts`: bind each state's three
+- [x] 4.7 `extensions/jefferson/components/instruments/instrument-binding.ts`: bind each state's three
   formats through `bindState`, each a `BoundState` of its own with its own segments, label and gap,
   composed choice and kind texts, and `fills`. The state's `format` binds as today (its own parse, else
   the top level's, else the declaration's default); `active` and `inactive` bind where the layered state
@@ -356,7 +356,7 @@ them.
   instrument holds at most fifteen. The binding's own `inspectFormats` call takes `stateFormats(...)` of
   the parsed state list, so `names`, `bar`, `composed` and `namespaces` span every state's three formats
   (D4, D7); `J8` and `Q5` fail if that input stays `format` alone (measured).
-- [ ] 4.8 `extensions/jefferson/components/instruments/instrument-binding.ts`: pick inside `atSample`.
+- [x] 4.8 `extensions/jefferson/components/instruments/instrument-binding.ts`: pick inside `atSample`.
   The bar's number chooses and layers the state first, unchanged; the pick runs on the state each of
   `atSample`'s two branches chooses:
   - the no-bar branch, which takes the top level's state with no number
@@ -372,12 +372,12 @@ them.
   Shown catching a mistake: picking only in the bar branch leaves every barless instrument
   rendering `format` — 17 of the spike's 67 checks fail, B1, O1 and J8 among them, while `pnpm typecheck`
   stays clean (measured).
-- [ ] 4.9 `extensions/jefferson/components/instruments/instrument-binding.ts`: `readsBar` spans every
+- [x] 4.9 `extensions/jefferson/components/instruments/instrument-binding.ts`: `readsBar` spans every
   state's three formats through `stateFormats(...)` of the bound states, so a bar any state draws is
   given its number every sample; `topLevelFills` stays the top level's `format`'s, and its one reader is
   the throwing-state fallback (`michael-01`). Verify: 4.4's `J2` and `J3` go green here, and the
   fallback regression test stays green.
-- [ ] 4.10 Group check: `pnpm typecheck` clean and `pnpm test` green.
+- [x] 4.10 Group check: `pnpm typecheck` clean and `pnpm test` green.
 
 ## 5. The join sees the registration's own field declarations (D8, D5's join cases)
 

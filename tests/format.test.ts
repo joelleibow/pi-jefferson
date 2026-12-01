@@ -1373,3 +1373,20 @@ test("a number modifier with nothing before it is refused, as any modifier is", 
   assert.throws(() => parseFormat(set, "🧠 |round $model", fgCheck),
     { message: 'format has a modifier with nothing before it: "|round"' });
 });
+
+test("K2 the state at two widths", () => {
+  // The same state is in force at width 0 and at 200, and nothing a state's text contains depends on
+  // the width unless it fills (design D2; AGENTS.md's width-0 rule).
+  const lookup = providerLookup({ recallRunning: { text: () => "deciding", isBoolean: () => true, booleanValue: () => true } });
+  const declaration = named("model");
+  const bound = instrumentBindings(fgCheck, lookup, () => {}, new Map([[declaration.name, {
+    parsed: parseFormat(lookup, "$taiknr.recallRunning", fgCheck),
+    active: parseFormat(lookup, "on call", fgCheck),
+    inactive: parseFormat(lookup, "round over", fgCheck),
+    label: "Recall:",
+    flag: "taiknr.recallRunning",
+  }]]))(declaration);
+  const at = (width: number): string => stripTerminalSequences(bound.render(seed, width, fakeTheme())).trimEnd();
+  assert.equal(at(0), at(200));
+  assert.equal(at(0), "Recall: on call");
+});

@@ -3,7 +3,11 @@ import { test } from "node:test";
 
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 
-import { DEFAULT_CELL_TEXT, type InstrumentDeclaration } from "../extensions/jefferson/components/instruments/instrument.ts";
+import {
+  DEFAULT_CELL_TEXT, type InstrumentDeclaration,
+} from "../extensions/jefferson/components/instruments/instrument.ts";
+import type { BoundInstrument } from "../extensions/jefferson/components/instruments/instrument-binding.ts";
+import type { InternalVariable } from "../extensions/jefferson/components/variables/variable.ts";
 import { blank } from "../extensions/jefferson/components/instruments/blank.ts";
 import { SHIPPED } from "../extensions/jefferson/shipped.ts";
 import { shippedInstrument } from "./shipped-instrument.ts";
@@ -723,4 +727,98 @@ test("A50 one reading a sample: every render of one sample draws the reading it 
   assert.equal(stripTerminalSequences(bound.render(next, 10, theme)), "█".repeat(9) + "░".repeat(1),
     "a new sample reads again");
   assert.equal(reads, 2);
+});
+
+// ---- State-based instruments: the flag picks one state per sample (design D2, D7) ----------------
+
+/** The definition these checks bind: taiknr's recall flag, over the row that places it. */
+const recallState: InstrumentDeclaration = {
+  name: "jefferson.custom.recallState",
+  defaultFormat: "$taiknr.recallRunning",
+  options: OFFERED_OPTIONS,
+};
+
+/** One bound definition from a configured map, as a row's cell holds it (design D2). */
+async function boundRecall(
+  settings: { format: string; active?: string; inactive?: string; label?: string; flag?: string },
+  variables: Readonly<Record<string, InternalVariable>>,
+): Promise<BoundInstrument> {
+  const { instrumentBindings } = await import("../extensions/jefferson/components/instruments/instrument-binding.ts");
+  const lookup = lookupWith({}, { taiknr: variables });
+  const parse = (text: string) => parseFormat(lookup, text, fgCheck);
+  return instrumentBindings(fgCheck, lookup, () => {}, new Map([[recallState.name, {
+    parsed: parse(settings.format),
+    ...(settings.active === undefined ? {} : { active: parse(settings.active) }),
+    ...(settings.inactive === undefined ? {} : { inactive: parse(settings.inactive) }),
+    label: settings.label ?? "",
+    ...(settings.flag === undefined ? {} : { flag: settings.flag }),
+    style: {},
+  }]]))(recallState);
+}
+
+/** taiknr's recall flag, wording true `deciding`, plus a percentage a check can move or break. */
+function recallVariables(state: {
+  reported: () => boolean | undefined;
+  pct?: () => number;
+}): Readonly<Record<string, InternalVariable>> {
+  return {
+    recallRunning: {
+      text: () => state.reported() === undefined ? undefined : state.reported() === true ? "deciding" : "idle",
+      isBoolean: () => true,
+      booleanValue: state.reported,
+    },
+    ...(state.pct === undefined ? {} : { pct: { text: () => `${state.pct!()}%`, number: () => state.pct!() } }),
+  };
+}
+
+test("K1 a fill that comes and goes with the flag", async () => {
+  // The sample's `fills` comes from the format the flag picks, and a bar only a state's `active`
+  // draws cannot make a throwing sample fill the row: the fallback stays the top level's format's.
+  const theme = fakeTheme();
+  let reported: boolean | undefined = true;
+  let throws = false;
+  const { containProvided } = await import("../extensions/jefferson/components/instruments/instrument-binding.ts");
+  const bound = await boundRecall({
+    format: "$taiknr.recallRunning", active: "$taiknr.recallRunning $bar(taiknr.pct)", flag: "taiknr.recallRunning",
+  }, recallVariables({ reported: () => reported, pct: () => { if (throws) throw new Error("no number"); return 60; } }));
+  const wrapped = containProvided(bound, ["taiknr"], () => {});
+  assert.equal(wrapped.fills({ ...seed }), true);
+  assert.equal(stripTerminalSequences(wrapped.render({ ...seed }, 19, theme)), "deciding " + "█".repeat(6) + "░".repeat(4));
+  reported = false;
+  assert.equal(wrapped.fills({ ...seed }), false);
+  throws = true;
+  assert.equal(wrapped.fills({ ...seed }), false, "the throwing-state fallback stays the top level's format's");
+});
+
+test("K3 one instrument twice in a row", async () => {
+  // Both placements of one row read the sample's one pick, so they render the same text.
+  const theme = fakeTheme();
+  const bound = await boundRecall(
+    { format: "$taiknr.recallRunning", active: "on call", label: "Recall:", flag: "taiknr.recallRunning" },
+    recallVariables({ reported: () => true }),
+  );
+  const sample = { ...seed };
+  assert.equal(stripTerminalSequences(bound.render(sample, 80, theme)), "Recall: on call");
+  assert.equal(stripTerminalSequences(bound.render(sample, 80, theme)), "Recall: on call",
+    "the second placement of the sample renders the first's pick");
+});
+
+test("C2 an unavailable variable the chosen format does not name", async () => {
+  // `recallIds` is unreported, and the picked format does not name it, so it cannot blank the row.
+  const theme = fakeTheme();
+  const bound = await boundRecall({
+    format: "$taiknr.recallRunning · $taiknr.recallIds ids", active: "deciding",
+    label: "Recall:", flag: "taiknr.recallRunning",
+  }, { ...recallVariables({ reported: () => true }), recallIds: { text: () => undefined } });
+  assert.equal(stripTerminalSequences(bound.render({ ...seed }, 80, theme)), "Recall: deciding");
+});
+
+test("C3 an unavailable variable the chosen format names blanks the instrument, label included", async () => {
+  // The picked format names `recallIds`, which is unreported: nothing renders, the label included.
+  const theme = fakeTheme();
+  const bound = await boundRecall({
+    format: "$taiknr.recallRunning", active: "$taiknr.recallIds ids",
+    label: "Recall:", flag: "taiknr.recallRunning",
+  }, { ...recallVariables({ reported: () => true }), recallIds: { text: () => undefined } });
+  assert.equal(bound.render({ ...seed }, 80, theme), "");
 });

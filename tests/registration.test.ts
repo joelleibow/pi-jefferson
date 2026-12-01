@@ -2278,9 +2278,10 @@ test("A1 a provider variable reads its view", () => {
   assert.equal(adapted.saved?.text?.(readings), "$2", "each call asks the provider's view again");
 });
 
-test("F2 a flag a provider gives no number", () => {
+test("F2 a flag a provider gives no number", async (t) => {
   // A flag a provider gives no number: the adapter recognises the flag without a number, because a
-  // provider may drop one and every provider's flag is covered (design D3).
+  // provider may drop one and every provider's flag is covered (design D3). The document then
+  // renders the two states from the field store.
   const adapted = adaptProvidedVariables(
     "ext",
     { working: { text: () => "busy" } },
@@ -2289,6 +2290,26 @@ test("F2 a flag a provider gives no number", () => {
     field => field === "working" ? "boolean" : undefined,
   );
   assert.equal(adapted.working!.isBoolean?.(), true, "a boolean field makes the variable a flag with no number");
+
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: { llm: { label: "", format: "$ext.working", active: "busy", inactive: "resting" } },
+    rows: [[{ instrument: "llm" }]],
+  });
+  const h = harness();
+  h.events.emit("jefferson:registration", {
+    extension: "ext",
+    fields: { working: "boolean" },
+    variables: { working: { text: (readings: ReadingsView) => readings.working === true ? "working" : "resting" } },
+    instruments: [],
+  });
+  h.events.emit("jefferson:update", { extension: "ext", field: "working", value: true });
+  const session = await h.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
+  assert.equal(line(session), "busy");
+  h.events.emit("jefferson:update", { extension: "ext", field: "working", value: false });
+  assert.equal(line(session), "resting");
+  await settle();
+  assert.deepEqual(session.notified, []);
 });
 
 test("F7 the adapter answers the field's latest report, and nothing before it", () => {
@@ -3860,4 +3881,62 @@ test("D2 a boolean field a later registration declares applies from the next ren
   session.events.emit("jefferson:registration", { extension: "taiknr", fields: { archiving: "boolean" }, instruments: [] });
   assert.equal(session.render("$taiknr.archiving|group"), "archiving",
     "the answer follows the fields the extension holds when the instrument renders");
+});
+
+test("J8 a composed variable a state names renders its composed text", async (t) => {
+  // `Working on 3`, because a state's format composes the composed variable it names: each of a
+  // state's three formats is bound as an instrument is, with its own composed choice.
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: { model: { label: "", format: "$taiknr.working", active: "$taiknr.state" } },
+    rows: [[{ instrument: "model" }]],
+  });
+  const h = harness();
+  h.events.emit("jefferson:registration", {
+    extension: "taiknr",
+    fields: { saved: "string", working: "boolean" },
+    variables: {
+      working: { text: (readings: ReadingsView) => readings.working === true ? "working" : "idle" },
+      state: {
+        composed: {
+          select: (readings: ReadingsView) => readings.working === true ? "busy" : "idle",
+          values: { saved: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
+          formats: { busy: "Working on $saved", idle: "Idle" },
+        },
+      },
+    },
+    instruments: [],
+  });
+  h.events.emit("jefferson:update", { extension: "taiknr", field: "working", value: true });
+  h.events.emit("jefferson:update", { extension: "taiknr", field: "saved", value: "3" });
+  const session = await h.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
+  assert.equal(line(session), "Working on 3");
+  await settle();
+  assert.deepEqual(session.notified, []);
+});
+
+test("a bar only a threshold draws keeps the top level's fallback when choosing the state throws", async (t) => {
+  // `topLevelFills` stays the top level's `format`'s, and its one reader is this fallback: no text
+  // is picked when the state choice throws, so nothing the flag picks can depend on it (design D7).
+  const escape = { get then(): never { throw new Error("provider"); } };
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: {
+      model: {
+        label: "", format: "$taiknr.saved",
+        thresholds: [{ activeAt: 0, format: "$taiknr.saved $bar(taiknr.saved)" }],
+      },
+    },
+    rows: [[{ instrument: "model" }, { instrument: "cost" }]],
+  });
+  const h = harness();
+  h.events.emit("jefferson:registration", {
+    extension: "taiknr",
+    fields: { saved: "string" },
+    variables: { saved: { text: () => "$4.10", number: () => escape as unknown as number } },
+    instruments: [],
+  });
+  h.events.emit("jefferson:update", { extension: "taiknr", field: "saved", value: "$4.10" });
+  const session = await h.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
+  assert.equal(line(session), "Cost: $0.000");
 });
