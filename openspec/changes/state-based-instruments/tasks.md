@@ -468,11 +468,15 @@ them.
 
 ## 7. Joel's live check
 
-- [ ] 7.1 *(Joel's. The writer never ticks it; the conductor ticks it with his observation in his own
+- [x] 7.1 *(Joel's. The writer never ticks it; the conductor ticks it with his observation in his own
   words, before the archive.)* From a scratch agent directory, never by editing
   `~/.pi/agent/pi-jefferson.json`, Joel configures his own `recallState` with `active` and `inactive`
   and watches the row change words across taiknr's two states. Source: `design.md`'s Migration Plan,
   "Before the merge" (2026-11-06, 2026-11-08); `michael-council-rulings.md` ruling 17.
+  Observed 2026-11-30 in Joel's own `pi-jefferson.json` (instrument `taiknrActivity`, `active` an icon
+  in `thinkingMax`, `inactive` empty), loaded from this worktree: the icon shows while taiknr's decision
+  model scores a new message and clears when it finishes, once per message, as taiknr reports it.
+  Joel: "Well then there's nothing to see here. These pipes are clean!!!"
 
 ## Scenario coverage
 
