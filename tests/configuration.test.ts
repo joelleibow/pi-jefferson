@@ -43,6 +43,7 @@ const seed: Readings = {
   statuses: new Map([["b", "idle"], ["a", "3 tasks"]]),
   contextUsage: { tokens: 86400, percent: 43.2, contextWindow: 200000 },
   totals: { input: 1000, output: 2000, cacheRead: 0, cacheWrite: 0, cost: 0.123 },
+  latestResponseUsage: undefined,
   instants: zeroInstants,
   sampledAt: 0,
 };
@@ -792,7 +793,8 @@ test("a shipped default label does not render over an unknown datum", () => {
   const unknown: Readings = {
     provider: undefined, model: undefined, thinkingLevel: undefined,
     cwd: undefined, home: undefined, branch: undefined, sessionName: undefined, statuses: undefined,
-    contextUsage: undefined, totals: undefined, instants: zeroInstants, sampledAt: undefined,
+    contextUsage: undefined, totals: undefined, latestResponseUsage: undefined,
+    instants: zeroInstants, sampledAt: undefined,
   };
   for (const name of ["path", "context", "tokens", "cost", "model"]) {
     const { rows, warning } = readDocument({ rows: [[{ instrument: name }]] });
@@ -2239,7 +2241,7 @@ test("A dotted key", () => {
 
 test("each of Jefferson's variables counts from the instant of the reading it shows", () => {
   // D11 point 1: one last-change instant per reading, and every variable reads the one its datum
-  // comes from. The seventeen instants are distinct, so a variable reading the wrong one fails.
+  // comes from. The twenty-one instants are distinct, so a variable reading the wrong one fails.
   const instants = Object.fromEntries(INSTANT_NAMES.map((name, index) => [name, (index + 1) * 1_000])) as Instants;
   const readings: Readings = { ...seed, instants };
   const lookup = lookupWith();
@@ -2247,8 +2249,8 @@ test("each of Jefferson's variables counts from the instant of the reading it sh
     ["provider", 1_000], ["model", 2_000], ["thinking", 3_000],
     ["contextTokens", 9_000], ["contextWindow", 10_000], ["contextPercent", 11_000],
     ["inputTokens", 12_000], ["outputTokens", 13_000], ["cacheReadTokens", 14_000],
-    ["cacheWriteTokens", 15_000], ["totalTokens", 15_000], ["cost", 16_000],
-    ["sessionName", 7_000], ["path", 5_000], ["branch", 6_000], ["status", 8_000], ["notice", 17_000],
+    ["cacheWriteTokens", 15_000], ["totalTokens", 15_000], ["cost", 20_000],
+    ["sessionName", 7_000], ["path", 5_000], ["branch", 6_000], ["status", 8_000], ["notice", 21_000],
   ];
   assert.equal(named.length, 17, "every one of Jefferson's variables is named once");
   for (const [name, instant] of named) {

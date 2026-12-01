@@ -19,6 +19,7 @@ const readings: Readings = {
   branch: "main", sessionName: "", statuses: undefined,
   contextUsage: { tokens: 0, percent: 0, contextWindow: 200000 },
   totals: { input: 3000, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
+  latestResponseUsage: undefined,
   instants,
   sampledAt: 0,
 };

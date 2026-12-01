@@ -24,6 +24,7 @@ const seed: Readings = {
   statuses: undefined,
   contextUsage: { tokens: 86400, percent: 43.2, contextWindow: 200000 },
   totals: zeroTotals,
+  latestResponseUsage: undefined,
   // Every reading's last-change instant starts at the store's creation, which the fake clock reads 0 at.
   instants: zeroInstants,
   // The instant the fake clock reads, so a sample taken from this seed equals it.
@@ -40,6 +41,7 @@ const unknown: Readings = {
   statuses: undefined,
   contextUsage: undefined,
   totals: undefined,
+  latestResponseUsage: undefined,
   instants: zeroInstants,
   sampledAt: undefined,
 };
@@ -144,12 +146,12 @@ function newNoticeStore(options: { branch?: SessionEntry[]; entries?: SessionEnt
   return { store, timer, calls, repaints: () => repaints };
 }
 
-test("the ten seeded datums, every instant and the render's instant, in order, and no notice", () => {
+test("the eleven seeded datums, every instant and the render's instant, in order, and no notice", () => {
   const { store } = newStore(seed);
   const sample = store.sample();
   assert.deepEqual(Object.keys(sample), [
     "provider", "model", "thinkingLevel", "cwd", "home", "branch", "sessionName", "statuses", "contextUsage",
-    "totals", "instants", "sampledAt",
+    "totals", "latestResponseUsage", "instants", "sampledAt",
   ]);
   assert.equal(sample.sampledAt, 0, "the instant the store's clock read");
   assert.deepEqual(sample, seed);
@@ -197,12 +199,132 @@ test("entries without usage give all five zero totals", () => {
   assert.deepEqual(store.sample().totals, zeroTotals);
 });
 
-test("two samples under one session and leaf scan once and share their totals object", () => {
-  const { store, calls } = newStore(seed);
+// The latest response's usage: the four counts of the assistant message last in append order, on any
+// branch, held until a later response replaces them (spec "The store holds the latest response's
+// usage"; design D1, D2, D5).
+
+/** The counts A1's session's first response carries, and the value a later sample must keep. */
+const responseUsage = { input: 100, output: 50, cacheRead: 20, cacheWrite: 10 };
+
+/** An assistant message entry, carrying usage when one is given and none otherwise. */
+function assistantEntry(
+  id: string,
+  counts?: { input: number; output: number; cacheRead: number; cacheWrite: number },
+): SessionEntry {
+  return {
+    type: "message", id, parentId: null, timestamp: "2026-11-10T00:00:00.000Z",
+    message: {
+      role: "assistant",
+      ...(counts === undefined
+        ? {}
+        : { usage: usage(counts.input, counts.output, counts.cacheRead, counts.cacheWrite, 0, 0) }),
+    },
+  } as SessionEntry;
+}
+
+/** The entry a prompt leaves behind, which moves the leaf without being a response. */
+function promptEntry(id: string): SessionEntry {
+  return {
+    type: "message", id, parentId: null, timestamp: "2026-11-10T00:00:00.000Z",
+    message: { role: "user", content: [], timestamp: 0 },
+  } as SessionEntry;
+}
+
+test("a session's first response is the latest response's usage", () => {
+  const { store, host } = newStore(seed);
+  host.entries = [assistantEntry("first", responseUsage)];
+  assert.deepEqual(store.sample().latestResponseUsage, responseUsage);
+});
+
+test("before any response the latest response's usage is unknown, never four zeros", () => {
+  const { store } = newStore(seed);
+  const held = store.sample().latestResponseUsage;
+  assert.equal(held, undefined);
+  assert.notDeepEqual(held, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+});
+
+test("a later response replaces the counts the store holds", () => {
+  const { store, host } = newStore(seed);
+  host.entries = [assistantEntry("first", responseUsage)];
+  assert.deepEqual(store.sample().latestResponseUsage, responseUsage);
+  host.entries = [...host.entries, assistantEntry("second", { input: 7, output: 3, cacheRead: 1, cacheWrite: 2 })];
+  host.leafId = "turn-2";
+  assert.deepEqual(store.sample().latestResponseUsage, { input: 7, output: 3, cacheRead: 1, cacheWrite: 2 });
+});
+
+test("a latest response carrying no usage reads unknown, not the earlier response's counts", () => {
+  const { store, host } = newStore(seed);
+  host.entries = [assistantEntry("first", responseUsage), assistantEntry("second")];
+  assert.doesNotThrow(() => store.sample());
+  assert.equal(store.sample().latestResponseUsage, undefined);
+});
+
+test("a turn running between two responses keeps the earlier response's counts", () => {
+  const { store, host } = newStore(seed);
+  host.entries = [assistantEntry("first", responseUsage)];
+  assert.deepEqual(store.sample().latestResponseUsage, responseUsage);
+  // The next prompt is appended and its response has not arrived, so the latest response is still
+  // the one the session already holds.
+  host.entries = [...host.entries, promptEntry("prompt")];
+  host.leafId = "turn-2";
+  assert.deepEqual(store.sample().latestResponseUsage, responseUsage);
+});
+
+test("a tool result, a usage record, a compaction and a branch summary carry no latest response", () => {
+  const { store, host } = newStore(seed);
+  host.entries = [
+    assistantEntry("first", responseUsage),
+    { type: "message", message: { role: "toolResult", usage: usage(7, 3, 0, 0, 0.0625, 555) } },
+    { type: "usage", usage: usage(10, 5, 2, 1, 0.125, 999) },
+    { type: "compaction", usage: usage(1, 1, 1, 1, 0.03125, 444) },
+    { type: "branch_summary", usage: usage(2, 2, 2, 2, 0.0625, 333) },
+  ] as SessionEntry[];
+  const sample = store.sample();
+  assert.deepEqual(sample.latestResponseUsage, responseUsage, "the response's four counts alone");
+  assert.deepEqual(sample.totals, { input: 120, output: 61, cacheRead: 25, cacheWrite: 14, cost: 0.28125 },
+    "while the session totals count all five sources");
+});
+
+test("a turn that reports zeros replaces the previous response's counts", () => {
+  const { store, host } = newStore(seed);
+  host.entries = [assistantEntry("first", responseUsage)];
+  store.sample();
+  host.entries = [...host.entries, assistantEntry("failed", { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })];
+  host.leafId = "turn-2";
+  assert.deepEqual(store.sample().latestResponseUsage, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+});
+
+test("a session replacement re-seeds the latest response from the new session's entries", () => {
+  const { store, host } = newStore(seed);
+  host.entries = [assistantEntry("first", responseUsage)];
+  assert.deepEqual(store.sample().latestResponseUsage, responseUsage);
+  host.sessionId = "session-2";
+  host.entries = [
+    assistantEntry("resumed", { input: 30, output: 20, cacheRead: 10, cacheWrite: 5 }),
+    { type: "message", message: { role: "toolResult", usage: usage(1, 1, 1, 1, 0, 0) } },
+    { type: "compaction", usage: usage(1, 1, 1, 1, 0, 0) },
+  ] as SessionEntry[];
+  assert.deepEqual(store.sample().latestResponseUsage, { input: 30, output: 20, cacheRead: 10, cacheWrite: 5 });
+});
+
+test("a branch move with nothing appended keeps the counts held", () => {
+  const { store, host } = newStore(seed);
+  host.entries = [assistantEntry("first", responseUsage)];
+  assert.deepEqual(store.sample().latestResponseUsage, responseUsage);
+  host.leafId = "other-branch";
+  assert.deepEqual(store.sample().latestResponseUsage, responseUsage,
+    "the latest response is the last assistant message in append order, whichever branch the leaf is on");
+});
+
+test("two samples under one session and leaf scan once and share both of the scan's results", () => {
+  const { store, host, calls } = newStore(seed);
+  host.entries = [assistantEntry("first", responseUsage)];
   const first = store.sample();
   const second = store.sample();
-  assert.equal(calls.entries, 1);
-  assert.equal(first.totals, second.totals);
+  assert.equal(calls.entries, 1, "one walk over the host's entries serves both samples");
+  assert.deepEqual(first.latestResponseUsage, responseUsage);
+  assert.equal(first.totals, second.totals, "the totals are one object");
+  assert.equal(first.latestResponseUsage, second.latestResponseUsage, "and so is the latest response's usage");
 });
 
 for (const key of ["leafId", "sessionId"] as const) {
@@ -268,6 +390,36 @@ test("a turn boundary changing only cacheWrite still repaints", () => {
   store.turnEnded();
   assert.equal(repaints(), 1);
   assert.equal(store.sample().totals?.cacheWrite, 1);
+});
+
+test("a turn boundary that alters only the latest response's usage repaints", () => {
+  const { store, host, repaints } = newStore(seed);
+  host.entries = [assistantEntry("first", responseUsage)];
+  assert.deepEqual(store.sample().latestResponseUsage, responseUsage);
+  // An all-zero response adds nothing to the totals, so only the response the store holds moves.
+  host.entries = [...host.entries, assistantEntry("failed", { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })];
+  host.leafId = "turn-2";
+  store.turnEnded();
+  assert.equal(repaints(), 1, "the response moved though the totals did not");
+});
+
+test("a turn boundary bringing the session's first response repaints, unknown to a value being a change", () => {
+  const { store, host, repaints } = newStore(seed);
+  assert.equal(store.sample().latestResponseUsage, undefined, "no response yet");
+  host.entries = [assistantEntry("failed", { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })];
+  host.leafId = "turn-1";
+  store.turnEnded();
+  assert.equal(repaints(), 1);
+  assert.deepEqual(store.sample().latestResponseUsage, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+});
+
+test("a turn boundary that alters no held datum repaints nothing", () => {
+  const { store, host, repaints } = newStore(seed);
+  host.entries = [assistantEntry("first", responseUsage)];
+  store.sample();
+  host.leafId = "turn-2";
+  store.turnEnded();
+  assert.equal(repaints(), 0, "a new leaf with nothing appended is not a change");
 });
 
 test("a turn boundary before the first render fills the cache without repainting", () => {
@@ -366,7 +518,7 @@ test("disposal is idempotent", () => {
   assert.doesNotThrow(() => store.dispose(), "a second dispose does nothing");
 });
 
-test("a disposed store reads all ten datums unknown without calling throwing readers", () => {
+test("a disposed store reads all eleven datums unknown without calling throwing readers", () => {
   const calls = { usage: 0, entries: 0 };
   const store = createSessionDataStore({
     seed,
@@ -733,6 +885,50 @@ test("a reading the host never supplies keeps its creation instant", () => {
   const sample = store.sample();
   assert.equal(sample.instants.statuses, 7_000, "no status reader was ever set, so the creation instant stands");
   assert.equal(sample.instants.branch, 7_000, "no branch was ever reported");
+});
+
+/** The four turn counts' instants, in the order the session totals' own four are stamped. */
+function turnInstants(instants: Instants): number[] {
+  return [instants.turnInputTokens, instants.turnOutputTokens, instants.turnCacheReadTokens, instants.turnCacheWriteTokens];
+}
+
+test("each turn count is stamped by its own change alone", () => {
+  const timer = clock();
+  const { store, host } = newStore(seed, { now: timer.now, schedule: timer.schedule });
+  host.entries = [assistantEntry("first", { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 })];
+  assert.deepEqual(turnInstants(store.sample().instants), [0, 0, 0, 0], "the first response stamps all four");
+
+  timer.move(1_000);
+  host.entries = [...host.entries, assistantEntry("second", { input: 20, output: 5, cacheRead: 0, cacheWrite: 0 })];
+  host.leafId = "turn-2";
+  const second = store.sample().instants;
+  assert.equal(second.turnInputTokens, 1_000, "the input changed");
+  assert.equal(second.turnOutputTokens, 0, "the output did not, so it keeps its instant");
+
+  timer.move(1_000);
+  const third = store.sample().instants;
+  assert.equal(third.turnInputTokens, 1_000, "an unchanged sample keeps the input's instant");
+  assert.equal(third.turnOutputTokens, 0, "and the output's");
+});
+
+test("a change to or from unknown stamps all four turn counts", () => {
+  const timer = clock();
+  const { store, host } = newStore(seed, { now: timer.now, schedule: timer.schedule });
+  timer.move(1_000);
+  assert.deepEqual(turnInstants(store.sample().instants), [0, 0, 0, 0],
+    "a session whose first sample reads unknown keeps its creation instant");
+
+  timer.move(1_000);
+  host.entries = [assistantEntry("first", { input: 10, output: 5, cacheRead: 2, cacheWrite: 1 })];
+  host.leafId = "turn-1";
+  assert.deepEqual(turnInstants(store.sample().instants), [2_000, 2_000, 2_000, 2_000],
+    "unknown to a value is a change for every count");
+
+  timer.move(2_000);
+  host.entries = [...host.entries, assistantEntry("second")];
+  host.leafId = "turn-2";
+  assert.deepEqual(turnInstants(store.sample().instants), [4_000, 4_000, 4_000, 4_000],
+    "and so is a value going back to unknown");
 });
 
 // The one pending repaint: `expireAt` collects, `rendered` commits (design D11 point 3, spec "The

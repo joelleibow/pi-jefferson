@@ -22,6 +22,7 @@ const live: Readings = {
   statuses: new Map([["job", "running"]]),
   contextUsage: { tokens: 86_400, contextWindow: 200_000, percent: 43.2 },
   totals: { input: 1_200, output: 340, cacheRead: 20_400, cacheWrite: 3, cost: 0.042 },
+  latestResponseUsage: { input: 4_000, output: 1_200, cacheRead: 22_000, cacheWrite: 800 },
   notice: { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" } },
   instants: zeroInstants,
   sampledAt: 0,
