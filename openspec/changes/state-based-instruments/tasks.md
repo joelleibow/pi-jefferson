@@ -434,7 +434,7 @@ them.
 
 ## 6. The last proof, and every proof re-run against the finished change
 
-- [ ] 6.1 `tests/jefferson.test.ts`: add one test beside "the jefferson command shows every variable and
+- [x] 6.1 `tests/jefferson.test.ts`: add one test beside "the jefferson command shows every variable and
   what it shows now" (`:39`), through the harness, carrying `redgreen P1` and asserting `P2`'s header.
   **pin**: green at `78ce638` and green with the change (measured). Setup: `useTempAgentDir` and
   `writeAgentDocument` with `recallState` (`label: "Recall:"`, `format: "$taiknr.recallRunning"`,
@@ -446,7 +446,7 @@ them.
   matches `/^Variable\s+Shows$/`. So the report never consults an instrument's settings, and the words
   a row writes in `active` can never reach the `Shows` column, while the table keeps its layout.
   Boundary: nothing new — the value is the variable's own text.
-- [ ] 6.2 Re-run every group's proof against the finished code: `pnpm typecheck` clean and `pnpm test`
+- [x] 6.2 Re-run every group's proof against the finished code: `pnpm typecheck` clean and `pnpm test`
   green.
   - Every test present at `78ce638` still passes.
   - Every test marked pin stayed green.
@@ -459,10 +459,10 @@ them.
   Which tests went red before their task's change is each task's own Verify step to record; 5.1 and 5.3
   name the tests written already green. Report the suite's totals. No expected total is stated, because
   a label may be proved by more than one test.
-- [ ] 6.3 Confirm the boundary held: `git diff --name-only 78ce638 -- extensions tests` lists exactly
+- [x] 6.3 Confirm the boundary held: `git diff --name-only 78ce638 -- extensions tests` lists exactly
   the File Boundary's paths. No Markdown file is under `extensions/` or `tests/`, and none of
   `design.md`'s explicitly-untouched files appears.
-- [ ] 6.4 Group check: `pnpm typecheck` clean, `pnpm test` green, and no test skipped.
+- [x] 6.4 Group check: `pnpm typecheck` clean, `pnpm test` green, and no test skipped.
 
 ## 7. Joel's live check
 
