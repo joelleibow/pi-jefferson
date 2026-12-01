@@ -77,13 +77,13 @@ Five more options depend on what the instrument's formats name. Any instrument's
 | `active` | The text while the flag reports true | its formats name a flag |
 | `inactive` | The text while the flag reports false | its formats name a flag |
 
-`active` and `inactive` replace the instrument's whole text while they apply, and a flag that has reported nothing renders `format`. A flag is a variable whose field its extension declares `boolean`, so none of Jefferson's own variables is one and none of Jefferson's instruments takes these two keys. [Configuration](configuration.md#active-and-inactive) has an example and the faults.
+`active` and `inactive` replace the instrument's whole text while they apply, and a flag that has reported nothing renders `format`. A flag is a variable whose field its extension declares `boolean`, so none of Jefferson's own variables is one; one of Jefferson's instruments takes the two keys once a format written for it names an extension's flag, since no default format does. [Configuration](configuration.md#active-and-inactive) has an example and the faults.
 
 `notice`'s visible time is in its default format, `$timed(notice, 10)`: it takes no `seconds` option ([The timed piece](formats.md#the-timed-piece)).
 
 `context` draws a bar by default, so `thresholds` and `fill` apply to it out of the box ([Configuration](configuration.md#thresholds-and-the-fill) says what they do). An instrument whose formats draw no bar takes neither, and writing one is refused. An instrument from another extension takes these when its extension offers them ([Provide instruments from your extension](extension-authors.md#options)).
 
-Jefferson refuses a setting it cannot use, such as an option the instrument does not take. For one of Jefferson's instruments, a refused setting rejects the whole configuration file ([Configuration](configuration.md#what-a-rejected-configuration-file-renders)). For an instrument from another extension, it refuses that instrument alone ([Configuration](configuration.md#an-extensions-instrument)).
+Jefferson refuses a setting it cannot use, such as an option the instrument does not take. For one of Jefferson's instruments, a refused setting rejects the whole configuration file ([Configuration](configuration.md#what-a-rejected-configuration-file-renders)), unless its check turns on another extension's variable: then that instrument alone is refused ([Configuration](configuration.md#thresholds-and-the-fill) states the channel). For an instrument from another extension, it refuses that instrument alone ([Configuration](configuration.md#an-extensions-instrument)).
 
 ## The label
 

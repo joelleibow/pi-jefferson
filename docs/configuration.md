@@ -211,6 +211,8 @@ A threshold above 100 applies at no percentage, and it drops without a warning. 
 
 `format`, `label` and `style` are the options every instrument takes. An instrument none of whose formats draws a bar takes neither `fill` nor `thresholds`, and one whose formats name no flag takes neither `active` nor `inactive`, so such a key is refused: the configuration file is rejected for one of Jefferson's instruments, and that instrument alone is refused for an extension's.
 
+A flag is another extension's variable, so a refusal of `active` or `inactive` takes the channel every check on a named variable takes. For one of Jefferson's instruments whose formats name no extension's variable, the configuration file is rejected; where they name one, that instrument alone is refused, its rows render `blank`, and one warning names it and the key, or the second flag.
+
 ### Active and inactive
 
 `active` and `inactive` are formats for an instrument whose formats name a flag: a variable whose field its extension declares `boolean`. The most recent value the provider reported picks which of them renders — `active` while it is true, `inactive` while it is false — and the instrument renders its `format` until the provider reports a value.
@@ -231,7 +233,7 @@ taiknr declares `recallRunning` boolean and words it `deciding` and `idle`. You 
 }
 ```
 
-That reads `Recall: on call` while recall runs and `Recall: at rest` while it does not, and `Recall: deciding` or `Recall: idle` before taiknr's first report. No provider changes for this, and any extension's boolean field works the same way.
+That reads `Recall: on call` while recall runs and `Recall: at rest` while it does not, and nothing, label included, before taiknr's first report, because its `format` names only the flag. No provider changes for this, and any extension's boolean field works the same way.
 
 Each key is a format string, read by every rule a `format` is read by: modifiers and colours, `$bar(name)`, `$timed(name, seconds)`, and the trimming ([Formats](formats.md#the-formats-a-flag-picks)).
 
@@ -317,7 +319,7 @@ These faults reject the configuration file:
 - One of Jefferson's instruments is configured with a `format` or a `label` that is not a string, an option it does not take, a format Jefferson cannot parse, a style or a `fill` Jefferson cannot use, or a `formats` kind it cannot use.
 - One of Jefferson's instruments is configured with a `thresholds` value that is malformed: not a list, a threshold that is not an object, an `activeAt` that is missing or not a whole number at or above 0, two thresholds at one number, or a key inside a threshold that the instrument does not take.
 - One of Jefferson's instruments is configured with formats that name two different bar variables, or two composed variables.
-- One of Jefferson's instruments is configured with an `active` or `inactive` that is not a string or that Jefferson cannot parse, or writes one of the two keys for an instrument whose formats name no flag, or two flags.
+- One of Jefferson's instruments is configured with an `active` or `inactive` that is not a string or that Jefferson cannot parse, or writes one of the two keys for an instrument whose formats name no extension's variable.
 - A definition is not an object, has a `format` that is not a string, or writes no `format`.
 - The `instruments` block configures one instrument under two spellings, `"llm"` and `"jefferson.custom.llm"` included.
 
