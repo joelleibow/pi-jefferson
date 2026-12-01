@@ -321,6 +321,7 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/components/variables/status.ts", ["statusVariables"]],
     ["../extensions/jefferson/components/variables/notice.ts", ["noticeVariables"]],
     ["../extensions/jefferson/components/instruments/blank.ts", ["blank"]],
+    ["../extensions/jefferson/components/instruments/spacer.ts", ["spacer"]],
     ["../extensions/jefferson/components/instruments/model.ts", ["model"]],
     ["../extensions/jefferson/components/instruments/thinking.ts", ["thinking"]],
     ["../extensions/jefferson/components/instruments/path.ts", ["path"]],
@@ -910,6 +911,21 @@ test("Joel's second row keeps its thirds, with a real bar", async (t) => {
   );
 });
 
+test("a spacer pushes the next instrument to the row's edge with empty columns", async (t) => {
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: { model: { label: "" }, thinking: { label: "" } },
+    rows: [[{ instrument: "model" }, { instrument: "spacer" }, { instrument: "thinking", align: "right" }]],
+  });
+  const session = await harness().start();
+  const line = stripTerminalSequences(session.lines(80)[0] ?? "");
+  assert.equal(visibleWidth(line), 80);
+  const [left, right] = [line.trimEnd().split(/ {2,}/)[0] ?? "", line.trimStart().split(/ {2,}/).at(-1) ?? ""];
+  assert.ok(line.startsWith(left) && line.endsWith(right), "model sits at the left edge and thinking at the right");
+  assert.equal(line.slice(left.length, 80 - right.length).trim(), "", "the spacer's columns are empty");
+  assert.ok(80 - left.length - right.length > 40, "the spacer took the row's spare columns");
+});
+
 test("a bar takes only what its own cell leaves, and draws nothing with no room", async (t) => {
   const agentDir = useTempAgentDir(t);
   writeAgentDocument(agentDir, {
@@ -1058,14 +1074,15 @@ test("only shipped.ts imports an instrument's file", () => {
 
 test("each shipped default format and default label is spelled once, under components/instruments/", async () => {
   // A default format or label is the instrument's own words, so it lives in the one file that
-  // declares the instrument and nowhere else.
+  // declares the instrument and nowhere else. An empty format has no words to spell, so `spacer`'s
+  // `""` is outside the check: every file that tests for an empty string writes the same literal.
   const { SHIPPED } = await import("../extensions/jefferson/shipped.ts");
   const root = join(import.meta.dirname, "..", "extensions", "jefferson");
   const files = sourceFiles(root).filter(path => path !== join(root, "shipped.ts"));
   assert.ok(files.length > 20, `the shipped files are read: ${files.length}`);
   for (const declaration of SHIPPED.instruments) {
     for (const spelling of [declaration.defaultFormat, declaration.defaultLabel]) {
-      if (spelling === undefined) continue;
+      if (spelling === undefined || spelling === "") continue;
       const quoted = [JSON.stringify(spelling), `'${spelling}'`];
       const holding = files.filter(path => quoted.some(literal => readFileSync(path, "utf8").includes(literal)));
       assert.equal(holding.length, 1, `${declaration.name}: ${spelling} is spelled in ${holding.join(", ") || "no file"}`);

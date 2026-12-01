@@ -7,6 +7,7 @@ Jefferson ships these instruments:
 | Instrument | Default label | Default format |
 | --- | --- | --- |
 | `blank` | None | `Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor` |
+| `spacer` | None | Empty |
 | `model` | `Model:` | `$provider/$model` |
 | `thinking` | `Thinking:` | `$thinking\|capitalize` |
 | `path` | `Path:` | `$path` |
@@ -19,6 +20,8 @@ Jefferson ships these instruments:
 | `notice` | `Notice:` | `$timed(notice, 10)` |
 
 `blank` is the placeholder. Its text is the fixed lorem ipsum above, and the default row holds ten of them.
+
+`spacer` is empty space. It draws nothing and takes the columns its row leaves, so a `spacer` between two instruments pushes the second one to the row's right edge. Use it where you want a gap, and leave `blank` as the placeholder: an instrument name Jefferson cannot find renders as `blank`, so its lorem ipsum shows you the mistake.
 
 Each of these is registered as `jefferson.default.<name>`, and a bare name such as `"model"` means that instrument. [Configuration](configuration.md#names) has the naming rule.
 
@@ -80,7 +83,7 @@ Jefferson refuses a setting it cannot use, such as an option the instrument does
 
 ## The label
 
-`label` is literal text in front of the format, whether you configure the format or keep the default. Every instrument Jefferson ships except `blank` has a default label, so `model` reads `Model: anthropic/claude-opus-4`; an instrument you define has none unless you write one ([Instruments you define](#instruments-you-define)).
+`label` is literal text in front of the format, whether you configure the format or keep the default. Every instrument Jefferson ships except `blank` and `spacer` has a default label, so `model` reads `Model: anthropic/claude-opus-4`; an instrument you define has none unless you write one ([Instruments you define](#instruments-you-define)).
 
 ```json
 {

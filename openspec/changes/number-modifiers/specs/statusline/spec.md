@@ -2,6 +2,92 @@
 
 ## MODIFIED Requirements
 
+### Requirement: A cell takes the width its content needs
+
+By default a row's instrument MUST take the width its content needs, except a `blank`, a `spacer` or
+a `$bar(name)` instrument, which MUST fill and share the spare columns, the remainder to the earliest.
+With none, they go to the last left-aligned non-empty instrument, else the first non-empty one, else
+the first, even when empty; an empty instrument MUST otherwise take none. The joint MUST give way
+before any content does. Source: council M9, rulings R15.
+
+#### Scenario: The default gives each cell what its content needs
+
+- **WHEN** a row of `path`, `model` and `thinking` renders at 132 columns, `path` left-aligned and
+  the other two right-aligned
+- **THEN** `model` and `thinking` each occupy the width of their text, and `path` takes every other
+  column except the one between `model` and `thinking`
+
+#### Scenario: Joel's second row keeps its thirds
+
+- **WHEN** a row of two `blank` instruments and a right-aligned `context` holding
+  `$bar(contextPercent)` renders at 100 columns
+- **THEN** the instruments occupy 34, 33 and 33 columns, and the bar fills the width its own third
+  leaves
+
+#### Scenario: A blank cell and a bar cell fill
+
+- **WHEN** a row of a `blank` instrument, a `model` instrument and a `$bar(contextPercent)` instrument
+  renders at 90 columns
+- **THEN** the `model` occupies only its text's width, and the `blank` and the bar instrument share
+  every other column, differing by at most one
+
+#### Scenario: An empty cell takes no column
+
+- **WHEN** a row of a left-aligned `path`, a right-aligned `model` and a last left-aligned instrument
+  whose text renders nothing is rendered at 80 columns
+- **THEN** the empty instrument occupies 0 columns, and the spare columns go to the `path`, so the
+  empty instrument's presence does not change where any text sits
+
+#### Scenario: A row whose cells all render nothing
+
+- **WHEN** a row of `model` and `thinking` instruments, with no fill instrument, renders at 80
+  columns before either datum is known
+- **THEN** the first instrument, though empty, takes the spare columns, and the row renders one line
+  80 columns wide
+
+#### Scenario: No joint beside an absorbing cell
+
+- **WHEN** a left-aligned `path` absorbs the spare columns beside a right-aligned `model`
+- **THEN** only those spare columns separate their texts, and the `model` occupies exactly its text's
+  width
+
+#### Scenario: No joint beside a fill cell
+
+- **WHEN** a row of a `model`, a `blank` and a `thinking` renders at a width equal to the sum of the
+  two texts' widths
+- **THEN** the two texts abut, no joint is added beside the `blank`, and neither text is shortened
+
+#### Scenario: A joint beside an absorbing cell at the margin
+
+- **WHEN** a row of a left-aligned `path`, a right-aligned `model` and a right-aligned `thinking`
+  renders at one column more than its three texts' widths
+- **THEN** the `thinking` text keeps its joint, the `path` text abuts the `model`, and no text is
+  shortened
+
+#### Scenario: The joints collapse together
+
+- **WHEN** the same row renders at exactly its three texts' widths
+- **THEN** no joint remains anywhere in it, no text is shortened, and the row is one line
+
+#### Scenario: The joint collapses before content does
+
+- **WHEN** two adjacent content-sized instruments have text that fits the row only without the one
+  column between them
+- **THEN** the row is one line, the joint is gone, and neither text is shortened
+
+#### Scenario: The terminal is resized
+
+- **WHEN** the same row renders again at a different width
+- **THEN** its instruments take the widths that rule gives at the new width, and none keeps a width
+  it was given at the previous one
+
+#### Scenario: Composition and allocation are the host's
+
+- **WHEN** a row's instruments are composed into a line
+- **THEN** the composition, the child iteration and the allocation of the columns are pi-tui's, and
+  the extension pads nothing onto the composed line
+
+
 ### Requirement: An instrument's format is plain text and variables
 
 A `format` MUST be plain text: literal text renders verbatim and `$name` substitutes its value. It
@@ -1067,3 +1153,26 @@ ADR 0020.
   4.10, and a document writes `$taiknr.saved|short|group`
 - **THEN** the row renders nothing, label included, because the form's text is still the text the
   variable handed out and a number cannot rescue it
+
+### Requirement: Jefferson ships spacer, an instrument that fills and draws nothing
+
+Jefferson MUST ship an instrument named `spacer`, registered as `jefferson.default.spacer`, with no
+default label, an empty default format and `fills` set, so it takes the row's spare columns at every
+reading and draws no text. It MUST read no datum. `blank` MUST keep its placeholder text and stay the
+instrument an unknown or refused name renders. Source: `owner-rulings.md` R15.
+
+#### Scenario: A spacer between two instruments
+
+- **WHEN** a row of `model`, `spacer` and a right-aligned `thinking` renders at 80 columns
+- **THEN** `model` sits at the left edge, `thinking` ends at the right edge, and every column between
+  them is empty
+
+#### Scenario: A spacer reads nothing
+
+- **WHEN** `spacer` renders over readings where every datum is unknown or throws when read
+- **THEN** it renders empty text and still fills
+
+#### Scenario: A mistyped name still shows
+
+- **WHEN** a row names an instrument nothing registers
+- **THEN** that entry renders `blank`'s placeholder text, not the spacer's empty text

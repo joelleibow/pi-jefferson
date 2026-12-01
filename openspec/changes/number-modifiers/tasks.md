@@ -532,9 +532,20 @@ None. Nothing in this change removes a file.
   Test: the whole suite on Node 26.13.1 and again on 22.22.0.
   Boundary: none.
 
-## 7. Joel's live observation
+## 7. The spacer instrument (R15)
 
-- [ ] 7.1 **Joel's.** Watch it work on the real thing: with his own document, `$taiknr.contextTokens|group`
+- [x] 7.0 Add `spacer`: one declaration file `components/instruments/spacer.ts` (no label, empty
+  default format, `fills: true`, `OFFERED_OPTIONS`) and one entry in `SHIPPED` after `blank`. Test:
+  `tests/instrument.test.ts` "spacer renders nothing, reads no datum and fills at every reading", the
+  shipped-set, label and default-render tests widened to twelve, and `tests/jefferson.test.ts` "a
+  spacer pushes the next instrument to the row's edge with empty columns" plus the export pin row;
+  first red was `jefferson.default.spacer` missing from the shipped names and the row's spare columns
+  holding `blank`'s placeholder. The spelled-once guard skips an empty format, which has no words to
+  spell. Docs: `docs/instruments.md`, `docs/configuration.md`.
+
+## 8. Joel's live observation
+
+- [ ] 8.1 **Joel's.** Watch it work on the real thing: with his own document, `$taiknr.contextTokens|group`
   reads `117,986` and `|compact` reads `118K`; `$taiknr.rewriteDollars|accounting` reads in parentheses
   while taiknr's rewrite figure is negative (-0.0973 reads `(0.10)`, R2); a document `locale` of
   `de-DE` reads German, and his formats that write no number modifier read exactly as they do today; a
@@ -672,6 +683,9 @@ the code.
 | A top-level locale overrides the machine's › A tag written in lower case | 4.3 | C2 |
 | A top-level locale overrides the machine's › A project's document | 4.3 | C4 |
 | A top-level locale overrides the machine's › No override | 4.2 | C10 |
+| Jefferson ships spacer, an instrument that fills and draws nothing › A spacer between two instruments | 7.0 | spacer row test |
+| Jefferson ships spacer, an instrument that fills and draws nothing › A spacer reads nothing | 7.0 | spacer instrument test |
+| Jefferson ships spacer, an instrument that fills and draws nothing › A mistyped name still shows | 7.0 | registration.test.ts placeholder tests, unedited |
 | A number modifier changes the value's text alone › A variable's own colour | 2.5 | B10 |
 | A number modifier changes the value's text alone › A bar beside a formatted number | 2.5 | B10 |
 | A number modifier changes the value's text alone › A form's text decides blanking | 2.5 | B18 |

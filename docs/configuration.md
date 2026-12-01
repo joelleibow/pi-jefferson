@@ -74,7 +74,7 @@ One warning lists every row and name, in row order, joined with `; `. A name wri
 
 By default an instrument takes the columns its text needs, so its neighbours sit against it.
 
-An instrument that fills takes the columns the row leaves instead. `blank` fills, and so does an instrument whose format in force draws a bar, which is the format of the threshold that applies at the bar's current percentage. A threshold that adds or drops the bar therefore starts or ends the fill at its own number, and the row reflows there ([Thresholds and the fill](#thresholds-and-the-fill)). An instrument from another extension may also fill. Instruments that fill share the spare columns, and the earliest takes any odd one.
+An instrument that fills takes the columns the row leaves instead. `blank` and `spacer` fill, and so does an instrument whose format in force draws a bar, which is the format of the threshold that applies at the bar's current percentage. A threshold that adds or drops the bar therefore starts or ends the fill at its own number, and the row reflows there ([Thresholds and the fill](#thresholds-and-the-fill)). An instrument from another extension may also fill. Instruments that fill share the spare columns, and the earliest takes any odd one.
 
 When no instrument fills, the spare columns go to the last left-aligned instrument that has text. If no left-aligned instrument has text, they go to the first instrument that has text, or else to the first instrument, even when it has no text. An instrument with no text, because its data is unknown, takes no columns.
 

@@ -83,3 +83,9 @@ Decided: no provider has to change. Jefferson itself recognises a Boolean and ig
 2026-11-29. The council asked whether `/jefferson` should add a column showing each variable's number. Joel: "again, didn't we conclude this already with the table layout discussion?" The custom-instruments change settled that layout: one table per namespace, each with a `Variable` / `Shows` header row, and `Shows` is the variable's current text.
 
 Decided: no number column. The `/jefferson` tables stay as custom-instruments ruled them. This answers the council's one open question (michael-council-rulings.md, the row marked `joel`).
+
+## R15. Jefferson ships `spacer`, slotted into this change
+
+2026-11-30. Joel asked what it would take "to quickly add a 'blank' default instrument so that folks don't have to write their own in the config". Janet answered that `blank`'s lorem ipsum stays, because it fills the default row and stands in for a refused or unknown instrument so a fault stays visible, and proposed a second shipped instrument named `spacer` with an empty format that fills. Joel: "Yeah. Let's go ahead and get it added. There's no need for any council sessions at all. You and Michael can handle quickly slotting it in as part of these changes, please."
+
+Decided: Jefferson ships `spacer`: no label, an empty default format, and `fills: true`, so it takes the row's spare columns and draws nothing. `blank` keeps its placeholder text and stays the fallback. No council or design review; Michael reviews the implementation.
