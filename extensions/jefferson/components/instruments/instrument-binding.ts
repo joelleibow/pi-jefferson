@@ -19,7 +19,7 @@ import {
 import { splitVariableKey, variableKey, type InternalVariable, type VariableLookup } from "../variables/variable.ts";
 import type { ComposedSet } from "../../instrument-contract.ts";
 import type { Readings } from "../../data/session-data-store.ts";
-import type { FieldValue, ReadingsView } from "../../data/field-value.ts";
+import type { FieldType, FieldValue, ReadingsView } from "../../data/field-value.ts";
 import type { Fault } from "../../faults.ts";
 import type { ProvidedDeclaration, VariableDeclaration } from "../../instrument-contract.ts";
 
@@ -161,6 +161,7 @@ export function adaptProvidedVariables(
   variables: Readonly<Record<string, VariableDeclaration>>,
   view: () => ReadingsView,
   record: (fault: Fault) => void,
+  declaredType: (field: string) => FieldType | undefined,
 ): Readonly<Record<string, InternalVariable>> {
   const adapted: Record<string, InternalVariable> = {};
   for (const [name, declaration] of Object.entries(variables)) {
@@ -268,7 +269,11 @@ export function adaptProvidedVariables(
         ])),
       }),
       ...foreground,
+      // A variable named for a field its extension declared boolean is a Boolean, answered live from
+      // the field store so a field a later registration declares applies from the next render. The
+      // bar's read of the number is untouched (design D4).
       ...(number === undefined ? {} : {
+        isBoolean: (): boolean => declaredType(name) === "boolean",
         number: (): number | null | undefined => {
           const called = call("'s number", () => number(view()));
           // A throw leaves the bar unknown; a promise, a value that is no number and a non-finite
@@ -331,6 +336,7 @@ export function instrumentBindings(
   lookup: VariableLookup,
   expireAt: (instant: number) => void,
   configured: ReadonlyMap<string, ConfiguredInstrument> = new Map(),
+  locale?: string,
 ): (declaration: InstrumentDeclaration) => BoundInstrument {
   const bound = new Map<string, BoundInstrument>();
   return declaration => {
@@ -461,6 +467,7 @@ export function instrumentBindings(
           const drawsBar = state.segments.some(segment => segment.kind === "bar");
           const { text, expiries } = resolveFormat(lookup, state.segments, state.style, readings, width, renderTheme, {
             labelCount: state.labelCount,
+            ...(locale === undefined ? {} : { locale }),
             ...(preResolved === undefined ? {} : { preResolved }),
             ...(drawsBar && outcome.number !== undefined
               ? { bar: { number: outcome.number, fill: state.fill } } : {}),

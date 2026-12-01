@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
@@ -2912,4 +2913,139 @@ test("formats over a provider's variable that is not composed", () => {
     "the same refusal, whichever load order");
   assert.equal(firstText(late.configuration), DEFAULT_CELL_TEXT);
   assert.equal(late.configuration.rows[1]?.cells[0]?.holder.current.render(seed, 80, fakeTheme()), "Path: pi-jefferson");
+});
+
+// ---- A refused chain, at each of the three boundaries (design D2; statusline, "A refused chain names
+// its instrument and its two modifiers") ------------------------------------------------------------
+
+test("C7 a chain that cannot apply rejects a document for Jefferson's own instruments", () => {
+  rejected({ instruments: { cost: { format: "$cost|bytes|duration" } }, rows: [[{ instrument: "cost" }]] },
+    '"cost"\'s format cannot apply |bytes and |duration: a chain takes at most one style');
+});
+
+test("C8 a clash in a provided instrument the document configures refuses that instrument alone", () => {
+  const { configuration, reported } = readWithProvider({
+    instruments: { "taiknr.savings": { format: "$cost|round|decimal" } },
+    rows: [[{ instrument: "taiknr.savings" }, { instrument: "model" }]],
+  }, { taiknr: { saved: { text: () => "$4.10" } } }, [
+    { name: "taiknr.savings", defaultFormat: "Savings: $taiknr.saved", options: FOUNDATIONAL_OPTIONS },
+  ]);
+  assert.equal(configuration.warning, undefined, "the document loads");
+  assert.deepEqual(reported, [{
+    scope: "taiknr.savings", kind: "settings-parse",
+    part: '"taiknr.savings"\'s format cannot apply |round and |decimal: a chain takes at most one digit count; it renders blank',
+  }], "one warning, naming the instrument and both modifiers");
+  assert.deepEqual(configuration.rows[0]?.cells.map(cellText), [DEFAULT_CELL_TEXT, "Model: anthropic/claude-opus-4"],
+    "only that instrument is refused, and its rows render blank");
+});
+
+test("C9 a clash found when the extension registers refuses that instrument alone, and its neighbour renders", () => {
+  const { configuration, reported, registry } = readWithProvider({
+    instruments: { cost: { format: "$taiknr.saved|bytes|compact" } },
+    rows: [[{ instrument: "cost" }, { instrument: "model" }]],
+  }, {});
+  assert.deepEqual(reported, [], "nothing is checked until the namespace it waits on lands");
+  registry.accept("taiknr", { saved: { text: () => "$4.10" } }, []);
+  assert.equal(configuration.warning, undefined, "the document loads");
+  assert.deepEqual(reported, [{
+    scope: "jefferson.default.cost", kind: "settings-parse",
+    part: '"cost"\'s format cannot apply |bytes and |compact: bytes scales its own number and a notation would scale it again',
+  }], "one warning, naming cost and both modifiers");
+  assert.deepEqual(configuration.rows[0]?.cells.map(cellText), [DEFAULT_CELL_TEXT, "Model: anthropic/claude-opus-4"],
+    "cost alone renders blank, and its neighbour renders");
+});
+
+// ---- The document's locale and the machine's own (design D5, D13; statusline, "A top-level locale
+// overrides the machine's" and "Number modifiers follow the machine's locale") -------------------------
+
+/** A document that renders the session's total through `|group`, in the locale it carries. */
+function groupedDocument(locale: unknown): unknown {
+  return {
+    ...(locale === undefined ? {} : { locale }),
+    instruments: { tokens: { format: "$totalTokens|group", label: "" } },
+    rows: [[{ instrument: "tokens" }]],
+  };
+}
+
+/** What that document's one cell renders. */
+function groupedText(document: unknown): string {
+  const { rows, warning } = readDocument(document);
+  assert.equal(warning, undefined, "the document loads");
+  return cellText(rows[0]!.cells[0]!);
+}
+
+test("C1 a document's locale sets every number modifier", () => {
+  assert.equal(groupedText(groupedDocument("en-US")), "3,000", "en-US");
+  assert.equal(groupedText(groupedDocument("de-DE")), "3.000", "de-DE, whatever the machine's own locale is");
+});
+
+test("C2 a tag in another case is accepted and used canonically", () => {
+  assert.equal(groupedText(groupedDocument("de-de")), "3.000", "de-de is de-DE's canonical form");
+  assert.equal(groupedText(groupedDocument("en-us")), "3,000", "en-us is en-US's");
+  assert.equal(groupedText(groupedDocument("de-XX")), "3.000",
+    "a region the platform has no data for is answered from its base language");
+});
+
+test("C3 a locale the platform cannot use rejects the document, naming locale and en-US", () => {
+  for (const locale of ["en_US.UTF-8", "xx", "", "not a tag"]) {
+    rejected(groupedDocument(locale), `locale must be a language tag such as "en-US": ${JSON.stringify(locale)}`);
+  }
+  for (const locale of [5, null, ["en-US"], true]) {
+    rejected(groupedDocument(locale), `locale must be a language tag such as "en-US": ${JSON.stringify(locale)}`);
+  }
+});
+
+test("C4 a project document's locale replaces the agent's", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jefferson-config-test-"));
+  const agentPath = join(dir, "agent.json");
+  const projectPath = join(dir, "project.json");
+  writeFileSync(agentPath, JSON.stringify(groupedDocument("en-US")));
+  writeFileSync(projectPath, JSON.stringify(groupedDocument("de-DE")));
+  const configuration = readConfiguration(configurationSource({
+    agentPath, projectPath, projectTrusted: true, theme: fakeTheme(),
+  }).source);
+  assert.equal(configuration.warning, undefined);
+  assert.equal(cellText(configuration.rows[0]!.cells[0]!), "3.000", "the project's whole document replaces the agent's");
+});
+
+test("C5 an instrument held for a namespace binds in the document's locale", () => {
+  const { configuration, registry } = readWithProvider({
+    locale: "de-DE",
+    instruments: { llm: { format: "$taiknr.contextTokens|group", label: "" } },
+    rows: [[{ instrument: "llm" }]],
+  }, {});
+  assert.equal(cellText(configuration.rows[0]!.cells[0]!), DEFAULT_CELL_TEXT, "blank while taiknr is pending");
+  registry.accept("taiknr", { contextTokens: { text: () => "117.9k", number: () => 117986 } }, []);
+  assert.equal(cellText(configuration.rows[0]!.cells[0]!), "117.986",
+    "the join binds the held instrument with the same locale");
+});
+
+test("C6 a chain waiting on a registration is read as the number modifier once the namespace lands", () => {
+  const { configuration, registry } = readWithProvider({
+    locale: "en-US",
+    instruments: { tokens: { format: "$taiknr.contextTokens|compact", label: "" } },
+    rows: [[{ instrument: "tokens" }]],
+  }, {});
+  assert.equal(cellText(configuration.rows[0]!.cells[0]!), DEFAULT_CELL_TEXT, "the held name renders the fallback");
+  registry.accept("taiknr", { contextTokens: { text: () => "117.9k", number: () => 117986 } }, []);
+  assert.equal(cellText(configuration.rows[0]!.cells[0]!), "118K",
+    "the join re-parses the held chain, so `compact` is the modifier and not a form");
+});
+
+test("C10 number modifiers follow the machine's locale when the document sets none", () => {
+  const fixture = join(import.meta.dirname, "fixtures", "machine-locale.ts");
+  // The platform fixes its default locale when the process starts, so each environment is its own
+  // child. `process.execPath` because a spawn of `node` by name fails under an empty environment.
+  for (const [env, expected] of [
+    [{ LANG: "de_DE.UTF-8" }, "3.000"],
+    [{ LC_NUMERIC: "de_DE.UTF-8" }, "3,000"],
+    [{ LC_ALL: "C", LANG: "de_DE.UTF-8" }, "3,000"],
+    [{ LANG: "C.UTF-8" }, "3,000"],
+    [{ LANG: "de_DE.UTF-8@euro" }, "3.000"],
+    [{}, "3,000"],
+  ] as const) {
+    const run = spawnSync(process.execPath, [fixture], { env, encoding: "utf8" });
+    assert.equal(run.status, 0, `${JSON.stringify(env)}: ${run.stderr}`);
+    assert.equal(run.stdout, expected, JSON.stringify(env));
+  }
 });

@@ -177,7 +177,7 @@ A text variable's members:
 | --- | --- |
 | `text` | Required. A function of your fields returning text, or `undefined` when it has no value yet. |
 | `forms` | Optional. Named renderings of the same datum, keyed by the name a user writes after `\|` ([`forms`](#forms)). |
-| `number` | Optional. The number a `$bar(name)` draws of this variable ([`number`](#number)). |
+| `number` | Optional. The variable's reading as a number, which a `$bar(name)` draws and a number modifier formats ([`number`](#number)). |
 | `foreground` | Optional. The name of a theme colour token, chosen from the variable's text ([`foreground`](#foreground)). |
 
 A composed variable carries `composed` instead of `text`, and neither `forms` nor `number`; `foreground` may sit on either kind ([`composed`](#composed)).
@@ -198,14 +198,16 @@ A form comes directly after its variable, before any modifier ([Formats](formats
 
 #### `number`
 
-`number` is the number a bar draws of this variable. A user draws it with `$bar(taiknr.saved)` and no other way.
+`number` is the variable's reading as a number, and it is what a bar draws and what a number modifier formats. A user draws it with `$bar(taiknr.saved)` and formats it with any [number modifier](formats.md#number-modifiers): the reading above, 4.10, reads `4.1` under `|group` and `4.10` under `|decimal`, where the variable's own text is `$4.10`.
 
 - A finite number is drawn as a percentage of the track: below 0 fills nothing, above 100 fills it, and both are clamped before anything reads them.
 - `null`, or `undefined`, is no number: the bar draws 0, the instrument keeps its text and label, and no fault is recorded.
 - A value that is no finite number, or a promise, draws 0, keeps the text, and records one fault.
-- A throw leaves the bar unknown, so an instrument blanks when the format in force draws that bar, and renders as usual when it does not.
+- A throw leaves the bar unknown, so an instrument blanks when the format in force draws that bar, and renders as usual when it does not. A number modifier reads this same reading, so a throw under one records the same single fault and leaves the text the variable prints.
 
 A variable with no `number` draws an empty track when a format puts it in a bar: `$bar(taiknr.saved)` on a text-only variable is an unfilled track, not a refusal.
+
+**A Boolean is no number.** A variable whose name is a field you declared `"boolean"` counts as a Boolean: a number modifier never formats its 1 or 0, so a flag whose text is `deciding` and whose reading is 1 reads `deciding` under `|round`, while a bar still draws that 1. Jefferson reads the field types you declare, so no provider has to change to keep a flag out of number formatting, and a boolean field a later registration declares applies from the next render.
 
 Nine of Jefferson's own variables carry a number; [Instruments](instruments.md#the-shared-variables) says which. A bar of one of yours draws in as many instruments as a user cares to put it in, because a variable is shared.
 
@@ -234,7 +236,7 @@ A variable name in a kind's text must be one of that set's `values`: a shared na
 Each instrument in `instruments` has two required parts and three optional ones:
 
 - `name`, the instrument's own name, without your extension's.
-- `defaultFormat`, the format the instrument renders until the user configures one. It is written in Jefferson's [format language](formats.md), it spells your variables in full, and it may name any of Jefferson's own bare names. It may time the notice with `$timed(notice, n)`; `$timed` over one of your own variables is refused, because a provider's variable carries no last change to count from.
+- `defaultFormat`, the format the instrument renders until the user configures one. It is written in Jefferson's [format language](formats.md), it spells your variables in full, and it may name any of Jefferson's own bare names. It may time the notice with `$timed(notice, n)`; `$timed` over one of your own variables is refused, because a provider's variable carries no last change to count from. It may write a number modifier from Jefferson 0.19.0, and an earlier release refuses such a default format as a name it does not implement.
 - `defaultLabel`, optional: the text in front of the format until the user configures a label. [The label](instruments.md#the-label) says how Jefferson trims it and spaces it.
 - `fills`, optional: whether the instrument takes the row's spare columns at every reading, as Jefferson's `blank` does ([`fills`](#fills)).
 - `options`, optional: which keys the user may configure beyond `format`, `label` and `style` ([`options`](#options)).

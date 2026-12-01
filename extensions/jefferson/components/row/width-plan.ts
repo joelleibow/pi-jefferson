@@ -14,7 +14,7 @@ type Alignment = "left" | "right" | "center";
 export interface CellMeasure {
   /** The side of the cell its text is padded against. */
   align: Alignment;
-  /** Whether the cell fills the columns its row leaves: a `blank` cell, or one whose format holds `$bar`. */
+  /** Whether the cell fills the columns its row leaves, as its instrument answers for the render's sample. */
   fills: boolean;
   /** The visible columns of the cell's text rendered at width 0, unpadded and unclipped. */
   content: number;

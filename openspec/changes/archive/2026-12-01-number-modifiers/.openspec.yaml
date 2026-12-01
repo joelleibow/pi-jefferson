@@ -1,0 +1,11 @@
+schema: marbleization
+created: 2026-11-29
+x-marbleization:
+  working_dir_state: existing_project
+  runs:
+    michael: 009ec569-0130-4360-b671-ca16839e7bca
+  gates:
+    council: approved
+    design: approved
+    tasks: approved
+    implement: in_progress

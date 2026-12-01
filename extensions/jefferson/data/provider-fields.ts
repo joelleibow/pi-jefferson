@@ -30,6 +30,8 @@ export interface ProviderFields {
   report(extension: string, field: string, value: FieldValue): void;
   /** One provider's declared fields and their latest values, and no other datum. */
   view(extension: string): ReadingsView;
+  /** The type an extension declared for a field, and nothing where it declared no such field. */
+  declaredType(extension: string, field: string): FieldType | undefined;
   /** Drop every provider's fields and values: the session that held them is gone. */
   clear(): void;
 }
@@ -86,6 +88,9 @@ export function createProviderFields(repaint: () => void): ProviderFields {
       const changed = target.values.get(field) !== value;
       target.values.set(field, value);
       if (changed) repaint();
+    },
+    declaredType(extension, field) {
+      return held.get(extension)?.types.get(field);
     },
     view(extension) {
       const target = held.get(extension);

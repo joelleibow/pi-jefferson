@@ -18,6 +18,8 @@ openspec validate --strict
 
 There is no build step. Node strips types at load, so only erasable TypeScript is allowed: no `enum`, no parameter properties, no runtime `namespace`, no decorators. Relative imports carry the `.ts` extension.
 
+CI runs `pnpm test` on Node 22 and again on Node 26, so a string a test pins must be what both ICU builds write: `number-format.ts`'s strings are the case that catches it, and the header of that file names the two versions they were checked against.
+
 The package publishes one subpath, `exports["./instruments"]`, and it points at `extensions/jefferson/instrument-contract.ts`, a file of type declarations. A CI step pins that target in the packed file list, so a change that moves the contract keeps the export, the tarball and the check in step.
 
 ## Adding an instrument

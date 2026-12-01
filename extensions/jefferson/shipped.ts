@@ -12,6 +12,7 @@ import { model } from "./components/instruments/model.ts";
 import { notice } from "./components/instruments/notice.ts";
 import { path } from "./components/instruments/path.ts";
 import { session } from "./components/instruments/session.ts";
+import { spacer } from "./components/instruments/spacer.ts";
 import { status } from "./components/instruments/status.ts";
 import { thinking } from "./components/instruments/thinking.ts";
 import { tokens } from "./components/instruments/tokens.ts";
@@ -46,7 +47,7 @@ const variables: Readonly<Record<string, InternalVariable>> = {
 
 /** Every instrument Jefferson registers as its own, in the order its payload carries them. */
 const instruments: readonly InstrumentDeclaration[] =
-  [blank, model, thinking, path, context, tokens, cost, branch, session, status, notice];
+  [blank, spacer, model, thinking, path, context, tokens, cost, branch, session, status, notice];
 
 /**
  * Jefferson's registration payload: its shared set beside its declarations, posted on

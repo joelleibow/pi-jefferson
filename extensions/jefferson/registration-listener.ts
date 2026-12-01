@@ -306,7 +306,8 @@ function vetRegistration(
   }
   const variables = payload.variables === undefined ? undefined
     : adaptProvidedVariables(extension, posted as Readonly<Record<string, VariableDeclaration>>,
-      () => fields.view(extension), fault => faults.record(fault));
+      () => fields.view(extension), fault => faults.record(fault),
+      field => fields.declaredType(extension, field));
 
   /**
    * The vet's lookup: a name in this extension's own namespace answers from the set `accept` will

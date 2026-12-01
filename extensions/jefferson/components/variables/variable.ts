@@ -28,6 +28,12 @@ export type InternalVariable = DistributiveOmit<ContractVariable<Readings>, "for
   foreground?: (value: string, theme: Theme) => ThemeColor | undefined;
   /** The instant the datum's value last changed, which `$timed` counts from (design D3). */
   changedAt?: (readings: Readings) => number | undefined;
+  /**
+   * Whether the value is a Boolean, which no number modifier formats and a bar still draws. The
+   * adapter that reads an extension's fields sets it, and Jefferson's own variables never carry it
+   * (design D4).
+   */
+  isBoolean?: (readings: Readings) => boolean;
 };
 
 /**

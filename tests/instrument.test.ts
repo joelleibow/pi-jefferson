@@ -59,6 +59,7 @@ function unreadable(known: Partial<Readings> = {}): Readings {
 
 const shapes = [
   ["blank", DEFAULT_CELL_TEXT],
+  ["spacer", ""],
   ["model", "$provider/$model"],
   ["thinking", "$thinking|capitalize"],
   ["path", "$path"],
@@ -71,9 +72,9 @@ const shapes = [
   ["notice", "$timed(notice, 10)"],
 ] as const;
 
-/** Every shipped declaration's default label, and `blank`'s deliberate absence [D3]. */
+/** Every shipped declaration's default label, and the deliberate absence on `blank` and `spacer` [D3]. */
 const labels = {
-  blank: undefined, model: "Model:", thinking: "Thinking:", path: "Path:", context: "Context:",
+  blank: undefined, spacer: undefined, model: "Model:", thinking: "Thinking:", path: "Path:", context: "Context:",
   tokens: "Tokens:", cost: "Cost:", branch: "Branch:", session: "Session:", status: "Status:",
   notice: "Notice:",
 } as const;
@@ -98,7 +99,7 @@ async function render(name: string, readings: Readings, format?: string): Promis
     .render(readings, 80, fakeTheme());
 }
 
-test("the eleven shipped declarations own their names, defaults and foundational options", () => {
+test("the twelve shipped declarations own their names, defaults and foundational options", () => {
   const declared: Record<string, string | undefined> = {};
   const declarations = shapes.map(([name, format]) => {
     const declaration = named(name);
@@ -110,25 +111,33 @@ test("the eleven shipped declarations own their names, defaults and foundational
     assert.equal(Object.isFrozen(declaration.options), true);
     return declaration;
   });
-  assert.equal(declarations.length, 11);
-  assert.deepEqual(declared, labels, "every declaration's default label, and blank's absence");
+  assert.equal(declarations.length, 12);
+  assert.deepEqual(declared, labels, "every declaration's default label, and its absence on blank and spacer");
   assert.equal(shippedInstrument("blank"), blank);
 });
 
 test("A8 the shipped names are the set the extension shipped", () => {
-  const before = ["blank", "model", "thinking", "path", "context", "tokens", "cost", "branch", "session", "status", "notice"];
+  const before = ["blank", "spacer", "model", "thinking", "path", "context", "tokens", "cost", "branch", "session", "status", "notice"];
   assert.deepEqual(SHIPPED.instruments.map(declaration => declaration.name), before.map(bare => `jefferson.default.${bare}`));
   for (const bare of before) assert.ok(shippedInstrument(bare), bare);
 });
 
 test("every shipped default parses and renders its declared text", async () => {
   const expected = [
-    DEFAULT_CELL_TEXT, "anthropic/claude-opus-4", fakeTheme().style("High", { fg: "thinkingHigh" }), "pi-jefferson",
+    DEFAULT_CELL_TEXT, "", "anthropic/claude-opus-4", fakeTheme().style("High", { fg: "thinkingHigh" }), "pi-jefferson",
     "43.2%/200k", "0", "$0.000", "main", "refactor footer", "3 tasks idle", "",
   ];
   for (const [index, [name]] of shapes.entries()) {
     assert.equal(await render(name, seed), expected[index], name);
   }
+});
+
+test("spacer renders nothing, reads no datum and fills at every reading", async () => {
+  const { instrumentBindings } = await import("../extensions/jefferson/components/instruments/instrument-binding.ts");
+  for (const readings of [seed, unknown, unreadable()]) assert.equal(await render("spacer", readings), "");
+  const bound = instrumentBindings(fgCheck, lookupWith(), () => {})(named("spacer"));
+  for (const readings of [seed, unknown, unreadable()]) assert.equal(bound.fills(readings), true);
+  assert.equal(bound.render(seed, 200, fakeTheme()), "", "a spacer draws no text at any width");
 });
 
 test("blank resolves its placeholder without reading any datum", async () => {
@@ -396,8 +405,8 @@ test("an instrument that does not fill renders the same text at width 0 and at w
     const instrument = bound(named(name));
     const atZero = instrument.render(seed, 0, theme);
     if (instrument.fills(seed)) {
-      assert.equal(name, "blank", "blank is the only shipped default that fills");
-      assert.equal(atZero, DEFAULT_CELL_TEXT, "a fill cell's text is its own, whatever the width");
+      assert.ok(name === "blank" || name === "spacer", "blank and spacer are the only shipped defaults that fill");
+      assert.equal(atZero, name === "blank" ? DEFAULT_CELL_TEXT : "", "a fill cell's text is its own, whatever the width");
       continue;
     }
     assert.equal(atZero, instrument.render(seed, 200, theme), `${name} does not fill, so the width cannot change its text`);
@@ -406,7 +415,7 @@ test("an instrument that does not fill renders the same text at width 0 and at w
   assert.deepEqual(
     measured,
     ["model", "thinking", "path", "context", "tokens", "cost", "branch", "session", "status", "notice"],
-    "ten of the eleven are measured",
+    "ten of the twelve are measured",
   );
 
   // The guard discriminates: the one instrument that reads the width is marked, and its text moves.

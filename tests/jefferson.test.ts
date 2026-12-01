@@ -293,6 +293,7 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/data/notice.ts",
       ["CACHE_TTL_MS", "formatTokens", "messageNotice", "missNotice", "thinkingNotice", "usageNotice"]],
     ["../extensions/jefferson/data/provider-fields.ts", ["createProviderFields"]],
+    ["../extensions/jefferson/number-format.ts", ["formatNumber"]],
     ["../extensions/jefferson/data/session-data-feed.ts", ["feedSessionData"]],
     ["../extensions/jefferson/data/session-data-store.ts", ["INSTANT_NAMES", "createSessionDataStore"]],
     ["../extensions/jefferson/format.ts",
@@ -320,6 +321,7 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/components/variables/status.ts", ["statusVariables"]],
     ["../extensions/jefferson/components/variables/notice.ts", ["noticeVariables"]],
     ["../extensions/jefferson/components/instruments/blank.ts", ["blank"]],
+    ["../extensions/jefferson/components/instruments/spacer.ts", ["spacer"]],
     ["../extensions/jefferson/components/instruments/model.ts", ["model"]],
     ["../extensions/jefferson/components/instruments/thinking.ts", ["thinking"]],
     ["../extensions/jefferson/components/instruments/path.ts", ["path"]],
@@ -368,18 +370,20 @@ function importSpecifiers(source: string): string[] {
   return [...source.matchAll(/(?:from\s+|import\s*\(\s*|import\s+)"([^"]+)"/g)].map(match => match[1]!);
 }
 
-test("A60 a visual and the threshold reader import nothing of this package", () => {
-  // The bar is a visual another file mixes in, and the reader is the innermost rule in the change:
-  // each must depend on the platform alone, so neither can reach a row, a host or a settings path
-  // (ADR 0009; design DEC-1, DEC-3). The check reads the files rather than their exports, because a
-  // relative import is what would couple them.
+test("A60 a visual, the threshold reader and the number formatter import nothing of this package", () => {
+  // The bar is a visual another file mixes in, the reader is the innermost rule in the change, and
+  // the number formatter is the leaf the format language calls: each must depend on the platform
+  // alone, so none can reach a row, a host or a settings path (ADR 0009; design DEC-1, DEC-3; the
+  // number-modifiers design, "Dependencies run one way"). The check reads the files rather than their
+  // exports, because a relative import is what would couple them.
   const root = join(import.meta.dirname, "..", "extensions", "jefferson");
   const visuals = join(root, "components", "visuals");
   const files = [
     ...readdirSync(visuals).filter(name => name.endsWith(".ts")).map(name => join(visuals, name)),
     join(root, "thresholds.ts"),
+    join(root, "number-format.ts"),
   ];
-  assert.ok(files.length > 2, "the visuals and the reader are the files read");
+  assert.ok(files.length > 3, "the visuals, the reader and the number formatter are the files read");
   for (const path of files) {
     for (const specifier of importSpecifiers(readFileSync(path, "utf8"))) {
       assert.equal(specifier.startsWith("."), false, `${path} imports ${specifier}`);
@@ -907,6 +911,25 @@ test("Joel's second row keeps its thirds, with a real bar", async (t) => {
   );
 });
 
+test("a spacer pushes the next instrument to the row's edge with empty columns", async (t) => {
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: { model: { label: "" }, thinking: { label: "" } },
+    rows: [[{ instrument: "model" }, { instrument: "spacer" }, { instrument: "thinking" }]],
+  });
+  const session = await harness().start({ model: { provider: "anthropic", id: "claude-opus-4" }, thinkingLevel: "high" });
+
+  // Both texts are left-aligned, so only the spacer's fill puts thinking at the row's last column:
+  // without it the spare columns would go to thinking, the last left-aligned instrument with text.
+  const [modelText, thinkingText] = ["anthropic/claude-opus-4", "High"];
+  const line = session.lines(80)[0] ?? "";
+  assert.equal(visibleWidth(line), 80);
+  assert.equal(
+    stripTerminalSequences(line),
+    modelText + " ".repeat(80 - visibleWidth(modelText) - visibleWidth(thinkingText)) + thinkingText,
+  );
+});
+
 test("a bar takes only what its own cell leaves, and draws nothing with no room", async (t) => {
   const agentDir = useTempAgentDir(t);
   writeAgentDocument(agentDir, {
@@ -1055,14 +1078,15 @@ test("only shipped.ts imports an instrument's file", () => {
 
 test("each shipped default format and default label is spelled once, under components/instruments/", async () => {
   // A default format or label is the instrument's own words, so it lives in the one file that
-  // declares the instrument and nowhere else.
+  // declares the instrument and nowhere else. An empty format has no words to spell, so `spacer`'s
+  // `""` is outside the check: every file that tests for an empty string writes the same literal.
   const { SHIPPED } = await import("../extensions/jefferson/shipped.ts");
   const root = join(import.meta.dirname, "..", "extensions", "jefferson");
   const files = sourceFiles(root).filter(path => path !== join(root, "shipped.ts"));
   assert.ok(files.length > 20, `the shipped files are read: ${files.length}`);
   for (const declaration of SHIPPED.instruments) {
     for (const spelling of [declaration.defaultFormat, declaration.defaultLabel]) {
-      if (spelling === undefined) continue;
+      if (spelling === undefined || spelling === "") continue;
       const quoted = [JSON.stringify(spelling), `'${spelling}'`];
       const holding = files.filter(path => quoted.some(literal => readFileSync(path, "utf8").includes(literal)));
       assert.equal(holding.length, 1, `${declaration.name}: ${spelling} is spelled in ${holding.join(", ") || "no file"}`);
@@ -1080,6 +1104,22 @@ test("every modifier name is spelled once, in format.ts's table", () => {
     const quoted = [`"${name}"`, `'${name}'`];
     const holding = files.filter(path => quoted.some(literal => readFileSync(path, "utf8").includes(literal)));
     assert.deepEqual(holding.map(path => path.slice(root.length + 1)), ["format.ts"], name);
+  }
+});
+
+test("every number modifier is one entry of format.ts's table, and no other file holds one", () => {
+  // The eleven names are also Intl option and slot values number-format.ts must spell, so the check
+  // is keyed to the table entry, not to the bare name.
+  const root = join(import.meta.dirname, "..", "extensions", "jefferson");
+  const files = sourceFiles(root);
+  assert.ok(files.length > 20, `the shipped files are read: ${files.length}`);
+  for (const name of ["group", "compact", "long", "currency", "percent", "bytes", "duration", "round", "decimal", "sign", "accounting"]) {
+    const entry = `["${name}", {`;
+    const holding = files.flatMap(path => {
+      const count = readFileSync(path, "utf8").split(entry).length - 1;
+      return count === 0 ? [] : [`${path.slice(root.length + 1)} x${count}`];
+    });
+    assert.deepEqual(holding, ["format.ts x1"], name);
   }
 });
 
