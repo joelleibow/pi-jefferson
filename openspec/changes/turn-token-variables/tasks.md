@@ -72,7 +72,7 @@ of the store. Written that way, A13 fails at "the input changed", `0 !== 1000`.
 
 ## 3. Every scenario's proof against the finished code
 
-- [ ] 3.1 Rerun every proof against the finished code, because a later group can change what an earlier one proved. `pnpm typecheck` clean and `pnpm test` green over the whole suite (the gate is zero failures with every check A1–A25 present; the spike's test count is not a target). Read each delta scenario against the check that proves it and report, rather than close by inspection, any scenario no test carries:
+- [x] 3.1 Rerun every proof against the finished code, because a later group can change what an earlier one proved. `pnpm typecheck` clean and `pnpm test` green over the whole suite (the gate is zero failures with every check A1–A25 present; the spike's test count is not a target). Read each delta scenario against the check that proves it and report, rather than close by inspection, any scenario no test carries:
 
   `session-data-store`:
   - its added requirement (A1–A9);
