@@ -3083,6 +3083,7 @@ function row(instrument: string): Array<Array<{ instrument: string }>> {
   return [[{ instrument }]];
 }
 
+/** The instrument `index` cells into `rowIndex`'s row, as a document's rows hold it. */
 function cellOf(configuration: Configuration, index = 0, rowIndex = 0): Instrument {
   return configuration.rows[rowIndex]!.cells[index]!.holder.current;
 }
