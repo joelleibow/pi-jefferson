@@ -549,7 +549,7 @@ None. Nothing in this change removes a file.
 
 ## 8. Joel's live observation
 
-- [ ] 8.1 **Joel's.** Watch it work on the real thing: with his own document, `$taiknr.contextTokens|group`
+- [x] 8.1 **Joel's.** Watch it work on the real thing: with his own document, `$taiknr.contextTokens|group`
   reads `117,986` and `|compact` reads `118K`; `$taiknr.rewriteDollars|accounting` reads in parentheses
   while taiknr's rewrite figure is negative (-0.0973 reads `(0.10)`, R2); a document `locale` of
   `de-DE` reads German, and his formats that write no number modifier read exactly as they do today; a
@@ -557,6 +557,10 @@ None. Nothing in this change removes a file.
   `model`, `spacer` and `thinking` shows `thinking` at the right edge with empty columns between. This task is
   his, and this list's writer never ticks it: the conductor ticks it with his observation in his own
   words.
+  Observed 2026-11-30 in Joel's own footer, after `/reload` on this branch: "spacer and number
+  formatting 💥". His screenshot shows `208K/1M` (`|compact` on `$taiknr.contextTokens` and
+  `$contextWindow`), `214K` and `4,971` (`|compact` and `|group` on taiknr counts), and `spacer` pushing
+  the model and thinking instruments to the right edge.
 
 ## Scenario coverage
 
