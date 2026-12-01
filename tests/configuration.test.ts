@@ -2249,10 +2249,13 @@ test("each of Jefferson's variables counts from the instant of the reading it sh
     ["provider", 1_000], ["model", 2_000], ["thinking", 3_000],
     ["contextTokens", 9_000], ["contextWindow", 10_000], ["contextPercent", 11_000],
     ["inputTokens", 12_000], ["outputTokens", 13_000], ["cacheReadTokens", 14_000],
-    ["cacheWriteTokens", 15_000], ["totalTokens", 15_000], ["cost", 20_000],
+    ["cacheWriteTokens", 15_000], ["totalTokens", 15_000],
+    ["turnInputTokens", 16_000], ["turnOutputTokens", 17_000], ["turnCacheReadTokens", 18_000],
+    ["turnCacheWriteTokens", 19_000], ["turnTotalTokens", 19_000],
+    ["cost", 20_000],
     ["sessionName", 7_000], ["path", 5_000], ["branch", 6_000], ["status", 8_000], ["notice", 21_000],
   ];
-  assert.equal(named.length, 17, "every one of Jefferson's variables is named once");
+  assert.equal(named.length, 22, "every one of Jefferson's variables is named once");
   for (const [name, instant] of named) {
     const answer = lookup(name);
     assert.equal(answer.kind, "known", name);
@@ -2263,6 +2266,16 @@ test("each of Jefferson's variables counts from the instant of the reading it sh
   for (const [key, count] of [["inputTokens", 21_000], ["outputTokens", 22_000], ["cacheReadTokens", 23_000], ["cacheWriteTokens", 24_000]] as const) {
     const later = { ...readings, instants: { ...instants, [key]: count } };
     const variable = lookup("totalTokens");
+    assert.equal(variable.kind === "known" ? variable.variable.changedAt?.(later) : undefined, count, key);
+  }
+
+  // `turnTotalTokens` is the latest of its four counts, as `totalTokens` is of its own.
+  for (const [key, count] of [
+    ["turnInputTokens", 21_000], ["turnOutputTokens", 22_000],
+    ["turnCacheReadTokens", 23_000], ["turnCacheWriteTokens", 24_000],
+  ] as const) {
+    const later = { ...readings, instants: { ...instants, [key]: count } };
+    const variable = lookup("turnTotalTokens");
     assert.equal(variable.kind === "known" ? variable.variable.changedAt?.(later) : undefined, count, key);
   }
 

@@ -984,6 +984,41 @@ test("the resolution returns, whatever a hidden piece leaves at either edge", as
   }
 });
 
+// ---- The turn variables: the latest response's counts, their sum, and the label a blanked one takes
+// (statusline delta, "Five turn versions of the token totals") -------------------------------------
+
+/** A latest response holding the four counts, over `seed`'s session. */
+const responseOf = (input: number, output: number, cacheRead: number, cacheWrite: number): Readings =>
+  ({ ...seed, latestResponseUsage: { input, output, cacheRead, cacheWrite } });
+
+test("a turn total blanks its instrument before the session's first response, label included", () => {
+  assert.equal(rendered("tokens", "$turnTotalTokens", { label: "Turn:", readings: { ...seed, latestResponseUsage: undefined } }),
+    "", "only a variable the format names can blank it, and the label goes with the value");
+  assert.equal(rendered("tokens", "$turnTotalTokens", { label: "Turn:", readings: responseOf(100_000, 18_000, 0, 0) }),
+    "Turn: 118k", "and the label returns with the value");
+});
+
+test("a turn total's number, formatted", () => {
+  assert.equal(rendered("tokens", "$turnTotalTokens|group", {
+    readings: responseOf(100_000, 17_986, 0, 0), locale: "en-US",
+  }), "117,986", "the sum is a name the number table marks");
+});
+
+test("a turn total times from the latest change among the four counts it adds", () => {
+  // The output changed at 10,000 ms and the other three at the store's creation, so the sum counts
+  // from the output's change and the input's own piece counts from its own.
+  const readings: Readings = {
+    ...responseOf(10, 20, 0, 0),
+    instants: { ...zeroInstants, turnOutputTokens: 10_000 },
+  };
+  assert.equal(rendered(llm, "$timed(turnTotalTokens, 5)", { readings: { ...readings, sampledAt: 12_000 } }), "30",
+    "two seconds after the output changed, the sum shows the new total");
+  assert.equal(rendered(llm, "$timed(turnTotalTokens, 5)", { readings: { ...readings, sampledAt: 15_000 } }), "",
+    "five seconds after that change it hides");
+  assert.equal(rendered(llm, "$timed(turnInputTokens, 5)", { readings: { ...readings, sampledAt: 12_000 } }), "",
+    "the input's own count did not change, so its piece does not show again");
+});
+
 test("A21 the drawing applies the fill it is handed unchanged, and chooses no colour", async () => {
   const { drawBar } = await import("../extensions/jefferson/components/visuals/bar.ts");
   const style: ThemeStyle = { bold: true };
