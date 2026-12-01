@@ -8,7 +8,7 @@ that responsibility is fed.
 
 | Path | Change | What changes, and why |
 |---|---|---|
-| `extensions/jefferson/components/instruments/instrument.ts` | Modify | `OFFERED_OPTIONS` gains `active` and `inactive` (D1, D9). The comment above it is the docs pass's, by ruling 16. |
+| `extensions/jefferson/components/instruments/instrument.ts` | Modify | `OFFERED_OPTIONS` gains `active` and `inactive` (D1, D9). The comment above it was corrected with the code. |
 | `extensions/jefferson/instrument-contract.ts` | Modify | The `options` union gains the same two names and nothing else; the file stays types only (D9). |
 | `extensions/jefferson/components/variables/variable.ts` | Modify | `isBoolean` loses the `Readings` parameter it never used, and one optional member answers the field's latest report (D3). |
 | `extensions/jefferson/format.ts` | Modify | `StateFormats<F>` and `stateFormats` are added as the one home of "a state is three formats" and the order every instrument-wide reader walks; the `isBoolean?.()` call site drops its argument (D3, D4, D7). |
@@ -28,9 +28,8 @@ diff: `extensions/jefferson/thresholds.ts`, `registration.ts`, `data/provider-fi
 and the `pi-jefferson/instruments` export.
 
 No Markdown file is in this boundary. The docs pass owns `ARCHITECTURE.md`, `AGENTS.md`,
-`docs/instruments.md`, `docs/configuration.md`, `docs/extension-authors.md`, `docs/formats.md`, the
-comment above `OFFERED_OPTIONS` and the ADR (ruling 16; `design.md` D10). Nothing here happens after
-the merge.
+`docs/instruments.md`, `docs/configuration.md`, `docs/extension-authors.md`, `docs/formats.md` and the
+ADR (ruling 16; `design.md` D10). Nothing here happens after the merge.
 
 **Boundaries, their errors and their records.** No task adds a logger or a log line: the extension's
 only `console.error` is the registration drain, so a refusal's record is its warning and its fault kind
@@ -375,7 +374,10 @@ them.
 - [x] 4.9 `extensions/jefferson/components/instruments/instrument-binding.ts`: `readsBar` spans every
   state's three formats through `stateFormats(...)` of the bound states, so a bar any state draws is
   given its number every sample; `topLevelFills` stays the top level's `format`'s, and its one reader is
-  the throwing-state fallback (`michael-01`). Verify: 4.4's `J2` and `J3` go green here, and the
+  the throwing-state fallback (`michael-01`). Verify: 4.4's `J2` goes green here, because its bar sits
+  only in `active` and this widening is what gives it a number every sample. `J3` does not wait on the
+  widening: the threshold that document writes sets `inactive`, a key other than `fill`, so
+  `readsBar`'s second disjunct already holds and its render half went green with the pick at 4.8. The
   fallback regression test stays green.
 - [x] 4.10 Group check: `pnpm typecheck` clean and `pnpm test` green.
 

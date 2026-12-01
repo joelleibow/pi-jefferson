@@ -211,6 +211,12 @@ A variable with no `number` draws an empty track when a format puts it in a bar:
 
 Nine of Jefferson's own variables carry a number; [Instruments](instruments.md#the-shared-variables) says which. A bar of one of yours draws in as many instruments as a user cares to put it in, because a variable is shared.
 
+#### A boolean field and the two state formats
+
+A field you declare `"boolean"` does one thing more: a user may write `active` and `inactive` formats for an instrument that names its variable, and Jefferson renders one of them in place of the instrument's `format`, from the latest value you reported — `active` while it is `true`, `inactive` while it is `false`, and `format` before you report one. [Configuration](configuration.md#active-and-inactive) shows it.
+
+Nothing of your extension changes for this. Your variable keeps its own text, `/jefferson` shows that text, and the bar and a number modifier read the number as before. An instrument of yours takes the two keys only when your declaration offers them ([`options`](#options)), and either key alone is enough. An instrument answers to one flag, so it is refused, alone, when a key is written and its formats name two of your boolean variables.
+
 #### `foreground`
 
 `foreground` chooses the variable's foreground colour. The function receives the variable's text, before any modifier changed it, and returns the name of a theme colour token, or `undefined` for no colour of its own.
@@ -245,27 +251,29 @@ Each instrument in `instruments` has two required parts and three optional ones:
 
 ### `fills`
 
-`fills: true` makes the instrument take the row's spare columns, as `blank` does, whatever its format, so a user's thresholds cannot take that away. Without it, the instrument fills only when the format in force draws a bar, which a threshold can add or drop at its own percentage. [Configuration](configuration.md#how-a-row-fills-the-width) says how instruments that fill share the columns.
+`fills: true` makes the instrument take the row's spare columns, as `blank` does, whatever its format, so a user's thresholds cannot take that away. Without it, the instrument fills only when the format in force draws a bar, which a threshold's own format or a flag's latest report can add or drop. [Configuration](configuration.md#how-a-row-fills-the-width) says how instruments that fill share the columns.
 
 ### `options`
 
-`options` lists what the user may configure beyond `format`, `label` and `style`, set in the `instruments` block. Jefferson offers three keys:
+`options` lists what the user may configure beyond `format`, `label` and `style`, set in the `instruments` block. Jefferson offers five keys:
 
 | Option name | What the user may write |
 | --- | --- |
 | `"thresholds"` | A `thresholds` list against the instrument ([`thresholds` and `fill`](#thresholds-and-fill)). |
 | `"fill"` | A `fill`, at the top level and inside a threshold. |
 | `"formats"` | One kind's text at a time, for an instrument whose formats name a composed variable. |
+| `"active"` | The format to render while a flag the instrument names reports `true` ([A boolean field and the two state formats](#a-boolean-field-and-the-two-state-formats)). |
+| `"inactive"` | The format to render while that flag reports `false`. |
 
-Name the ones you want. Whether a key is usable follows the formats in force rather than your default: a user who writes a format drawing `$bar(name)` may then set `thresholds` and `fill` even where your default draws no bar, and a `formats` on an instrument whose written format names no composed variable is refused then, with that instrument alone refused.
+Name the ones you want. Whether a key is usable follows the formats in force rather than your default: a user who writes a format drawing `$bar(name)` may then set `thresholds` and `fill` even where your default draws no bar, and a `formats` on an instrument whose written format names no composed variable is refused then, with that instrument alone refused. The two state formats turn on something else: some format in force must name a variable that is a flag, which needs a field of that name you declared `"boolean"`.
 
-An option name Jefferson does not implement refuses the registration. `format`, `label` and `style` are options every instrument takes, so they need not be listed.
+An option name Jefferson does not implement refuses the registration. `format`, `label` and `style` are options every instrument takes, so they need not be listed. The refusal takes the whole registration: none of its variables registers and none of its instruments does. An extension offering `"active"` or `"inactive"` therefore needs a release of Jefferson that implements them, because an earlier one refuses the registration with `declares the option "active", which Jefferson does not implement`.
 
 ### `thresholds` and `fill`
 
 A bar is a `$bar(name)` in a format, and the number it draws is that variable's `number`. The user sets where it changes colour, and what its filled part looks like:
 
-- `"thresholds"` lets the user write a `thresholds` list against your instrument. Each threshold carries an `activeAt` percentage and any option the instrument takes: `format`, `label` and `style` among them, a kind of a composed `formats` when you offered it, and `fill` when you offered that.
+- `"thresholds"` lets the user write a `thresholds` list against your instrument. Each threshold carries an `activeAt` percentage and any option the instrument takes: `format`, `label` and `style` among them, a kind of a composed `formats` when you offered it, `fill` when you offered that, and `active` or `inactive` when you offered them.
 - `"fill"` lets the user write a `fill` that styles your bar's filled part and nothing else.
 
 Jefferson applies what the user writes exactly as it applies `context`'s, because one set of threshold rules serves every bar, so [Thresholds and the fill](configuration.md#thresholds-and-the-fill) documents your instrument too. Every bar takes the default colours, the theme's `warning` from 70% and `error` from 90%, whether or not you offered the options; `"thresholds": []` is how a user keeps a colour of their own at every percentage, and an instrument that offered `thresholds` is the only place they can write it.
