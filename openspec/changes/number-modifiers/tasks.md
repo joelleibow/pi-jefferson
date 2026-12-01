@@ -20,11 +20,12 @@ the docs pass writes after the implementation gate, and M34 keeps all of it out 
 - `tests/fixtures/machine-locale.ts` — the child-process fixture C10 spawns, which builds a binding
   with no locale argument, as `rendered()` does, over a configured `tokens` whose format is
   `$totalTokens|group`.
+- `extensions/jefferson/components/instruments/spacer.ts` — the `spacer` declaration (7.0).
 
 ### Modify
 
 No modified source file gains or loses a runtime export. The `pinned` array at
-`tests/jefferson.test.ts:279-337` changes by `number-format.ts`'s row alone (1.2), and every helper 2.4,
+`tests/jefferson.test.ts:279-337` changes by `number-format.ts`'s row (1.2) and `spacer.ts`'s (7.0), and every helper 2.4,
 2.5 and 4.3 add stays private to the source file it is written in.
 
 - `extensions/jefferson/format.ts` — the eleven names in the one table with the slot and value each
@@ -57,7 +58,10 @@ No modified source file gains or loses a runtime export. The `pinned` array at
   `["../extensions/jefferson/number-format.ts", ["formatNumber"]]` beside the `provider-fields.ts` row
   at `:295`, which satisfies the coverage assertion at `:353`; and a test that each number modifier is
   one entry of `format.ts`'s table and no other file holds one; and A60's list of files that import
-  nothing of this package gains `number-format.ts`.
+  nothing of this package gains `number-format.ts`; the spacer pin row and the spacer row test (7.0).
+- `extensions/jefferson/shipped.ts` — `spacer` joins `SHIPPED` after `blank` (7.0).
+- `extensions/jefferson/components/row/width-plan.ts` — `CellMeasure.fills`'s comment names no instrument (7.0).
+- `tests/instrument.test.ts` — the spacer test, and the shipped-set, label and default-render tests widened to twelve (7.0).
 - `.github/workflows/ci.yml` — the one `check` job runs Node 22, then Node 26, then the tarball step.
 
 ### Delete
@@ -541,7 +545,7 @@ None. Nothing in this change removes a file.
   spacer pushes the next instrument to the row's edge with empty columns" plus the export pin row;
   first red was `jefferson.default.spacer` missing from the shipped names and the row's spare columns
   holding `blank`'s placeholder. The spelled-once guard skips an empty format, which has no words to
-  spell.
+  spell. `CellMeasure.fills`'s comment in `components/row/width-plan.ts` names no instrument.
 
 ## 8. Joel's live observation
 
@@ -684,9 +688,9 @@ the code.
 | A top-level locale overrides the machine's › A tag written in lower case | 4.3 | C2 |
 | A top-level locale overrides the machine's › A project's document | 4.3 | C4 |
 | A top-level locale overrides the machine's › No override | 4.2 | C10 |
-| A shipped instrument's default label renders as a configured label does › Every datum-showing instrument has a default label | 7.0 | the twelve shipped declarations own their names, defaults and foundational options |
-| Jefferson ships spacer, an instrument that fills and draws nothing › A spacer between two instruments | 7.0 | spacer row test |
-| Jefferson ships spacer, an instrument that fills and draws nothing › A spacer reads nothing | 7.0 | spacer instrument test |
+| A shipped instrument's default label renders as a configured label does › Every datum-showing instrument has a default label | 7.0 | the existing "the twelve shipped declarations own their names, defaults and foundational options" |
+| Jefferson ships spacer, an instrument that fills and draws nothing › A spacer between two instruments | 7.0 | "a spacer pushes the next instrument to the row's edge with empty columns" |
+| Jefferson ships spacer, an instrument that fills and draws nothing › A spacer reads nothing | 7.0 | "spacer renders nothing, reads no datum and fills at every reading" |
 | Jefferson ships spacer, an instrument that fills and draws nothing › A mistyped name still shows | 7.0 | registration.test.ts placeholder tests, unedited |
 | A number modifier changes the value's text alone › A variable's own colour | 2.5 | B10 |
 | A number modifier changes the value's text alone › A bar beside a formatted number | 2.5 | B10 |

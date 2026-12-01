@@ -36,7 +36,7 @@ None. The change extends capabilities the project already has.
 
 ### Modified Capabilities
 
-- `statusline`: what a format may write. The plain-text rule now allows a number a modifier formats; chaining is classified by kind rather than written order; the string-modifier requirement says which mutations are its own; the number-carrying table becomes the list a number modifier formats. Added requirements cover the modifiers, the clashes, the two decimal rules, the locale and the no-negative-zero rule.
+- `statusline`: what a format may write. The plain-text rule now allows a number a modifier formats; chaining is classified by kind rather than written order; the string-modifier requirement says which mutations are its own; the number-carrying table becomes the list a number modifier formats. Added requirements cover the modifiers, the clashes, the two decimal rules, the locale and the no-negative-zero rule; the content-width and default-label requirements make room for `spacer`, and an added requirement ships it (R15).
 - `instrument-registration`: a variable whose name is a field its extension declared `boolean` counts as a Boolean, so no provider changes to keep a flag out of number formatting.
 
 ## Impact
