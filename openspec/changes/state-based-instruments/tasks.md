@@ -106,7 +106,7 @@ them.
 
 ## 2. The variable model, and the adapter's two members (D3)
 
-- [ ] 2.1 In `tests/registration.test.ts`, drive the real adapter directly, as `:2266` and `:2282` do
+- [x] 2.1 In `tests/registration.test.ts`, drive the real adapter directly, as `:2266` and `:2282` do
   ("A1 a provider variable reads its view"), passing a view as `adaptProvidedVariables`' third parameter
   (`view`, `instrument-binding.ts:162`) and a field-type closure as its fifth (`declaredType`, `:164`),
   in the positions `:2266` and `:2282` use; no document is read and no model call is made. Assert
@@ -118,13 +118,13 @@ them.
   number, a composed variable (which carries neither member). Verify: `node --test
   tests/registration.test.ts` fails at these assertions before 2.2–2.4 and passes after; F2's render
   assertion is 4.5's.
-- [ ] 2.2 `extensions/jefferson/components/variables/variable.ts`:
+- [x] 2.2 `extensions/jefferson/components/variables/variable.ts`:
   `isBoolean?: (readings: Readings) => boolean` becomes `isBoolean?: () => boolean`, losing the
   `Readings` parameter the adapter ignored. It stays optional, because only the adapter sets it
   (`instrument-binding.ts:276`) and Jefferson's own variables carry none. `booleanValue` is added as
   `booleanValue?: () => boolean | undefined`, documented as the latest value the provider reported for
   the field. No other member moves.
-- [ ] 2.3 `extensions/jefferson/components/instruments/instrument-binding.ts`: `adaptProvidedVariables`
+- [x] 2.3 `extensions/jefferson/components/instruments/instrument-binding.ts`: `adaptProvidedVariables`
   sets `isBoolean` and `booleanValue` on every non-composed adapted variable, outside the `number`
   branch, so a flag a provider gives no number is recognised; composed variables keep leaving at the
   walk's existing `continue`, and no Jefferson variable is adapted. Both read the one field store
@@ -133,9 +133,9 @@ them.
   boolean, and `undefined` otherwise. A boolean in the view can only be a boolean field's report
   (`provider-fields.ts:76-84`), so a number field answers `undefined` (F7). No test-only branch and no
   new member.
-- [ ] 2.4 `extensions/jefferson/format.ts`: the `isBoolean?.()` call site drops its argument. Nothing
+- [x] 2.4 `extensions/jefferson/format.ts`: the `isBoolean?.()` call site drops its argument. Nothing
   else in the render changes in this group.
-- [ ] 2.5 Group check: `pnpm typecheck` clean and `pnpm test` green, including the five
+- [x] 2.5 Group check: `pnpm typecheck` clean and `pnpm test` green, including the five
   `number-modifiers` scenarios `design.md`'s Context lists as still passing.
 
 ## 3. The settings surface reads the two keys, refuses them, and settles the one flag (D1, D4, D5, D7's read-side readers)

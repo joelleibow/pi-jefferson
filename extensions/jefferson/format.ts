@@ -680,7 +680,7 @@ export function resolveFormat(
     let number: number | undefined;
     if (answer.kind === "known") {
       const variable = answer.variable;
-      const reading = variable.isBoolean?.(readings) === true ? undefined : variable.number?.(readings);
+      const reading = variable.isBoolean?.() === true ? undefined : variable.number?.(readings);
       number = reading === undefined || reading === null || !Number.isFinite(reading) ? undefined : reading;
     }
     numbers.set(name, number);

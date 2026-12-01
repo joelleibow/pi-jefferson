@@ -17,6 +17,7 @@ import { shippedInstrument } from "./shipped-instrument.ts";
 import type { Readings } from "../extensions/jefferson/data/session-data-store.ts";
 import { createProviderFields } from "../extensions/jefferson/data/provider-fields.ts";
 import type { InternalVariable } from "../extensions/jefferson/components/variables/variable.ts";
+import type { FieldValue } from "../extensions/jefferson/data/field-value.ts";
 import { createFaultLedger, type Fault } from "../extensions/jefferson/faults.ts";
 import { configurationSource } from "./configuration-source.ts";
 import { fakeTheme } from "./fake-theme.ts";
@@ -2275,6 +2276,46 @@ test("A1 a provider variable reads its view", () => {
   const readings = {} as Readings;
   assert.equal(adapted.saved?.text?.(readings), "$1");
   assert.equal(adapted.saved?.text?.(readings), "$2", "each call asks the provider's view again");
+});
+
+test("F2 a flag a provider gives no number", () => {
+  // A flag a provider gives no number: the adapter recognises the flag without a number, because a
+  // provider may drop one and every provider's flag is covered (design D3).
+  const adapted = adaptProvidedVariables(
+    "ext",
+    { working: { text: () => "busy" } },
+    () => ({ working: true }),
+    () => {},
+    field => field === "working" ? "boolean" : undefined,
+  );
+  assert.equal(adapted.working!.isBoolean?.(), true, "a boolean field makes the variable a flag with no number");
+});
+
+test("F7 the adapter answers the field's latest report, and nothing before it", () => {
+  // D3's second member: `booleanValue` is the latest value the provider reported, or nothing. A
+  // number field's variable answers nothing, and a composed variable carries neither member.
+  const values: Record<string, FieldValue | undefined> = {};
+  const adapted = adaptProvidedVariables(
+    "taiknr",
+    {
+      recallRunning: { text: () => "deciding" },
+      pct: { text: () => "60%", number: () => 60 },
+      state: { composed: { select: () => "busy", values: {}, formats: { busy: "Working" } } },
+    },
+    () => values,
+    () => {},
+    field => field === "recallRunning" ? "boolean" : undefined,
+  );
+  assert.equal(adapted.recallRunning!.booleanValue?.(), undefined, "nothing before the first report");
+  values.recallRunning = true;
+  assert.equal(adapted.recallRunning!.booleanValue?.(), true);
+  values.recallRunning = false;
+  assert.equal(adapted.recallRunning!.booleanValue?.(), false);
+  assert.equal(adapted.pct!.booleanValue?.(), undefined, "a variable that is no flag has no report");
+  values.pct = 60;
+  assert.equal(adapted.pct!.booleanValue?.(), undefined, "a number field is no boolean value");
+  assert.equal(adapted.state!.isBoolean, undefined, "a composed variable is no flag");
+  assert.equal(adapted.state!.booleanValue, undefined, "and carries no reported value either");
 });
 
 test("A1 a provided colour answers the names the theme carries and refuses the names it lacks", () => {

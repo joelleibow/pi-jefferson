@@ -269,11 +269,18 @@ export function adaptProvidedVariables(
         ])),
       }),
       ...foreground,
-      // A variable named for a field its extension declared boolean is a Boolean, answered live from
-      // the field store so a field a later registration declares applies from the next render. The
-      // bar's read of the number is untouched (design D4).
+      // The variable is a flag when its extension now declares a boolean field of its own name, and
+      // one answer serves both the format language and the settings check. The recognition sits
+      // outside the number branch because a provider may drop a number, and a flag with none is
+      // still a flag (design D3).
+      isBoolean: (): boolean => declaredType(name) === "boolean",
+      // The field's latest report, read from the store and never from the variable's own text or
+      // number, so a provider that has reported nothing answers nothing (design D3).
+      booleanValue: (): boolean | undefined => {
+        const value = view()[name];
+        return typeof value === "boolean" ? value : undefined;
+      },
       ...(number === undefined ? {} : {
-        isBoolean: (): boolean => declaredType(name) === "boolean",
         number: (): number | null | undefined => {
           const called = call("'s number", () => number(view()));
           // A throw leaves the bar unknown; a promise, a value that is no number and a non-finite
