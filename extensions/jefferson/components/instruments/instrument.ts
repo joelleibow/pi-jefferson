@@ -33,9 +33,10 @@ export interface InstrumentDeclaration {
 export const FOUNDATIONAL_OPTIONS = Object.freeze(["format", "style", "label"] as const);
 
 /**
- * Every key a declaration offers: the foundational three and the three the parse decides. One
- * constant, read by every shipped declaration, by every definition a document makes
- * (configuration.ts), and by `adaptProvidedDeclaration`'s accepted option names (design D8, D14).
+ * Every key a declaration offers: the foundational three, and the five whose use turns on the
+ * instrument's own formats. One constant, read by every shipped declaration, by every definition a
+ * document makes (configuration.ts), and by `adaptProvidedDeclaration`'s accepted option names
+ * (design D8, D14).
  */
 export const OFFERED_OPTIONS = Object.freeze([
   ...FOUNDATIONAL_OPTIONS, "thresholds", "fill", "formats", "active", "inactive",
