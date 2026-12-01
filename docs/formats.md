@@ -150,7 +150,7 @@ The escape changed meaning in an earlier release. A format written `\|` used to 
 
 The number comes from the variable itself, never from its text, so `$bar(contextPercent)` fills to the reading behind the `43.2%` the format prints and not to that rounded text. A number modifier changes the text and never this number: in `$contextPercent|round $bar(contextPercent)` the text reads `43` and the bar still fills 43.2% of its track. A value that is no number draws 0: `$bar(model)` draws its whole track unfilled, in `dim`, and the rest of the instrument renders. A value below 0 fills nothing and a value above 100 fills the track, because the number is clamped to 0–100 before anything reads it, and the drawing and the threshold that picks the state read the same clamped number.
 
-The bar takes the width the rest of the format leaves, and it shrinks to nothing when none is left. An instrument whose format in force holds a bar fills the row, and the bar can come and go with the percentage: a threshold whose own format adds or drops it starts or ends that fill there ([Configuration](configuration.md#how-a-row-fills-the-width) says how instruments that fill share the spare columns).
+The bar takes the width the rest of the format leaves, and it shrinks to nothing when none is left. An instrument whose format in force holds a bar fills the row, and the bar can come and go: a threshold whose own format adds or drops it starts or ends that fill at that percentage, and so does the `active` a flag picks while it reports true ([Configuration](configuration.md#how-a-row-fills-the-width) says how instruments that fill share the spare columns).
 
 An instrument draws at most one bar, and every format of it names the same variable — the top level's and each threshold's own. Two different names are refused. One variable name goes between the parentheses and nothing else: no space, no comma, no second name. A bare `$bar` is refused, and so is a modifier directly after a bar.
 
@@ -189,6 +189,20 @@ A kind's format is plain. It names the values that belong to the set, and it tak
 The two sets of variables do not mix. A kind's format names the set's values, such as `$tokens`. The instrument's format names the composed variable, such as `$notice`. Each is refused in the other's place. The values belong to that one composed variable and are no shared name: `$tokens` in a notice kind's text is the notice's own count, and no shared variable is called `$tokens` ([Notices](notices.md#the-words-are-yours)).
 
 The `formats` option rewrites the text of one kind at a time. [Notices](notices.md) lists the kinds of `notice`. An instrument from another extension offers `formats` only when its extension says so.
+
+## The formats a flag picks
+
+An instrument whose formats name a provider's flag takes two more formats, `active` and `inactive`, and the latest value the provider reported picks between them ([Configuration](configuration.md#active-and-inactive)). They are formats in everything the rest of this page says: a modifier, a colour, a form, `$bar(name)` and `$timed(...)` all work in them as they work in `format`. A state's colour belongs in that state's own format, because one `style` covers both:
+
+```json
+{
+  "instruments": {
+    "recallState": { "format": "$taiknr.recallRunning", "active": "deciding|warning", "inactive": "idle" }
+  }
+}
+```
+
+While the flag is true the instrument renders `deciding` in the theme's `warning` foreground, and `idle` keeps the instrument's own style.
 
 ## What Jefferson refuses
 

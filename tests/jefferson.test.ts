@@ -86,6 +86,39 @@ test("the jefferson command shows every variable and what it shows now", async (
   assert.equal(report.message.includes(VERSION), false);
 });
 
+test("P1 a flag's Shows line stays the variable's own text", async (t) => {
+  // A format the user wrote changes no variable's text: the `Shows` column keeps the provider's own
+  // words while a row renders the user's, and the tables keep their layout (design D10's report).
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: {
+      recallState: { label: "Recall:", format: "$taiknr.recallRunning", active: "on call", inactive: "round over" },
+    },
+    rows: [[{ instrument: "recallState" }]],
+  });
+  const pi = harness();
+  pi.events.emit("jefferson:registration", {
+    extension: "taiknr",
+    fields: { recallRunning: "boolean" },
+    variables: { recallRunning: { text: () => "deciding" } },
+    instruments: [],
+  });
+  pi.events.emit("jefferson:update", { extension: "taiknr", field: "recallRunning", value: true });
+  await pi.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
+
+  const printed: string[] = [];
+  const def = pi.commands.get("jefferson");
+  assert.ok(def, "no jefferson command registered");
+  await def.handler("", { ui: { notify: (message: string) => void printed.push(message) } });
+  const report = printed.join("\n");
+  assert.ok(report.includes("$taiknr.recallRunning  deciding"), report);
+  assert.equal(report.includes("on call"), false, "the user's words change no variable's text");
+  const rows = report.split("\n");
+  const head = rows[rows.indexOf("$taiknr") + 1] ?? "";
+  assert.match(head, /^Variable\s+Shows$/, head);
+  assert.equal(/active|inactive/.test(head), false, "no column for the two states");
+});
+
 test("outside TUI mode the jefferson command reports that no footer is installed", async (t) => {
   useTempAgentDir(t);
   const h = harness();
@@ -298,7 +331,7 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/data/session-data-store.ts", ["INSTANT_NAMES", "createSessionDataStore"]],
     ["../extensions/jefferson/format.ts",
       ["collapse", "composeSelected", "foregroundCheck", "inspectFormats", "parseFormat", "parsePlain",
-        "providerNameFault", "resolveFormat", "resolvePlain", "validateStyle"]],
+        "providerNameFault", "resolveFormat", "resolvePlain", "stateFormats", "validateStyle"]],
     ["../extensions/jefferson/faults.ts", ["createFaultLedger"]],
     ["../extensions/jefferson/instrument-contract.ts", []],
     ["../extensions/jefferson/registration.ts", ["createRegistry", "isProvidedName", "normalizeName"]],

@@ -29,11 +29,19 @@ export type InternalVariable = DistributiveOmit<ContractVariable<Readings>, "for
   /** The instant the datum's value last changed, which `$timed` counts from (design D3). */
   changedAt?: (readings: Readings) => number | undefined;
   /**
-   * Whether the value is a Boolean, which no number modifier formats and a bar still draws. The
-   * adapter that reads an extension's fields sets it, and Jefferson's own variables never carry it
-   * (design D4).
+   * Whether this extension now declares a boolean field of this variable's name, which no number
+   * modifier formats and a bar still draws. The adapter that reads an extension's fields sets it on
+   * every adapted variable, and Jefferson's own variables never carry it: one member answers "is
+   * this a flag" where no reading exists, so both the format language and the settings check ask it
+   * (design D3).
    */
-  isBoolean?: (readings: Readings) => boolean;
+  isBoolean?: () => boolean;
+  /**
+   * The latest value this extension reported for that field, or nothing before the first report. The
+   * same adapter sets it, and the binding picks which of an instrument's two flag formats renders
+   * from it, never from the variable's text or number (design D3).
+   */
+  booleanValue?: () => boolean | undefined;
 };
 
 /**

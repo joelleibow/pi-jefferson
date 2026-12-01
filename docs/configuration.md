@@ -74,7 +74,7 @@ One warning lists every row and name, in row order, joined with `; `. A name wri
 
 By default an instrument takes the columns its text needs, so its neighbours sit against it.
 
-An instrument that fills takes the columns the row leaves instead. `blank` and `spacer` fill, and so does an instrument whose format in force draws a bar, which is the format of the threshold that applies at the bar's current percentage. A threshold that adds or drops the bar therefore starts or ends the fill at its own number, and the row reflows there ([Thresholds and the fill](#thresholds-and-the-fill)). An instrument from another extension may also fill. Instruments that fill share the spare columns, and the earliest takes any odd one.
+An instrument that fills takes the columns the row leaves instead. `blank` and `spacer` fill, and so does an instrument whose format in force draws a bar, which is the format the threshold in force and the flag's latest report pick. A threshold that adds or drops the bar therefore starts or ends the fill at its own number, and the row reflows there ([Thresholds and the fill](#thresholds-and-the-fill)). An instrument from another extension may also fill. Instruments that fill share the spare columns, and the earliest takes any odd one.
 
 When no instrument fills, the spare columns go to the last left-aligned instrument that has text. If no left-aligned instrument has text, they go to the first instrument that has text, or else to the first instrument, even when it has no text. An instrument with no text, because its data is unknown, takes no columns.
 
@@ -153,7 +153,7 @@ That renders `claude-opus-4 via anthropic 🤔 High`, with `via` dim and the thi
 
 Its full name is `jefferson.custom.<name>`, and a row may place either spelling: `"llm"` and `"jefferson.custom.llm"` are one instrument, so they render the same text and take one configuration, and configuring both in the block rejects the configuration file.
 
-A definition takes `format`, `label` and `style`, and `thresholds`, `fill` and `formats` when its formats draw a bar or name a composed variable, exactly as Jefferson's own do ([Instruments](instruments.md#options)). It carries no default label. It is read with the configuration file and gone with it: nothing of it survives the read, and a later file that does not define the name has no instrument by it.
+A definition takes `format`, `label` and `style`, and `thresholds`, `fill`, `formats`, `active` and `inactive` when its formats draw a bar, name a composed variable or name a flag, exactly as Jefferson's own do ([Instruments](instruments.md#options)). It carries no default label. It is read with the configuration file and gone with it: nothing of it survives the read, and a later file that does not define the name has no instrument by it.
 
 A key that names an instrument Jefferson ships configures that instrument and defines nothing. A name you define today may ship later, and then the shipped instrument wins: the key configures it, with its own defaults ([ADR 0026](adr/0026-a-document-defines-the-instruments-its-rows-place.md)).
 
@@ -174,7 +174,7 @@ Three faults reject the whole configuration file: a definition that is not an ob
 }
 ```
 
-`thresholds` is a list. Each threshold carries an integer `activeAt` and any option the instrument takes, `thresholds` excepted, so a threshold can set a `format`, a `label`, a `style`, a `fill`, or one kind of a composed `formats`. The threshold with the highest `activeAt` at or below the bar's reading sets the instrument's state for that render, and the top-level settings apply when none does.
+`thresholds` is a list. Each threshold carries an integer `activeAt` and any option the instrument takes, `thresholds` excepted, so a threshold can set a `format`, a `label`, a `style`, a `fill`, one kind of a composed `formats`, or `active` and `inactive`. The threshold with the highest `activeAt` at or below the bar's reading sets the instrument's state for that render, and the top-level settings apply when none does.
 
 ```json
 {
@@ -193,9 +193,9 @@ Three faults reject the whole configuration file: a definition that is not an ob
 
 A threshold applies at its own percentage, so the threshold at 50 applies at exactly 50% and above. The percentage compared is the number the bar's variable carries, not the rounded text `$contextPercent` prints, so a reading of 69.99 does not reach a threshold at 70 although the text shows `70.0%`. A bar whose usage the host has not reported counts as 0, so a threshold at 0 applies while nothing is known.
 
-A threshold depends on the top level and on no other threshold. A key it leaves out comes from the top-level settings, or else from the instrument's default. `style`, `fill` and `formats` layer key by key, a `formats` kind included, so a threshold that sets one kind keeps the top level's others; a `format` and a `label` replace whole.
+A threshold depends on the top level and on no other threshold. A key it leaves out comes from the top-level settings, or else from the instrument's default. `style`, `fill` and `formats` layer key by key, a `formats` kind included, so a threshold that sets one kind keeps the top level's others; `format`, `label`, `active` and `inactive` replace whole.
 
-The state decides how the instrument is sized, so a threshold whose format adds or drops the bar reflows the row at that percentage. A threshold's `format` and `label` reach their own text and their own gap, and a threshold that changes a composed `formats` changes that kind's text alone.
+The state decides how the instrument is sized, so a threshold whose format adds or drops the bar reflows the row at that percentage. A threshold's `format`, `active` and `inactive` and its `label` reach their own text and their own gap, and a threshold that changes a composed `formats` changes that kind's text alone.
 
 With no `thresholds` written, two defaults colour the filled part: the theme's `warning` from 70% and its `error` from 90%. They are thresholds like any other, so they layer on your top-level `fill` and change no other key, and they reach every instrument that draws a bar, wherever it comes from. A list of your own replaces them whole, and `"thresholds": []` sets none, so nothing colours the fill at any percentage.
 
@@ -209,7 +209,37 @@ A threshold above 100 applies at no percentage, and it drops without a warning. 
 
 `activeAt` must be a whole number at or above 0, and two thresholds must not share one. A malformed threshold rejects the configuration file, and so do a `thresholds` value that is not a list, a threshold that is not an object, and a key inside a threshold that the instrument does not take.
 
-`format`, `label` and `style` are the options every instrument takes. An instrument none of whose formats draws a bar takes neither of these two, so a `fill` or a `thresholds` written for one is refused: the configuration file is rejected for one of Jefferson's instruments, and that instrument alone is refused for an extension's.
+`format`, `label` and `style` are the options every instrument takes. An instrument none of whose formats draws a bar takes neither `fill` nor `thresholds`, so such a key is refused: the configuration file is rejected for one of Jefferson's instruments, and that instrument alone is refused for an extension's.
+
+### Active and inactive
+
+`active` and `inactive` are formats for an instrument whose formats name a flag: a variable whose field its extension declares `boolean`. The most recent value the provider reported picks which of them renders — `active` while it is true, `inactive` while it is false — and the instrument renders its `format` until the provider reports a value.
+
+taiknr declares `recallRunning` boolean and words it `deciding` and `idle`. You write your own words instead:
+
+```json
+{
+  "rows": [[{ "instrument": "recallState" }]],
+  "instruments": {
+    "recallState": {
+      "label": "Recall:",
+      "format": "$taiknr.recallRunning",
+      "active": "on call",
+      "inactive": "at rest"
+    }
+  }
+}
+```
+
+That reads `Recall: on call` while recall runs and `Recall: at rest` while it does not, and nothing, label included, before taiknr's first report, because its `format` names only the flag. No provider changes for this, and any extension's boolean field works the same way.
+
+Each key is a format string, read by every rule a `format` is read by: modifiers and colours, `$bar(name)`, `$timed(name, seconds)`, and the trimming ([Formats](formats.md#the-formats-a-flag-picks)).
+
+Either key alone is enough. Write only `active`, and the instrument renders `format` while the flag is false; the document loads, and no warning names the key you left out.
+
+The format the flag picks is the instrument's whole text: no part of `format` renders beside it, so anything you want in both states is written in both, or kept in `format` for a state whose key you do not write. `label` and `style` cover it as they cover `format`. A threshold may set either key, and one it leaves out comes from the top level.
+
+An instrument answers to one flag. A key written for an instrument whose formats name no flag is refused, and so is a key beside two boolean variables its formats name; the warning names the instrument and the key, or the second flag. A flag is another extension's variable, so for one of Jefferson's instruments these two refusals reject the configuration file only where its formats name no extension's variable; where they name one, that instrument alone is refused and its rows render `blank`.
 
 ### An extension's instrument
 
@@ -227,6 +257,10 @@ Jefferson reports the first fault it finds, once per session, after startup comp
 | A format naming two composed variables | `pi-jefferson: "taiknr.savings" names two composed variables: $notice` |
 | `thresholds` or `fill` where no format draws a bar | `pi-jefferson: "taiknr.savings"'s thresholds need a bar; it renders blank` |
 | Two different variables named by bars | `pi-jefferson: "taiknr.savings" draws two bars: $bar(total)` |
+| An `active` or `inactive` that is not a string | `pi-jefferson: "taiknr.savings" is configured with an active format that is not a string; it renders blank` |
+| An `active` or `inactive` format Jefferson cannot use | `pi-jefferson: "taiknr.savings"'s active format names a variable Jefferson does not provide: "$recallIds"; it renders blank` |
+| `active` or `inactive` where no format names a flag | `pi-jefferson: "taiknr.savings"'s active needs a flag, and no variable its formats name is one; it renders blank` |
+| Two flags named in one instrument that writes a key | `pi-jefferson: "taiknr.savings" names two flags: $taiknr.archiving` |
 | Any other format Jefferson cannot use | `pi-jefferson: "taiknr.savings"'s format names neither a modifier Jefferson implements nor a foreground colour of the theme: "\|acccent"; it renders blank` |
 | A style Jefferson cannot use | `pi-jefferson: "taiknr.savings" is configured with a style Jefferson cannot use; it renders blank` |
 | A fill Jefferson cannot use | `pi-jefferson: "taiknr.savings" is configured with a fill Jefferson cannot use; it renders blank` |
@@ -283,6 +317,7 @@ These faults reject the configuration file:
 - One of Jefferson's instruments is configured with a `format` or a `label` that is not a string, an option it does not take, a format Jefferson cannot parse, a style or a `fill` Jefferson cannot use, or a `formats` kind it cannot use.
 - One of Jefferson's instruments is configured with a `thresholds` value that is malformed: not a list, a threshold that is not an object, an `activeAt` that is missing or not a whole number at or above 0, two thresholds at one number, or a key inside a threshold that the instrument does not take.
 - One of Jefferson's instruments is configured with formats that name two different bar variables, or two composed variables.
+- One of Jefferson's instruments is configured with an `active` or `inactive` that is not a string or that Jefferson cannot parse, or writes one of the two keys for an instrument whose formats name no extension's variable.
 - A definition is not an object, has a `format` that is not a string, or writes no `format`.
 - The `instruments` block configures one instrument under two spellings, `"llm"` and `"jefferson.custom.llm"` included.
 

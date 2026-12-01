@@ -680,7 +680,7 @@ export function resolveFormat(
     let number: number | undefined;
     if (answer.kind === "known") {
       const variable = answer.variable;
-      const reading = variable.isBoolean?.(readings) === true ? undefined : variable.number?.(readings);
+      const reading = variable.isBoolean?.() === true ? undefined : variable.number?.(readings);
       number = reading === undefined || reading === null || !Number.isFinite(reading) ? undefined : reading;
     }
     numbers.set(name, number);
@@ -758,6 +758,30 @@ export function resolveFormat(
 export type FormatInspection =
   | { readonly names: readonly string[]; readonly bar: string | undefined; readonly composed: string | undefined }
   | { readonly refused: "second-bar" | "second-composed"; readonly second: string };
+
+/**
+ * One state's three formats: the text it renders, and the two a reported flag's value picks instead.
+ * A state is the top level or one honoured threshold layered on it (design D1). The shape is the same
+ * whether the formats are parsed or bound, so the record that names them and the walk over them have
+ * one home.
+ */
+export interface StateFormats<F = Parsed> {
+  readonly format: F;
+  readonly active?: F;
+  readonly inactive?: F;
+}
+
+/**
+ * The formats an instrument-wide reader walks, in the one order every such reader takes: the state
+ * list as it stands, and within each state `format`, then `active`, then `inactive`. The inspector
+ * and every reader of `names`, `bar` and `pending` read this list, so which formats an instrument
+ * answers for is stated once (design D4, D7).
+ */
+export function stateFormats<F>(states: readonly StateFormats<F>[]): F[] {
+  return states.flatMap(state => [state.format,
+    ...(state.active === undefined ? [] : [state.active]),
+    ...(state.inactive === undefined ? [] : [state.inactive])]);
+}
 
 /**
  * The one inspector over an instrument's formats: every name they write, the one bar variable, and

@@ -67,19 +67,23 @@ Every instrument takes three options, set in the `instruments` block ([Configura
 | `label` | Text in front of the format. See [The label](#the-label). |
 | `style` | Colours and attributes for the whole text. See [Formats](formats.md#styles). |
 
-Three more options depend on what the instrument's formats name. Any instrument's format may write `$bar(name)` or name a composed variable, so any instrument may take them:
+Five more options depend on what the instrument's formats name. Any instrument's format may write `$bar(name)`, name a composed variable or name a flag, so any instrument may take them:
 
 | Option | Value | The instrument takes it when |
 | --- | --- | --- |
 | `thresholds` | Where the bar changes, and what each state sets | a format of it draws a bar |
 | `fill` | What the bar's filled part looks like | a format of it draws a bar |
 | `formats` | One text for each kind of a composed variable | its formats name a composed variable, as `notice`'s do |
+| `active` | The text while the flag reports true | its formats name a flag |
+| `inactive` | The text while the flag reports false | its formats name a flag |
+
+`active` and `inactive` replace the instrument's whole text while they apply, and a flag that has reported nothing renders `format`. A flag is a variable whose field its extension declares `boolean`, so none of Jefferson's own variables is one; one of Jefferson's instruments takes the two keys once a format written for it names an extension's flag, since no default format does. [Configuration](configuration.md#active-and-inactive) has an example and the faults.
 
 `notice`'s visible time is in its default format, `$timed(notice, 10)`: it takes no `seconds` option ([The timed piece](formats.md#the-timed-piece)).
 
-`context` draws a bar by default, so `thresholds` and `fill` apply to it out of the box ([Configuration](configuration.md#thresholds-and-the-fill) says what they do). An instrument whose formats draw no bar takes neither, and writing one is refused. An instrument from another extension takes these three when its extension offers them ([Provide instruments from your extension](extension-authors.md#options)).
+`context` draws a bar by default, so `thresholds` and `fill` apply to it out of the box ([Configuration](configuration.md#thresholds-and-the-fill) says what they do). An instrument whose formats draw no bar takes neither, and writing one is refused. An instrument from another extension takes these when its extension offers them ([Provide instruments from your extension](extension-authors.md#options)).
 
-Jefferson refuses a setting it cannot use, such as an option the instrument does not take. For one of Jefferson's instruments, a refused setting rejects the whole configuration file ([Configuration](configuration.md#what-a-rejected-configuration-file-renders)). For an instrument from another extension, it refuses that instrument alone ([Configuration](configuration.md#an-extensions-instrument)).
+Jefferson refuses a setting it cannot use, such as an option the instrument does not take. For one of Jefferson's instruments, a refused setting rejects the whole configuration file ([Configuration](configuration.md#what-a-rejected-configuration-file-renders)), unless its check turns on another extension's variable: then that instrument alone is refused ([Configuration](configuration.md#active-and-inactive) states the channel). For an instrument from another extension, it refuses that instrument alone ([Configuration](configuration.md#an-extensions-instrument)).
 
 ## The label
 
@@ -119,10 +123,10 @@ A configuration file can define instruments of its own, built from the shared va
 
 That renders `claude-opus-4 via anthropic 🤔 High`: `via` dim, and the thinking level capitalized and in pi's colour for the level, all in the one instrument.
 
-A definition takes the options every instrument takes, and `thresholds`, `fill` and `formats` when its formats name a bar or a composed variable. Its full name is `jefferson.custom.<name>`, so a row may place either spelling, and it carries no default label. It is read with the configuration file and gone with it, so the next file that does not define `llm` has no instrument by that name. [Configuration](configuration.md#instruments-you-define) has the rules and the faults.
+A definition takes the options every instrument takes, and `thresholds`, `fill`, `formats`, `active` and `inactive` when its formats name a bar, a composed variable or a flag. Its full name is `jefferson.custom.<name>`, so a row may place either spelling, and it carries no default label. It is read with the configuration file and gone with it, so the next file that does not define `llm` has no instrument by that name. [Configuration](configuration.md#instruments-you-define) has the rules and the faults.
 
 ## Instruments from other extensions
 
-Another extension can add instruments to the footer. Place one by its full name, such as `taiknr.savings`. Configure it in the `instruments` block as you configure Jefferson's own: `format`, `label` and `style`, plus `formats`, `thresholds` and `fill` when its extension offers them. Its default format, default label and the variables it declares come from that extension's documentation; its variables are named `$<extension>.<name>`, and any instrument may name them.
+Another extension can add instruments to the footer. Place one by its full name, such as `taiknr.savings`. Configure it in the `instruments` block as you configure Jefferson's own: `format`, `label` and `style`, plus `formats`, `thresholds`, `fill`, `active` and `inactive` when its extension offers them. Its default format, default label and the variables it declares come from that extension's documentation; its variables are named `$<extension>.<name>`, and any instrument may name them.
 
 [Provide instruments from your extension](extension-authors.md) describes what the extension writes.

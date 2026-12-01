@@ -5,8 +5,8 @@ import type { Theme, ThemeStyle } from "@earendil-works/pi-coding-agent";
 import { parseColor, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 
 import {
-  foregroundCheck, inspectFormats, parseFormat, parsePlain, providerNameFault, resolveFormat, resolvePlain, validateStyle,
-  type FormatSegment,
+  foregroundCheck, inspectFormats, parseFormat, parsePlain, providerNameFault, resolveFormat, resolvePlain, stateFormats,
+  validateStyle, type FormatSegment,
 } from "../extensions/jefferson/format.ts";
 import type { InstrumentDeclaration } from "../extensions/jefferson/components/instruments/instrument.ts";
 import type { InternalVariable, VariableLookup } from "../extensions/jefferson/components/variables/variable.ts";
@@ -1055,6 +1055,29 @@ test("the inspector reports a second bar as a refusal and quotes the second call
   assert.deepEqual(answer, { refused: "second-bar", second: "$bar(contextTokens)" });
 });
 
+test("J6 the inspector counts a second bar across a state's formats", () => {
+  // A second bar across the two states: the instrument has one bar variable whatever state's text
+  // renders, so a bar in `active` beside one in `format` is the same fault (design D7).
+  const answer = inspectFormats(stateFormats([{
+    format: parseFormat(set, "$contextPercent $bar(contextPercent)", fgCheck),
+    active: parseFormat(set, "$bar(contextTokens)", fgCheck),
+  }]), set);
+  assert.deepEqual(answer, { refused: "second-bar", second: "$bar(contextTokens)" });
+});
+
+test("J7 the inspector counts a second composed variable across a state's formats", () => {
+  // A second composed variable across the two states, counted as the two inside one format are:
+  // the instrument composes one variable whatever state's text renders (design D7).
+  const lookup = providerLookup({
+    state: { composed: { select: () => "busy", values: {}, formats: { busy: "Working" } } },
+  });
+  const answer = inspectFormats(stateFormats([{
+    format: parseFormat(lookup, "$notice", fgCheck),
+    active: parseFormat(lookup, "$taiknr.state", fgCheck),
+  }]), lookup);
+  assert.deepEqual(answer, { refused: "second-composed", second: "$taiknr.state" });
+});
+
 test("the inspector names the composed variable a format writes", () => {
   const answer = inspectFormats([parseFormat(set, "$notice", fgCheck)], set);
   assert.deepEqual(answer, { names: ["notice"], bar: undefined, composed: "notice" });
@@ -1349,4 +1372,21 @@ test("a format that writes a number modifier renders the same text at width 0 an
 test("a number modifier with nothing before it is refused, as any modifier is", () => {
   assert.throws(() => parseFormat(set, "🧠 |round $model", fgCheck),
     { message: 'format has a modifier with nothing before it: "|round"' });
+});
+
+test("K2 the state at two widths", () => {
+  // The same state is in force at width 0 and at 200, and nothing a state's text contains depends on
+  // the width unless it fills (design D2; AGENTS.md's width-0 rule).
+  const lookup = providerLookup({ recallRunning: { text: () => "deciding", isBoolean: () => true, booleanValue: () => true } });
+  const declaration = named("model");
+  const bound = instrumentBindings(fgCheck, lookup, () => {}, new Map([[declaration.name, {
+    parsed: parseFormat(lookup, "$taiknr.recallRunning", fgCheck),
+    active: parseFormat(lookup, "on call", fgCheck),
+    inactive: parseFormat(lookup, "round over", fgCheck),
+    label: "Recall:",
+    flag: "taiknr.recallRunning",
+  }]]))(declaration);
+  const at = (width: number): string => stripTerminalSequences(bound.render(seed, width, fakeTheme())).trimEnd();
+  assert.equal(at(0), at(200));
+  assert.equal(at(0), "Recall: on call");
 });
