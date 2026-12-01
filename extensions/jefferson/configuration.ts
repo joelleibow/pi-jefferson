@@ -36,10 +36,12 @@ import {
   parseFormat,
   parsePlain,
   providerNameFault,
+  stateFormats,
   validateStyle,
   type ForegroundCheck,
   type FormatSegment,
   type Parsed,
+  type StateFormats,
 } from "./format.ts";
 import { isProvidedName, normalizeName } from "./registration.ts";
 import { readThresholds, type Threshold, type ThresholdFault } from "./thresholds.ts";
@@ -151,8 +153,12 @@ function definitionName(written: string): string {
 /** The sentence a settings value that is not an object takes: one home for the two paths that refuse it. */
 const notAnObjectSentence = (quoted: string): string => `the instruments configuration for ${quoted} is not an object`;
 
-/** The sentence a `format` that is not a string takes, at the place that wrote it. */
-const notAFormatSentence = (place: string): string => `${place} has a format that is not a string`;
+/**
+ * The sentence a `format` that is not a string takes, at the place that wrote it. One builder serves
+ * `format` and the two flag formats, because they are one rule about one kind of value (design D5).
+ */
+const notAFormatSentence = (place: string, key: "format" | "active" | "inactive" = "format"): string =>
+  `${place} has ${key === "format" ? "a" : `an ${key}`} format that is not a string`;
 
 /**
  * One definition's declaration, or the fault that refuses the document. A definition writes the
@@ -179,6 +185,10 @@ function definitionOf(written: string, raw: unknown): InstrumentDeclaration {
 /** One settings object's values as the document wrote them, before any composed set is known. */
 interface ParsedSettings {
   parsed?: Parsed;
+  /** The state's format while the instrument's flag last reported true, parsed as `format` is. */
+  active?: Parsed;
+  /** The state's format while the instrument's flag last reported false. */
+  inactive?: Parsed;
   style?: ThemeStyle;
   label?: string;
   fill?: ThemeStyle;
@@ -202,7 +212,7 @@ type SettingsOutcome =
   /** Held for the join: the namespaces it waits on, and the count's sentence it already earned. */
   | { readonly pending: readonly string[]; readonly overFour?: string }
   | {
-    readonly settings: InstrumentSettings;
+    readonly settings: ConfiguredInstrument;
     readonly overFour?: string;
   };
 
@@ -347,6 +357,30 @@ function settingsFor(
           provided ? say("is configured with a fill Jefferson cannot use", place) : sentence(error.message));
       }
     }
+    /**
+     * One of the two flag formats, parsed by every rule a `format` is parsed by. The value checks run
+     * here, before the key policy, because the inspector and `drawsBar` read the parses (design D5
+     * steps 1 and 2).
+     */
+    const flagFormat = (key: "active" | "inactive"): { parsed?: Parsed } | Refusal => {
+      const value = settings[key];
+      if (value === undefined) return {};
+      if (typeof value !== "string") {
+        return refuse(provided ? "instrument" : "document", `settings-${key}`, provided
+          ? carries(`an ${key} format that is not a string`)
+          : notAFormatSentence(place, key));
+      }
+      try {
+        return { parsed: parseFormat(source.variable, value, check) };
+      } catch (error) {
+        if (!(error instanceof Error)) throw error;
+        return refuse(provided ? "instrument" : "document", `settings-${key}`, sayForwarded(`${key} ${error.message}`, place));
+      }
+    };
+    const active = flagFormat("active");
+    if ("refuses" in active) return active;
+    const inactive = flagFormat("inactive");
+    if ("refuses" in inactive) return inactive;
     let rawFormats: Record<string, string> | undefined;
     const formats = settings.formats;
     if (formats !== undefined) {
@@ -366,6 +400,8 @@ function settingsFor(
     return {
       values: {
         ...(parsed === undefined ? {} : { parsed }),
+        ...(active.parsed === undefined ? {} : { active: active.parsed }),
+        ...(inactive.parsed === undefined ? {} : { inactive: inactive.parsed }),
         ...(style === undefined ? {} : { style }),
         ...(label === undefined ? {} : { label }),
         ...(fill === undefined ? {} : { fill }),
@@ -401,12 +437,20 @@ function settingsFor(
     overFour = read.overFour;
   }
 
-  // Every state's format, parsed: the top level's written one or the declaration's default, and each
+  // Every state's formats, parsed: the top level's written one or the declaration's default, and each
   // threshold's own where it wrote one, else the top level's (design D8's "an instrument's formats").
+  // A state's two flag formats are the two keys only where that state writes them: `settingsFor`
+  // copies no key down, so the layering above supplies the top level's (design D1).
   const defaultParsed = parseFormat(source.variable, declaration.defaultFormat, check);
   const topParsed = top.values.parsed ?? defaultParsed;
-  const states: Parsed[] = [topParsed,
-    ...(honoured ?? []).map(threshold => threshold.settings.parsed ?? topParsed)];
+  const stateOf = (settings: ParsedSettings): StateFormats => ({
+    format: settings.parsed ?? topParsed,
+    ...(settings.active === undefined ? {} : { active: settings.active }),
+    ...(settings.inactive === undefined ? {} : { inactive: settings.inactive }),
+  });
+  const stateList: StateFormats[] = [stateOf(top.values), ...(honoured ?? []).map(threshold => stateOf(threshold.settings))];
+  // Every format of every state, in the one order each instrument-wide reader walks (design D4, D7).
+  const states = stateFormats(stateList);
   const inspected = inspectFormats(states, source.variable);
   // The extensions an instrument's formats name, read from the names and not the inspector's answer:
   // an answer that refuses still names them, and the join keys on them (design D8, D12).
@@ -524,6 +568,32 @@ function settingsFor(
       },
     });
   }
+  // The instrument's flag, settled here once from the declarations in hand, and only where the
+  // instrument writes a key: the first name its formats write, in the inspector's order, whose
+  // variable its extension now declares boolean. The binding renders from that name and never works
+  // the flag out again, so the flag the check accepted is the flag the pick reads (design D4, D5
+  // steps 4 and 5). Both refusals take `channel`, because each turns on what a named variable is.
+  const writtenKeys = new Set(statesWithKeys.flatMap(state => [...state.keys]));
+  const flagKey = writtenKeys.has("active") ? "active" as const
+    : writtenKeys.has("inactive") ? "inactive" as const
+    : undefined;
+  let flag: string | undefined;
+  if (flagKey !== undefined) {
+    const flags: string[] = [];
+    for (const name of inspected.names) {
+      const answer = source.variable(name);
+      if (answer.kind !== "known" || answer.variable.isBoolean?.() !== true) continue;
+      flags.push(name);
+      if (flags.length === 2) break;
+    }
+    if (flags.length === 0) {
+      return refuse(channel, `settings-${flagKey}`,
+        sayPossessive(`${flagKey} needs a flag, and no variable its formats name is one`));
+    }
+    if (flags.length > 1) return refuse(channel, "second-flag", `${subject} names two flags: $${flags[1]}`);
+    flag = flags[0];
+  }
+
   const { keys: _keys, rawFormats: _raw, ...topSettings } = top.values;
   return {
     settings: {
@@ -531,6 +601,7 @@ function settingsFor(
       parsed: topParsed,
       ...(topKinds.formats === undefined ? {} : { formats: topKinds.formats }),
       ...(honoured === undefined ? {} : { thresholds: boundThresholds }),
+      ...(flag === undefined ? {} : { flag }),
     },
     ...(overFour === undefined ? {} : { overFour }),
   };

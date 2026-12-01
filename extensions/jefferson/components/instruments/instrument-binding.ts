@@ -38,7 +38,7 @@ export interface BoundInstrument extends Instrument {
 }
 
 /** One settings object, the top level's or a threshold's: what the document wrote, and nothing more. */
-export type InstrumentSettings = Omit<ConfiguredInstrument, "thresholds">;
+export type InstrumentSettings = Omit<ConfiguredInstrument, "thresholds" | "flag">;
 
 /**
  * What the document wrote for one instrument: the top level's settings, and the honoured threshold
@@ -48,12 +48,22 @@ export type InstrumentSettings = Omit<ConfiguredInstrument, "thresholds">;
 export interface ConfiguredInstrument {
   /** The state's format, parsed by the read; absent means the declaration's default format. */
   parsed?: Parsed;
+  /** The state's format while the instrument's flag last reported true, parsed by the read. */
+  active?: Parsed;
+  /** The state's format while the instrument's flag last reported false, parsed by the read. */
+  inactive?: Parsed;
   style?: ThemeStyle;
   label?: string;
   /** A composed variable's configured kind texts, parsed by the read against that set's values. */
   formats?: Record<string, FormatSegment[]>;
   /** The top-level fill after validation, layered on the style for the bar's filled columns. */
   fill?: ThemeStyle;
+  /**
+   * The one flag the settings check accepted, by full name, settled once at the read or the join from
+   * the declarations in hand (design D4). Absent means the instrument writes neither key, or writes
+   * one only where the reader drops it, so nothing picks.
+   */
+  flag?: string;
   /**
    * The reader's honoured list, stored as it is: sorted ascending, at most four, none above 100.
    * Absent means the defaults, and an empty list means no threshold at all (design DEC-2).

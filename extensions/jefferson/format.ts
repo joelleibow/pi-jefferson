@@ -760,6 +760,30 @@ export type FormatInspection =
   | { readonly refused: "second-bar" | "second-composed"; readonly second: string };
 
 /**
+ * One state's three formats: the text it renders, and the two a reported flag's value picks instead.
+ * A state is the top level or one honoured threshold layered on it (design D1). The shape is the same
+ * whether the formats are parsed or bound, so the record that names them and the walk over them have
+ * one home.
+ */
+export interface StateFormats<F = Parsed> {
+  readonly format: F;
+  readonly active?: F;
+  readonly inactive?: F;
+}
+
+/**
+ * The formats an instrument-wide reader walks, in the one order every such reader takes: the state
+ * list as it stands, and within each state `format`, then `active`, then `inactive`. The inspector
+ * and every reader of `names`, `bar` and `pending` read this list, so which formats an instrument
+ * answers for is stated once (design D4, D7).
+ */
+export function stateFormats<F>(states: readonly StateFormats<F>[]): F[] {
+  return states.flatMap(state => [state.format,
+    ...(state.active === undefined ? [] : [state.active]),
+    ...(state.inactive === undefined ? [] : [state.inactive])]);
+}
+
+/**
  * The one inspector over an instrument's formats: every name they write, the one bar variable, and
  * the composed variable among them — or a second of either. It is the single home of "the formats
  * name a variable", and every rule that turns on that question reads it (design D8).

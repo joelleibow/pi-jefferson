@@ -140,7 +140,7 @@ them.
 
 ## 3. The settings surface reads the two keys, refuses them, and settles the one flag (D1, D4, D5, D7's read-side readers)
 
-- [ ] 3.1 `tests/format.test.ts`: hand `stateFormats(...)` of a state list to `inspectFormats`.
+- [x] 3.1 `tests/format.test.ts`: hand `stateFormats(...)` of a state list to `inspectFormats`.
   Add `stateFormats` to the file's import from `format.ts` (`:7-10`). Write two inspector-level tests.
   Both are new, not spike ports, and they differ from 3.7's document-level `J6` and `J7`.
   - `J6 the inspector counts a second bar across a state's formats` (red → green): over the file's
@@ -160,7 +160,7 @@ them.
   `SyntaxError …does not provide an export named 'stateFormats'`, and the whole file reports one
   failure). After 3.2 both tests pass. Then show each failing at its own assertion by removing `active`
   from `stateFormats`' walk, and restore it.
-- [ ] 3.2 `extensions/jefferson/format.ts`: add the exported type `StateFormats<F = Parsed>` and the
+- [x] 3.2 `extensions/jefferson/format.ts`: add the exported type `StateFormats<F = Parsed>` and the
   function `stateFormats<F>(states)`, beside `inspectFormats` whose input order it fixes, in D4's order:
   the top level first, then each honoured threshold from the lowest `activeAt`, and within each state
   `format`, then `active`, then `inactive`. `inspectFormats`' own signature does not change. The
@@ -171,17 +171,17 @@ them.
   - the existing inspector tests (`tests/format.test.ts:1048-1059`).
 
   That order gets no second home.
-- [ ] 3.3 `tests/jefferson.test.ts`: `format.ts`'s pinned export list gains `stateFormats`. The pin is
+- [x] 3.3 `tests/jefferson.test.ts`: `format.ts`'s pinned export list gains `stateFormats`. The pin is
   what fails first: `redgreen-derek.md` Gaps 1, measured — `every shipped file's exported keys are
   pinned…` → `AssertionError: ../extensions/jefferson/format.ts` before the line is added. Verify:
   `pnpm test` red before the line, green after; one line.
-- [ ] 3.4 `extensions/jefferson/components/instruments/instrument-binding.ts`: `ConfiguredInstrument`
+- [x] 3.4 `extensions/jefferson/components/instruments/instrument-binding.ts`: `ConfiguredInstrument`
   gains `active?: Parsed`, `inactive?: Parsed` and `flag?: string`; `InstrumentSettings` becomes
   `Omit<ConfiguredInstrument, "thresholds" | "flag">`, because the flag belongs to the instrument and
   not to a state; `SettingsOutcome`'s settings arm is typed `ConfiguredInstrument`, which is what it now
   carries. Test: none of its own — a type-only change, verified by `pnpm typecheck` and by 3.10 writing
   `flag` and group 4 reading it.
-- [ ] 3.5 `tests/configuration.test.ts`: the values, one test each. `redgreen I2` (red → green):
+- [x] 3.5 `tests/configuration.test.ts`: the values, one test each. `redgreen I2` (red → green):
   `"inactive": "idle · $recallIds"` is refused, and `configuration.warning` contains `("model"'s
   inactive format names a variable Jefferson does not provide: "$recallIds")`. `redgreen I3` (red →
   green): a provided instrument that opted in with `"inactive": {"fg": "warning"}` is refused alone,
@@ -195,7 +195,7 @@ them.
   are checked (living "Every value inside a threshold is checked as a top-level value is"). Boundary: a
   settings object, a non-string on a provided instrument, a number where a format belongs, a threshold
   the reader drops.
-- [ ] 3.6 `extensions/jefferson/configuration.ts`: `values()` parses `active` and `inactive` with
+- [x] 3.6 `extensions/jefferson/configuration.ts`: `values()` parses `active` and `inactive` with
   `parseFormat` and the same foreground check it builds for `format`, for the top level and for every
   threshold written, honoured or not, before the key policy. Add the kinds `settings-active` and
   `settings-inactive` with D5's three sentences each — not a string: `notAFormatSentence(place, key)`
@@ -213,7 +213,7 @@ them.
   (`configuration.ts:180`). They reach `ConfiguredInstrument` through the spreads that already carry
   `parsed`'s neighbours: `...rest` for a threshold (`:517`) and `...topSettings` for the top level
   (`:527`). The top level's two keys are not copied into a threshold's settings (D1).
-- [ ] 3.7 `tests/configuration.test.ts`: the tests the widened state list turns green, all red → green
+- [x] 3.7 `tests/configuration.test.ts`: the tests the widened state list turns green, all red → green
   at 3.8. `redgreen Q4` (red → green): a provider variable misnamed in `active` (`$taiknr.recallIdz`)
   takes today's `unknown-provider-name` sentence, so `providerNameFault` spans a state's `active`.
   `redgreen J6` (red → green), the document-level read: `context` with the format
@@ -237,7 +237,7 @@ them.
   Boundary: a misnamed name in a state's key rather than in the format, a second bar and a second
   composed variable across states rather than inside one format, a bar and an extension's namespace
   named only in a state's key.
-- [ ] 3.8 `extensions/jefferson/configuration.ts`: build the state list as `StateFormats[]` and compute
+- [x] 3.8 `extensions/jefferson/configuration.ts`: build the state list as `StateFormats[]` and compute
   `drawsBar`, `pending`, `namespaces`, `providerNameFault` and the inspector's input over
   `stateFormats(...)` of it, so an extension named only in a state's key still wraps the instrument
   against its faults and a `$bar` a state draws still makes `thresholds` and `fill` acceptable.
@@ -252,7 +252,7 @@ them.
   Shown catching a mistake: narrow any one of these readers to the states' `format` alone and its test
   fails; restore it and the test passes. This was measured for `drawsBar`, `pending`, `namespaces` and
   `providerNameFault`.
-- [ ] 3.9 `tests/configuration.test.ts`: the refusals the flag check makes, one test each. Red → green,
+- [x] 3.9 `tests/configuration.test.ts`: the refusals the flag check makes, one test each. Red → green,
   step 4's proofs: `G1` (`path` with `active`), `G2` (`llm` with `$model` and `active`), `G4`
   (`inactive` beside `$model`) and `F5` (a composed variable names no flag) each assert that
   `configuration.warning` contains its sentence — `(instrument "path"'s active needs a flag, and no
@@ -272,7 +272,7 @@ them.
   (a definition writing the two keys and no `format` is rejected, naming the missing `format`).
   Boundary: neither key written, one key written, the same flag named twice, two different flags, a
   threshold the reader drops.
-- [ ] 3.10 `extensions/jefferson/configuration.ts`: run the flag check in `settingsFor`. Steps 4 and 5
+- [x] 3.10 `extensions/jefferson/configuration.ts`: run the flag check in `settingsFor`. Steps 4 and 5
   run in `settingsFor` after the provider-name check and the `formats` checks, just before the settings
   are returned: step 4, the instrument names a flag, on `channel`, naming `active` where any honoured
   state writes it and `inactive` otherwise; step 5, at most one flag, on `channel`, with `second-flag`'s
@@ -281,7 +281,7 @@ them.
   2 stay in `values()` (3.6). Steps 4 and 5 read the top level and the honoured thresholds only. Write
   the settled name as `ConfiguredInstrument.flag`, a `string` set only where step 4 runs, so the bind
   reads that name and never re-derives it.
-- [ ] 3.11 Group check: `pnpm typecheck` clean and `pnpm test` green.
+- [x] 3.11 Group check: `pnpm typecheck` clean and `pnpm test` green.
 
 ## 4. The binding: three formats per state, and one pick per sample (D2, D6, D7's bind-side readers)
 

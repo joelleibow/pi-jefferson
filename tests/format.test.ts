@@ -5,8 +5,8 @@ import type { Theme, ThemeStyle } from "@earendil-works/pi-coding-agent";
 import { parseColor, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 
 import {
-  foregroundCheck, inspectFormats, parseFormat, parsePlain, providerNameFault, resolveFormat, resolvePlain, validateStyle,
-  type FormatSegment,
+  foregroundCheck, inspectFormats, parseFormat, parsePlain, providerNameFault, resolveFormat, resolvePlain, stateFormats,
+  validateStyle, type FormatSegment,
 } from "../extensions/jefferson/format.ts";
 import type { InstrumentDeclaration } from "../extensions/jefferson/components/instruments/instrument.ts";
 import type { InternalVariable, VariableLookup } from "../extensions/jefferson/components/variables/variable.ts";
@@ -1053,6 +1053,29 @@ test("the inspector reports a second bar as a refusal and quotes the second call
   const threshold = parseFormat(set, "$contextPercent $bar(contextTokens)", fgCheck);
   const answer = inspectFormats([top, threshold], set);
   assert.deepEqual(answer, { refused: "second-bar", second: "$bar(contextTokens)" });
+});
+
+test("J6 the inspector counts a second bar across a state's formats", () => {
+  // A second bar across the two states: the instrument has one bar variable whatever state's text
+  // renders, so a bar in `active` beside one in `format` is the same fault (design D7).
+  const answer = inspectFormats(stateFormats([{
+    format: parseFormat(set, "$contextPercent $bar(contextPercent)", fgCheck),
+    active: parseFormat(set, "$bar(contextTokens)", fgCheck),
+  }]), set);
+  assert.deepEqual(answer, { refused: "second-bar", second: "$bar(contextTokens)" });
+});
+
+test("J7 the inspector counts a second composed variable across a state's formats", () => {
+  // A second composed variable across the two states, counted as the two inside one format are:
+  // the instrument composes one variable whatever state's text renders (design D7).
+  const lookup = providerLookup({
+    state: { composed: { select: () => "busy", values: {}, formats: { busy: "Working" } } },
+  });
+  const answer = inspectFormats(stateFormats([{
+    format: parseFormat(lookup, "$notice", fgCheck),
+    active: parseFormat(lookup, "$taiknr.state", fgCheck),
+  }]), lookup);
+  assert.deepEqual(answer, { refused: "second-composed", second: "$taiknr.state" });
 });
 
 test("the inspector names the composed variable a format writes", () => {
