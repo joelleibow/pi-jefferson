@@ -915,15 +915,19 @@ test("a spacer pushes the next instrument to the row's edge with empty columns",
   const agentDir = useTempAgentDir(t);
   writeAgentDocument(agentDir, {
     instruments: { model: { label: "" }, thinking: { label: "" } },
-    rows: [[{ instrument: "model" }, { instrument: "spacer" }, { instrument: "thinking", align: "right" }]],
+    rows: [[{ instrument: "model" }, { instrument: "spacer" }, { instrument: "thinking" }]],
   });
-  const session = await harness().start();
-  const line = stripTerminalSequences(session.lines(80)[0] ?? "");
+  const session = await harness().start({ model: { provider: "anthropic", id: "claude-opus-4" }, thinkingLevel: "high" });
+
+  // Both texts are left-aligned, so only the spacer's fill puts thinking at the row's last column:
+  // without it the spare columns would go to thinking, the last left-aligned instrument with text.
+  const [modelText, thinkingText] = ["anthropic/claude-opus-4", "High"];
+  const line = session.lines(80)[0] ?? "";
   assert.equal(visibleWidth(line), 80);
-  const [left, right] = [line.trimEnd().split(/ {2,}/)[0] ?? "", line.trimStart().split(/ {2,}/).at(-1) ?? ""];
-  assert.ok(line.startsWith(left) && line.endsWith(right), "model sits at the left edge and thinking at the right");
-  assert.equal(line.slice(left.length, 80 - right.length).trim(), "", "the spacer's columns are empty");
-  assert.ok(80 - left.length - right.length > 40, "the spacer took the row's spare columns");
+  assert.equal(
+    stripTerminalSequences(line),
+    modelText + " ".repeat(80 - visibleWidth(modelText) - visibleWidth(thinkingText)) + thinkingText,
+  );
 });
 
 test("a bar takes only what its own cell leaves, and draws nothing with no room", async (t) => {

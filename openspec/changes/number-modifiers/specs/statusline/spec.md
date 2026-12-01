@@ -8,7 +8,7 @@ By default a row's instrument MUST take the width its content needs, except a `b
 a `$bar(name)` instrument, which MUST fill and share the spare columns, the remainder to the earliest.
 With none, they go to the last left-aligned non-empty instrument, else the first non-empty one, else
 the first, even when empty; an empty instrument MUST otherwise take none. The joint MUST give way
-before any content does. Source: council M9, rulings R15.
+before any content does. Source: `2026-11-29-shared-variables` M9; `owner-rulings.md` R15.
 
 #### Scenario: The default gives each cell what its content needs
 
@@ -292,6 +292,51 @@ dependency. Source: the archived `2026-11-29-shared-variables` change, M9.
 - **WHEN** the package's manifest is inspected
 - **THEN** the dependency the string mutations come from is `lodash-es`, and the manifest declares no
   dependency this change adds
+
+### Requirement: A shipped instrument's default label renders as a configured label does
+
+Every shipped instrument that displays a datum MUST declare a default label and render it as literal
+text in front of the format that binds, configured or default, with the one gap, so `format: ""`
+renders the label alone. `blank` MUST declare no default label. A configured `label` replaces it and
+`""` removes it, as "An instrument's label is placed in front of its format" states.
+
+#### Scenario: The default label in front of the default format
+
+- **WHEN** a shipped instrument declares a default label, nothing configures it, and its data are known
+- **THEN** the cell renders the default label, one gap, then the default format's text
+
+#### Scenario: The default label in front of a configured format
+
+- **WHEN** `path` is configured with the format `$path!` and no label, and its data are known
+- **THEN** the cell renders `Path:`, one gap, then `pi-jefferson!`
+
+#### Scenario: An empty format leaves the default label alone
+
+- **WHEN** `context` is configured with `format: ""` and no label, and its data are known
+- **THEN** the cell renders `Context:` and nothing else
+
+#### Scenario: No label over an absent datum
+
+- **WHEN** an instrument declares a default label and a datum, its format names that datum, and the
+  store reads it as unknown
+- **THEN** the cell renders nothing, with no default label and no gap
+
+#### Scenario: The thinking default is the template
+
+- **WHEN** `thinking` is configured with nothing and the level is `high`
+- **THEN** the cell renders `Thinking: High`, the default label `Thinking:`, one gap, then the level
+
+#### Scenario: blank has no default label
+
+- **WHEN** a cell holds `blank` and nothing configures its label
+- **THEN** the cell renders `blank`'s placeholder text with no label, and `blank` configured with the
+  format `""` and no label renders nothing, not a lone label
+
+#### Scenario: Every datum-showing instrument has a default label
+
+- **WHEN** the shipped instruments are inspected
+- **THEN** each one that displays a datum declares a default label, so a new instrument added for a
+  datum arrives with one
 
 ## ADDED Requirements
 
@@ -1163,7 +1208,7 @@ instrument an unknown or refused name renders. Source: `owner-rulings.md` R15.
 
 #### Scenario: A spacer between two instruments
 
-- **WHEN** a row of `model`, `spacer` and a right-aligned `thinking` renders at 80 columns
+- **WHEN** a row of `model`, `spacer` and `thinking`, each left-aligned, renders at 80 columns
 - **THEN** `model` sits at the left edge, `thinking` ends at the right edge, and every column between
   them is empty
 

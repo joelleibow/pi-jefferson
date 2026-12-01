@@ -86,6 +86,7 @@ ruling's words.
 | `tests/number-format.test.ts` | new | The formatter's own proof: one case per modifier and per scaling path, explicit locales, code points asserted. |
 | `tests/format.test.ts` | modified | The table, the refusals, the chain by kind, forms, literal text, the timed piece, and a format that writes a number modifier rendering the same text at width 0 and at width 200. |
 | `tests/configuration.test.ts` | modified | The `locale` acceptances and rejections, the provider-variable cases, the one machine-default case in a child process of its own (M10), an instrument held for a namespace and bound at the join rendering in the document's locale, and a chain waiting on a registration read as the number modifier once the namespace lands (C6). |
+| `components/instruments/spacer.ts` | new | The `spacer` declaration, joined to `SHIPPED` in `shipped.ts` (R15; `tasks.md` 7.0). |
 | `tests/fixtures/machine-locale.ts` | new | The child process the machine-default case spawns: a binding built with no locale argument, so the platform's default decides (D5, D13). `node --test` does not collect it, because it is not a `*.test.ts` file, and `pnpm typecheck` checks it. |
 | `tests/registration.test.ts` | modified | Which variables are Booleans, including a boolean field a later registration declares. The four existing `adaptProvidedVariables` calls (`:2265`, `:2281`, `:2381`, `:3280`) pass the new reader. |
 | `tests/jefferson.test.ts` | modified | The export-surface pin gains the new file's exact keys, and each number modifier is one entry of `format.ts`'s table, held by no other file, and `number-format.ts` joins the files A60 holds to importing nothing of this package. |
@@ -126,7 +127,7 @@ the field-type declaration from `data/field-value.ts`, as it already imports `Re
 and handed to the binding there, and the `Configuration` `startup.ts` destructures carries none (D5);
 and the field store reaches the adapter as a closure from the listener that file already composes
 (`startup.ts:51-57`). Also untouched:
-`registration.ts`, which takes no new dependency and answers no field type (D4); `shipped.ts`,
+`registration.ts`, which takes no new dependency and answers no field type (D4);
 `footer-setup.ts`, `components/row/`, `components/visuals/`, `data/notice.ts`, every datum group under
 `components/variables/`, `package.json`, `tsconfig.json`, the export `pi-jefferson/instruments`, and the
 layout spec.

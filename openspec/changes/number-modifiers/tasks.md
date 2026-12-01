@@ -541,7 +541,7 @@ None. Nothing in this change removes a file.
   spacer pushes the next instrument to the row's edge with empty columns" plus the export pin row;
   first red was `jefferson.default.spacer` missing from the shipped names and the row's spare columns
   holding `blank`'s placeholder. The spelled-once guard skips an empty format, which has no words to
-  spell. Docs: `docs/instruments.md`, `docs/configuration.md`.
+  spell.
 
 ## 8. Joel's live observation
 
@@ -549,7 +549,8 @@ None. Nothing in this change removes a file.
   reads `117,986` and `|compact` reads `118K`; `$taiknr.rewriteDollars|accounting` reads in parentheses
   while taiknr's rewrite figure is negative (-0.0973 reads `(0.10)`, R2); a document `locale` of
   `de-DE` reads German, and his formats that write no number modifier read exactly as they do today; a
-  flag whose text is `deciding` still shows `deciding` and not `1`, and its bar still draws. This task is
+  flag whose text is `deciding` still shows `deciding` and not `1`, and its bar still draws; and a row of
+  `model`, `spacer` and `thinking` shows `thinking` at the right edge with empty columns between. This task is
   his, and this list's writer never ticks it: the conductor ticks it with his observation in his own
   words.
 
@@ -683,6 +684,7 @@ the code.
 | A top-level locale overrides the machine's › A tag written in lower case | 4.3 | C2 |
 | A top-level locale overrides the machine's › A project's document | 4.3 | C4 |
 | A top-level locale overrides the machine's › No override | 4.2 | C10 |
+| A shipped instrument's default label renders as a configured label does › Every datum-showing instrument has a default label | 7.0 | the twelve shipped declarations own their names, defaults and foundational options |
 | Jefferson ships spacer, an instrument that fills and draws nothing › A spacer between two instruments | 7.0 | spacer row test |
 | Jefferson ships spacer, an instrument that fills and draws nothing › A spacer reads nothing | 7.0 | spacer instrument test |
 | Jefferson ships spacer, an instrument that fills and draws nothing › A mistyped name still shows | 7.0 | registration.test.ts placeholder tests, unedited |
