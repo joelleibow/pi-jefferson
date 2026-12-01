@@ -761,13 +761,14 @@ function recallVariables(state: {
   reported: () => boolean | undefined;
   pct?: () => number;
 }): Readonly<Record<string, InternalVariable>> {
+  const { reported, pct } = state;
   return {
     recallRunning: {
-      text: () => state.reported() === undefined ? undefined : state.reported() === true ? "deciding" : "idle",
+      text: () => reported() === undefined ? undefined : reported() === true ? "deciding" : "idle",
       isBoolean: () => true,
-      booleanValue: state.reported,
+      booleanValue: reported,
     },
-    ...(state.pct === undefined ? {} : { pct: { text: () => `${state.pct!()}%`, number: () => state.pct!() } }),
+    ...(pct === undefined ? {} : { pct: { text: () => `${pct()}%`, number: pct } }),
   };
 }
 
