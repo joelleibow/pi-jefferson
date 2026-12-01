@@ -2293,7 +2293,7 @@ test("F2 a flag a provider gives no number", async (t) => {
 
   const agentDir = useTempAgentDir(t);
   writeAgentDocument(agentDir, {
-    instruments: { llm: { label: "", format: "$ext.working", active: "busy", inactive: "resting" } },
+    instruments: { llm: { label: "", format: "$ext.working", active: "busy", inactive: "at rest" } },
     rows: [[{ instrument: "llm" }]],
   });
   const h = harness();
@@ -2307,7 +2307,7 @@ test("F2 a flag a provider gives no number", async (t) => {
   const session = await h.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
   assert.equal(line(session), "busy");
   h.events.emit("jefferson:update", { extension: "ext", field: "working", value: false });
-  assert.equal(line(session), "resting");
+  assert.equal(line(session), "at rest");
   await settle();
   assert.deepEqual(session.notified, []);
 });
@@ -4161,8 +4161,10 @@ test("G5 a definition held for a provider's registration, in either load order",
 });
 
 test("M1 a declaration that opts in renders the format the flag picks", async (t) => {
-  const { session } = await documentSession(t, {
-    instruments: { "taiknr.usage": { label: "Recall:", active: "deciding", inactive: "idle" } },
+  // Neither of the user's two formats is a word the provider writes, so the row can only render
+  // them by the pick, and the second report moves it to the other one.
+  const { session, h } = await documentSession(t, {
+    instruments: { "taiknr.usage": { label: "Recall:", active: "on call", inactive: "round over" } },
     rows: [[{ instrument: "taiknr.usage" }]],
   }, events => {
     events.emit("jefferson:registration", {
@@ -4173,7 +4175,9 @@ test("M1 a declaration that opts in renders the format the flag picks", async (t
     });
     events.emit("jefferson:update", recallReport(true));
   });
-  assert.deepEqual(lines(session), ["Recall: deciding"]);
+  assert.deepEqual(lines(session), ["Recall: on call"]);
+  h.events.emit("jefferson:update", recallReport(false));
+  assert.deepEqual(lines(session), ["Recall: round over"]);
   await settle();
   assert.deepEqual(session.notified, []);
 });

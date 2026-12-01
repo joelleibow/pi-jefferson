@@ -3319,6 +3319,7 @@ test("G2 a document's own definition naming no extension's variable", () => {
   const { configuration } = read({ instruments: { llm: { format: "$model", active: "working" } }, rows: row("llm") });
   assert.ok((configuration.warning ?? "").includes(
     '(instrument "llm"\'s active needs a flag, and no variable its formats name is one)'), configuration.warning ?? "");
+  assert.equal(shown(configuration), placeholder());
 });
 
 test("G4 a key written beside a variable that is no flag", () => {
@@ -3326,6 +3327,7 @@ test("G4 a key written beside a variable that is no flag", () => {
   const { configuration } = read({ instruments: { model: { inactive: "idle" } }, rows: row("model") });
   assert.ok((configuration.warning ?? "").includes(
     '(instrument "model"\'s inactive needs a flag, and no variable its formats name is one)'), configuration.warning ?? "");
+  assert.equal(shown(configuration), placeholder());
 });
 
 test("F5 a composed variable names no flag", () => {
@@ -3336,6 +3338,7 @@ test("F5 a composed variable names no flag", () => {
   });
   assert.ok((configuration.warning ?? "").includes(
     '(instrument "noticeState"\'s active needs a flag, and no variable its formats name is one)'), configuration.warning ?? "");
+  assert.equal(shown(configuration), placeholder());
 });
 
 test("G3 a provided instrument that names no flag is refused alone", () => {
@@ -3477,19 +3480,21 @@ test("A3 pin: a definition still writes a format, so the two keys never stand in
 
 test("A1 Joel's recall flag: `active` renders while the provider reports true", () => {
   // The spec's own example: label `Recall:`, format `$taiknr.recallRunning`, active `deciding`,
-  // inactive `idle`, taiknr reports true → `Recall: deciding`.
+  // inactive `idle`, taiknr reports true → `Recall: deciding`. The provider words the flag
+  // `flagged`, so the format alone would render that and only the pick renders `deciding`.
   const { configuration, reported } = read(
-    recallDocument({ active: "deciding", inactive: "idle" }), { taiknr: recall(() => true) });
+    recallDocument({ active: "deciding", inactive: "idle" }), { taiknr: recall(() => true, { text: () => "flagged" }) });
   assert.equal(configuration.warning, undefined);
   assert.equal(shown(configuration), "Recall: deciding");
   assert.deepEqual(parts(reported), []);
 });
 
 test("A4 one setting, two rows: the settings belong to the instrument's name", () => {
+  // The provider words the flag `flagged`, so only the pick renders `deciding`.
   const { configuration } = read({
     instruments: { recallState: { label: "Recall:", format: "$taiknr.recallRunning", active: "deciding", inactive: "idle" } },
     rows: [[{ instrument: "recallState" }], [{ instrument: "recallState" }]],
-  }, { taiknr: recall(() => true) });
+  }, { taiknr: recall(() => true, { text: () => "flagged" }) });
   assert.equal(configuration.warning, undefined);
   assert.equal(shown(configuration, seed, 80, 0, 0), "Recall: deciding");
   assert.equal(shown(configuration, seed, 80, 0, 1), "Recall: deciding");
@@ -3563,17 +3568,19 @@ test("C1 the whole text replaces the format", () => {
 });
 
 test("C4 the label still goes in front", () => {
-  // `Recall: idle`, with the one gap.
+  // `Recall: idle`, with the one gap. The provider words the flag `flagged`, so only the pick
+  // renders `idle`.
   const { configuration } = read(
-    recallDocument({ active: "deciding", inactive: "idle" }), { taiknr: recall(() => false) });
+    recallDocument({ active: "deciding", inactive: "idle" }), { taiknr: recall(() => false, { text: () => "flagged" }) });
   assert.equal(shown(configuration), "Recall: idle");
 });
 
 test("C5 the style covers the chosen text", () => {
-  // The instrument's background covers the label and the chosen text.
+  // The instrument's background covers the label and the chosen text, and the provider words the
+  // flag `flagged`, so only the pick renders `deciding`.
   const theme = fakeTheme();
   const { configuration } = read(
-    recallDocument({ active: "deciding", inactive: "idle", style: { bg: "selectedBg" } }), { taiknr: recall(() => true) });
+    recallDocument({ active: "deciding", inactive: "idle", style: { bg: "selectedBg" } }), { taiknr: recall(() => true, { text: () => "flagged" }) });
   const drawn = rendered(configuration);
   assert.ok(drawn.includes(theme.style("deciding", { bg: "selectedBg" })), drawn);
   assert.ok(drawn.includes(theme.style("Recall: ", { bg: "selectedBg" })), drawn);
@@ -3603,13 +3610,14 @@ test("D3 a number is no value", () => {
 });
 
 test("E1 only active written", () => {
-  // `active` while true, the state in force's format while false.
+  // `active` while true, the state in force's format while false. The provider words the flag
+  // `deciding` / `idle`, so the true assertion can only pass by the pick.
   let reported: boolean | undefined = true;
   const { configuration, reported: faults } = read(
-    recallDocument({ active: "deciding" }),
+    recallDocument({ active: "on call" }),
     { taiknr: { variables: { recallRunning: { text: () => reported === true ? "deciding" : "idle", isBoolean: () => true, booleanValue: () => reported } } } });
   assert.equal(configuration.warning, undefined);
-  assert.equal(shown(configuration, { ...seed }), "Recall: deciding");
+  assert.equal(shown(configuration, { ...seed }), "Recall: on call");
   reported = false;
   assert.equal(shown(configuration, { ...seed }), "Recall: idle");
   assert.deepEqual(parts(faults), []);
@@ -3683,9 +3691,10 @@ test("J4 a timed piece in a state", () => {
 });
 
 test("J5 whitespace at a key's edges", () => {
-  // `  idle  ` renders `idle`.
+  // `  idle  ` renders `idle`. The provider words the flag `flagged`, so only the pick renders
+  // `idle`.
   const { configuration } = read(
-    recallDocument({ inactive: "  idle  " }), { taiknr: recall(() => false) });
+    recallDocument({ inactive: "  idle  " }), { taiknr: recall(() => false, { text: () => "flagged" }) });
   assert.equal(shown(configuration), "Recall: idle");
 });
 
