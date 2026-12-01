@@ -94,4 +94,8 @@ of the store. Written that way, A13 fails at "the input changed", `0 !== 1000`.
 
 ## 4. Joel's live check
 
-- [ ] 4.1 **Joel's to observe; the writer never ticks this.** Joel runs the live check on `turn-token-variables` and reports what he saw in his own words. `design.md`'s Migration Plan step 2 holds the setup — a `mktemp -d` project with its own `.pi/pi-jefferson.json`, run with `pi -a`, so `~/.pi/agent/pi-jefferson.json` is never read or edited — and the four observations he watches for. Nothing is archived until he has reported them. The conductor ticks this task with his observation.
+- [x] 4.1 **Joel's to observe; the writer never ticks this.** Joel runs the live check on `turn-token-variables` and reports what he saw in his own words. `design.md`'s Migration Plan step 2 holds the setup — a `mktemp -d` project with its own `.pi/pi-jefferson.json`, run with `pi -a`, so `~/.pi/agent/pi-jefferson.json` is never read or edited — and the four observations he watches for. Nothing is archived until he has reported them. The conductor ticks this task with his observation.
+  Observed 2026-12-01 in Joel's own footer after `/reload` on this branch: "It looks great!!!! Exactly
+  what I wanted to be able to see in my footer as it's doing it's thing." His screenshot shows the turn
+  figures (input 2, output 195, cache read 298K, cache write 678, total 299k) beside the session
+  figures.
