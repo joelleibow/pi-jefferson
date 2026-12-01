@@ -55,7 +55,7 @@ export type ProvidedDeclaration = {
   /** Whether the instrument takes the columns its row leaves. */
   fills?: boolean;
   /** The keys a user may configure beyond format, style and label. */
-  options?: readonly ("formats" | "thresholds" | "fill")[];
+  options?: readonly ("formats" | "thresholds" | "fill" | "active" | "inactive")[];
 };
 
 /**

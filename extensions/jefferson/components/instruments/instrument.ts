@@ -37,4 +37,6 @@ export const FOUNDATIONAL_OPTIONS = Object.freeze(["format", "style", "label"] a
  * constant, read by every shipped declaration, by every definition a document makes
  * (configuration.ts), and by `adaptProvidedDeclaration`'s accepted option names (design D8, D14).
  */
-export const OFFERED_OPTIONS = Object.freeze([...FOUNDATIONAL_OPTIONS, "thresholds", "fill", "formats"] as const);
+export const OFFERED_OPTIONS = Object.freeze([
+  ...FOUNDATIONAL_OPTIONS, "thresholds", "fill", "formats", "active", "inactive",
+] as const);

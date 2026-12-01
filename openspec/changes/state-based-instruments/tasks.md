@@ -80,7 +80,7 @@ them.
 
 ## 1. The two keys are offered, and the two lists are tied (D9)
 
-- [ ] 1.1 In `tests/registration.test.ts`, retire the hard-coded `"formats" | "thresholds" | "fill"` at
+- [x] 1.1 In `tests/registration.test.ts`, retire the hard-coded `"formats" | "thresholds" | "fill"` at
   `:2327` in favour of `NonNullable<ProvidedDeclaration["options"]>[number]`, and add D9's tie verbatim
   above `usageProvider`: `Offered`, `Declared`, `Same`, and `const tied: Same<Offered, Declared> = true;
   void tied;`. Add no import declaration: `FOUNDATIONAL_OPTIONS` and `OFFERED_OPTIONS` join the file's
@@ -91,18 +91,18 @@ them.
   both → `tsc --noEmit`, no output. Boundary: each list widened alone, in either direction; both lists
   unchanged. Verify: `pnpm typecheck` clean with the tie in place and neither list widened, and the
   file's 191 tests pass under `pnpm test`.
-- [ ] 1.2 Add `active` and `inactive` to `OFFERED_OPTIONS` in
+- [x] 1.2 Add `active` and `inactive` to `OFFERED_OPTIONS` in
   `extensions/jefferson/components/instruments/instrument.ts` and to the `options` union in
   `extensions/jefferson/instrument-contract.ts`, in one edit, so 1.1's tie never sees one list without
   the other. Test: 1.1's tie (`redgreen R-N`). Boundary: a provider declaration offering one new key
   and not the other is refused by the existing option check, which this task does not touch. Verify:
   `pnpm typecheck` clean; then widen either list alone, confirm TS2322 at the `tied` line, restore both,
   and confirm clean again — `redgreen-derek.md`'s three D9 measurements.
-- [ ] 1.3 Confirm the two pins `redgreen-derek.md` measured hold with no edit: `tests/instrument.test.ts`
+- [x] 1.3 Confirm the two pins `redgreen-derek.md` measured hold with no edit: `tests/instrument.test.ts`
   `:109`'s `assert.deepEqual(declaration.options, OFFERED_OPTIONS)` and `tests/jefferson.test.ts`
   `:310`'s export-name list for `instrument.ts`, both **pin** (Gaps 2: "measured green with no edit").
   Verify: neither file is changed in this task; `pnpm test` green.
-- [ ] 1.4 Group check: `pnpm typecheck` clean and `pnpm test` green.
+- [x] 1.4 Group check: `pnpm typecheck` clean and `pnpm test` green.
 
 ## 2. The variable model, and the adapter's two members (D3)
 

@@ -25,7 +25,9 @@ import {
   createRegistry, isProvidedName, normalizeName,
 } from "../extensions/jefferson/registration.ts";
 import { readConfiguration } from "../extensions/jefferson/configuration.ts";
-import { DEFAULT_CELL_TEXT } from "../extensions/jefferson/components/instruments/instrument.ts";
+import {
+  DEFAULT_CELL_TEXT, type FOUNDATIONAL_OPTIONS, type OFFERED_OPTIONS,
+} from "../extensions/jefferson/components/instruments/instrument.ts";
 import type {
   ProvidedDeclaration, Registration, ReadingsView, VariableDeclaration,
 } from "../extensions/jefferson/instrument-contract.ts";
@@ -2322,9 +2324,20 @@ test("A57 a throw that escapes while the state is chosen costs one entry", async
   }]);
 });
 
+/**
+ * The keys a provider may opt in to, as Jefferson offers them and as the contract types them: one set.
+ * `tsconfig.json` includes every test source and CI runs `pnpm typecheck`, so widening either list
+ * alone fails here, at the moment one list changes (design D9).
+ */
+type Offered = Exclude<(typeof OFFERED_OPTIONS)[number], (typeof FOUNDATIONAL_OPTIONS)[number]>;
+type Declared = NonNullable<ProvidedDeclaration["options"]>[number];
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+const tied: Same<Offered, Declared> = true;
+void tied;
+
 /** A bar-carrying registration, opting into exactly the options given. */
 function usageProvider(
-  options: ReadonlyArray<"formats" | "thresholds" | "fill"> = [],
+  options: ReadonlyArray<Declared> = [],
   bar: (readings: ReadingsView) => number | null | undefined = () => 50,
 ): Registration<"taiknr"> {
   return {
