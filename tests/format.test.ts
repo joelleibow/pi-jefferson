@@ -1004,6 +1004,23 @@ test("a turn total's number, formatted", () => {
   }), "117,986", "the sum is a name the number table marks");
 });
 
+test("each token count's number is its own count, and each sum's number adds all four", () => {
+  // Four distinct counts in every field, so a number that reads the wrong field or a sum that leaves
+  // one out renders a different string (design D4; statusline "One table lists the variables and
+  // which carry a number").
+  const readings: Readings = {
+    ...seed,
+    totals: { input: 1_001, output: 20_002, cacheRead: 300_003, cacheWrite: 4_000_004, cost: 0 },
+    latestResponseUsage: { input: 5_005, output: 60_006, cacheRead: 700_007, cacheWrite: 8_000_008 },
+  };
+  assert.equal(rendered("tokens",
+    "$inputTokens|group $outputTokens|group $cacheReadTokens|group $cacheWriteTokens|group $totalTokens|group",
+    { readings, locale: "en-US" }), "1,001 20,002 300,003 4,000,004 4,321,010", "the session's");
+  assert.equal(rendered("tokens",
+    "$turnInputTokens|group $turnOutputTokens|group $turnCacheReadTokens|group $turnCacheWriteTokens|group $turnTotalTokens|group",
+    { readings, locale: "en-US" }), "5,005 60,006 700,007 8,000,008 8,765,026", "the latest response's");
+});
+
 test("a turn total times from the latest change among the four counts it adds", () => {
   // The output changed at 10,000 ms and the other three at the store's creation, so the sum counts
   // from the output's change and the input's own piece counts from its own.

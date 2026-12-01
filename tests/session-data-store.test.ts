@@ -909,6 +909,37 @@ test("each turn count is stamped by its own change alone", () => {
   const third = store.sample().instants;
   assert.equal(third.turnInputTokens, 1_000, "an unchanged sample keeps the input's instant");
   assert.equal(third.turnOutputTokens, 0, "and the output's");
+
+  timer.move(1_000);
+  host.entries = [...host.entries, assistantEntry("fourth", { input: 20, output: 5, cacheRead: 3, cacheWrite: 0 })];
+  host.leafId = "turn-4";
+  assert.deepEqual(turnInstants(store.sample().instants), [1_000, 0, 3_000, 0], "the cache-read changed alone");
+
+  timer.move(1_000);
+  host.entries = [...host.entries, assistantEntry("fifth", { input: 20, output: 5, cacheRead: 3, cacheWrite: 4 })];
+  host.leafId = "turn-5";
+  assert.deepEqual(turnInstants(store.sample().instants), [1_000, 0, 3_000, 4_000], "and then the cache-write alone");
+});
+
+test("each session total is stamped by its own change alone", () => {
+  const timer = clock();
+  const { store, host } = newStore(seed, { now: timer.now, schedule: timer.schedule });
+  const totalInstants = (instants: Instants): number[] =>
+    [instants.inputTokens, instants.outputTokens, instants.cacheReadTokens, instants.cacheWriteTokens, instants.cost];
+  assert.deepEqual(totalInstants(store.sample().instants), [0, 0, 0, 0, 0], "the first sample stamps all five");
+  const steps = [
+    [usage(1, 0, 0, 0, 0, 0), [1_000, 0, 0, 0, 0]],
+    [usage(0, 1, 0, 0, 0, 0), [1_000, 2_000, 0, 0, 0]],
+    [usage(0, 0, 1, 0, 0, 0), [1_000, 2_000, 3_000, 0, 0]],
+    [usage(0, 0, 0, 1, 0, 0), [1_000, 2_000, 3_000, 4_000, 0]],
+    [usage(0, 0, 0, 0, 0.5, 0), [1_000, 2_000, 3_000, 4_000, 5_000]],
+  ] as const;
+  steps.forEach(([appended, expected], index) => {
+    timer.move(1_000);
+    host.entries = [...host.entries, { type: "usage", usage: appended } as SessionEntry];
+    host.leafId = `turn-${index + 1}`;
+    assert.deepEqual(totalInstants(store.sample().instants), expected, `step ${index + 1} moves one total alone`);
+  });
 });
 
 test("a change to or from unknown stamps all four turn counts", () => {
