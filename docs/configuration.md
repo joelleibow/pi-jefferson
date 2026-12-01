@@ -209,9 +209,7 @@ A threshold above 100 applies at no percentage, and it drops without a warning. 
 
 `activeAt` must be a whole number at or above 0, and two thresholds must not share one. A malformed threshold rejects the configuration file, and so do a `thresholds` value that is not a list, a threshold that is not an object, and a key inside a threshold that the instrument does not take.
 
-`format`, `label` and `style` are the options every instrument takes. An instrument none of whose formats draws a bar takes neither `fill` nor `thresholds`, and one whose formats name no flag takes neither `active` nor `inactive`, so such a key is refused: the configuration file is rejected for one of Jefferson's instruments, and that instrument alone is refused for an extension's.
-
-A flag is another extension's variable, so a refusal of `active` or `inactive` takes the channel every check on a named variable takes. For one of Jefferson's instruments whose formats name no extension's variable, the configuration file is rejected; where they name one, that instrument alone is refused, its rows render `blank`, and one warning names it and the key, or the second flag.
+`format`, `label` and `style` are the options every instrument takes. An instrument none of whose formats draws a bar takes neither `fill` nor `thresholds`, so such a key is refused: the configuration file is rejected for one of Jefferson's instruments, and that instrument alone is refused for an extension's.
 
 ### Active and inactive
 
@@ -241,7 +239,7 @@ Either key alone is enough. Write only `active`, and the instrument renders `for
 
 The format the flag picks is the instrument's whole text: no part of `format` renders beside it, so anything you want in both states is written in both, or kept in `format` for a state whose key you do not write. `label` and `style` cover it as they cover `format`. A threshold may set either key, and one it leaves out comes from the top level.
 
-An instrument answers to one flag. A key written for an instrument whose formats name no flag is refused, and so is a key beside two boolean variables its formats name; the warning names the instrument and the key, or the second flag.
+An instrument answers to one flag. A key written for an instrument whose formats name no flag is refused, and so is a key beside two boolean variables its formats name; the warning names the instrument and the key, or the second flag. A flag is another extension's variable, so for one of Jefferson's instruments these two refusals reject the configuration file only where its formats name no extension's variable; where they name one, that instrument alone is refused and its rows render `blank`.
 
 ### An extension's instrument
 
