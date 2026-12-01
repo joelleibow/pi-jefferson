@@ -3886,30 +3886,28 @@ test("D2 a boolean field a later registration declares applies from the next ren
 test("J8 a composed variable a state names renders its composed text", async (t) => {
   // `Working on 3`, because a state's format composes the composed variable it names: each of a
   // state's three formats is bound as an instrument is, with its own composed choice.
-  const agentDir = useTempAgentDir(t);
-  writeAgentDocument(agentDir, {
+  const { session } = await documentSession(t, {
     instruments: { model: { label: "", format: "$taiknr.working", active: "$taiknr.state" } },
     rows: [[{ instrument: "model" }]],
-  });
-  const h = harness();
-  h.events.emit("jefferson:registration", {
-    extension: "taiknr",
-    fields: { saved: "string", working: "boolean" },
-    variables: {
-      working: { text: (readings: ReadingsView) => readings.working === true ? "working" : "idle" },
-      state: {
-        composed: {
-          select: (readings: ReadingsView) => readings.working === true ? "busy" : "idle",
-          values: { saved: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
-          formats: { busy: "Working on $saved", idle: "Idle" },
+  }, events => {
+    events.emit("jefferson:registration", {
+      extension: "taiknr",
+      fields: { saved: "string", working: "boolean" },
+      variables: {
+        working: { text: (readings: ReadingsView) => readings.working === true ? "working" : "idle" },
+        state: {
+          composed: {
+            select: (readings: ReadingsView) => readings.working === true ? "busy" : "idle",
+            values: { saved: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
+            formats: { busy: "Working on $saved", idle: "Idle" },
+          },
         },
       },
-    },
-    instruments: [],
+      instruments: [],
+    });
+    events.emit("jefferson:update", { extension: "taiknr", field: "working", value: true });
+    events.emit("jefferson:update", { extension: "taiknr", field: "saved", value: "3" });
   });
-  h.events.emit("jefferson:update", { extension: "taiknr", field: "working", value: true });
-  h.events.emit("jefferson:update", { extension: "taiknr", field: "saved", value: "3" });
-  const session = await h.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
   assert.equal(line(session), "Working on 3");
   await settle();
   assert.deepEqual(session.notified, []);
@@ -3919,8 +3917,7 @@ test("a bar only a threshold draws keeps the top level's fallback when choosing 
   // `topLevelFills` stays the top level's `format`'s, and its one reader is this fallback: no text
   // is picked when the state choice throws, so nothing the flag picks can depend on it (design D7).
   const escape = { get then(): never { throw new Error("provider"); } };
-  const agentDir = useTempAgentDir(t);
-  writeAgentDocument(agentDir, {
+  const { session } = await documentSession(t, {
     instruments: {
       model: {
         label: "", format: "$taiknr.saved",
@@ -3928,15 +3925,340 @@ test("a bar only a threshold draws keeps the top level's fallback when choosing 
       },
     },
     rows: [[{ instrument: "model" }, { instrument: "cost" }]],
+  }, events => {
+    events.emit("jefferson:registration", {
+      extension: "taiknr",
+      fields: { saved: "string" },
+      variables: { saved: { text: () => "$4.10", number: () => escape as unknown as number } },
+      instruments: [],
+    });
+    events.emit("jefferson:update", { extension: "taiknr", field: "saved", value: "$4.10" });
   });
+  assert.equal(line(session), "Cost: $0.000");
+});
+
+// ---- State-based instruments: the join sees the registration's own field declarations (D8) -------
+
+/** One session from a document, with what `send` posts made before the read or from after it. */
+async function documentSession(
+  t: { after(fn: () => void): void },
+  document: unknown,
+  send: (events: EventBus) => void,
+  order: "provider-first" | "Jefferson-first" = "provider-first",
+): Promise<{ session: FakeSession; h: Harness }> {
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, document);
   const h = harness();
-  h.events.emit("jefferson:registration", {
+  const options = { model: { provider: "anthropic", id: "claude-opus-4" } };
+  if (order === "provider-first") {
+    send(h.events);
+    return { session: await h.start(options), h };
+  }
+  return { session: await h.start({ ...options, afterSessionStart: () => send(h.events) }), h };
+}
+
+/** Every line the footer drew, without the host's framing. */
+function lines(session: FakeSession, width = 80): string[] {
+  return session.lines(width).map(one => stripTerminalSequences(one).trimEnd());
+}
+
+/** taiknr's registration as a provider posts it: the recall field, its variable, and no instrument. */
+function recallRegistration(): Registration<"taiknr"> {
+  return {
+    extension: "taiknr",
+    fields: { recallRunning: "boolean" },
+    variables: {
+      recallRunning: { text: (readings: ReadingsView) => readings.recallRunning === true ? "deciding" : "idle" },
+    },
+    instruments: [],
+  };
+}
+
+/** One report of taiknr's field, as the provider posts it. */
+function recallReport(value: boolean): { extension: string; field: string; value: boolean } {
+  return { extension: "taiknr", field: "recallRunning", value };
+}
+
+/** The document O1 and O2 share: the user's own words, so a row proves which text rendered. */
+const userWords = {
+  instruments: {
+    recallState: { label: "Recall:", format: "$taiknr.recallRunning", active: "on call", inactive: "round over" },
+  },
+  rows: [[{ instrument: "recallState" }]],
+};
+
+test("O1 the provider's first registration arrives after the read", async (t) => {
+  // The document loads and, from the first report, the row renders the text `active` writes. This
+  // is the check D8's swap fixes: the join sees the fields the registration just declared.
+  const { session } = await documentSession(t, userWords, events => {
+    events.emit("jefferson:registration", recallRegistration());
+    events.emit("jefferson:update", recallReport(true));
+  }, "Jefferson-first");
+  assert.deepEqual(lines(session), ["Recall: on call"]);
+  await settle();
+  assert.deepEqual(session.notified, []);
+});
+
+test("O2 the provider's first registration arrives before the read", async (t) => {
+  // The control, which passes in either statement order because `session_start` drains the held
+  // registration before the read.
+  const { session } = await documentSession(t, userWords, events => {
+    events.emit("jefferson:registration", recallRegistration());
+    events.emit("jefferson:update", recallReport(true));
+  });
+  assert.deepEqual(lines(session), ["Recall: on call"]);
+  await settle();
+  assert.deepEqual(session.notified, []);
+});
+
+test("O3 a boolean field a later registration declares", async (t) => {
+  // Refused alone at the join, because the check judges the declarations in hand and runs once.
+  const { session } = await documentSession(t, {
+    rowGap: 0,
+    instruments: { recall: { label: "", format: "$taiknr.working", active: "busy" } },
+    rows: [[{ instrument: "recall" }], [{ instrument: "model" }]],
+  }, events => {
+    events.emit("jefferson:registration", {
+      extension: "taiknr", variables: { working: { text: () => "working" } }, instruments: [],
+    });
+    events.emit("jefferson:registration", {
+      extension: "taiknr", fields: { working: "boolean" }, instruments: [],
+    });
+  }, "Jefferson-first");
+  assert.deepEqual(lines(session), [placeholder(), "Model: anthropic/claude-opus-4"]);
+  await settle();
+  assert.equal(session.notified.length, 1, JSON.stringify(session.notified));
+  assert.ok(session.notified[0]!.message.includes('"recall"'), session.notified[0]!.message);
+  assert.ok(session.notified[0]!.message.includes("active"), session.notified[0]!.message);
+});
+
+test("O4 a second flag a later registration declares", async (t) => {
+  // The instrument stays accepted, no warning names it, and `busy` renders exactly while `working`'s
+  // latest report is true, whatever `connected` reports: the check judged the declarations in hand.
+  const first: Registration<"taiknr"> = {
+    extension: "taiknr",
+    fields: { working: "boolean" },
+    variables: {
+      connected: { text: (readings: ReadingsView) => readings.connected === true ? "connected-on" : "connected-off" },
+      working: { text: (readings: ReadingsView) => readings.working === true ? "working-on" : "working-off" },
+    },
+    instruments: [],
+  };
+  const { session, h } = await documentSession(t, {
+    instruments: { llm: { label: "", format: "$taiknr.connected $taiknr.working", active: "busy" } },
+    rows: [[{ instrument: "llm" }]],
+  }, events => {
+    events.emit("jefferson:registration", first);
+    events.emit("jefferson:update", { extension: "taiknr", field: "working", value: true });
+  });
+  h.events.emit("jefferson:registration", { extension: "taiknr", fields: { connected: "boolean" }, instruments: [] });
+  h.events.emit("jefferson:update", { extension: "taiknr", field: "connected", value: true });
+  assert.deepEqual(lines(session), ["busy"], "busy renders while working's latest report is true, whatever connected reports");
+  await settle();
+  assert.deepEqual(session.notified, []);
+  h.events.emit("jefferson:update", { extension: "taiknr", field: "working", value: false });
+  assert.deepEqual(lines(session), ["connected-on working-off"],
+    "the format renders once working's latest report is false");
+});
+
+test("O5 a provider that never registers is held and warns once", async (t) => {
+  // The instrument is held, its rows render blank, and one warning names it and the namespace.
+  const { session } = await documentSession(t, {
+    instruments: { recall: { label: "", format: "$model", active: "$taiknr.recallRunning" } },
+    rows: [[{ instrument: "recall" }]],
+  }, () => {});
+  assert.deepEqual(lines(session), [placeholder()]);
+  await settle();
+  assert.equal(session.notified.length, 1, JSON.stringify(session.notified));
+  assert.ok(session.notified[0]!.message.includes('"recall"'), session.notified[0]!.message);
+  assert.ok(session.notified[0]!.message.includes("taiknr"), session.notified[0]!.message);
+  assert.ok(session.notified[0]!.message.includes("has not registered"), session.notified[0]!.message);
+});
+
+test("F4 a number field is no flag, in either load order", async (t) => {
+  // Only that instrument is refused, its rows render blank, one warning names it and `active`, and
+  // the rest of the document renders.
+  const document = {
+    rowGap: 0,
+    instruments: { recall: { label: "", format: "$taiknr.pendingArchive", active: "working" } },
+    rows: [[{ instrument: "recall" }], [{ instrument: "model" }]],
+  };
+  const registration: Registration<"taiknr"> = {
+    extension: "taiknr",
+    fields: { pendingArchive: "number" },
+    variables: { pendingArchive: { text: () => "archived", number: () => 1200 } },
+    instruments: [],
+  };
+  for (const order of ["provider-first", "Jefferson-first"] as const) {
+    const { session } = await documentSession(t, document,
+      events => { events.emit("jefferson:registration", registration); }, order);
+    assert.deepEqual(lines(session), [placeholder(), "Model: anthropic/claude-opus-4"], order);
+    await settle();
+    assert.equal(session.notified.length, 1, `${order}: ${JSON.stringify(session.notified)}`);
+    assert.ok(session.notified[0]!.message.includes('"recall"'), session.notified[0]!.message);
+    assert.ok(session.notified[0]!.message.includes("active"), session.notified[0]!.message);
+  }
+});
+
+test("F6 a field another name reads", async (t) => {
+  // The field's name is the flag, not the variable's: a variable called `state` reading the boolean
+  // field `recallRunning` is no flag, so the document refuses that instrument alone.
+  const adapted = adaptProvidedVariables(
+    "taiknr",
+    { state: { text: () => "working" }, recallRunning: { text: () => "deciding" } },
+    () => ({ recallRunning: true }),
+    () => {},
+    field => field === "recallRunning" ? "boolean" : undefined,
+  );
+  assert.equal(adapted.state!.isBoolean?.(), false, "a variable whose own name is no field is no flag");
+  assert.equal(adapted.recallRunning!.isBoolean?.(), true, "the variable named for the field is the flag");
+
+  const { session } = await documentSession(t, {
+    rowGap: 0,
+    instruments: { recall: { label: "", format: "$taiknr.state", active: "working" } },
+    rows: [[{ instrument: "recall" }], [{ instrument: "model" }]],
+  }, events => {
+    events.emit("jefferson:registration", {
+      extension: "taiknr",
+      fields: { recallRunning: "boolean" },
+      variables: {
+        state: { text: () => "working" },
+        recallRunning: { text: (readings: ReadingsView) => readings.recallRunning === true ? "deciding" : "idle" },
+      },
+      instruments: [],
+    });
+  });
+  assert.deepEqual(lines(session), [placeholder(), "Model: anthropic/claude-opus-4"]);
+  await settle();
+  assert.equal(session.notified.length, 1, JSON.stringify(session.notified));
+  assert.ok(session.notified[0]!.message.includes('"recall"'), session.notified[0]!.message);
+  assert.ok(session.notified[0]!.message.includes("active"), session.notified[0]!.message);
+});
+
+test("G5 a definition held for a provider's registration, in either load order", async (t) => {
+  // Both runs refuse `recall` alone, its rows render blank, one warning names it and `active`, and
+  // the rest of the document renders.
+  const document = {
+    rowGap: 0,
+    instruments: { recall: { label: "", format: "$taiknr.pendingArchive", active: "working" } },
+    rows: [[{ instrument: "recall" }], [{ instrument: "model" }]],
+  };
+  const registration: Registration<"taiknr"> = {
+    extension: "taiknr",
+    fields: { pendingArchive: "number" },
+    variables: { pendingArchive: { text: () => "archived", number: () => 1200 } },
+    instruments: [],
+  };
+  for (const order of ["provider-first", "Jefferson-first"] as const) {
+    const { session } = await documentSession(t, document,
+      events => { events.emit("jefferson:registration", registration); }, order);
+    assert.deepEqual(lines(session), [placeholder(), "Model: anthropic/claude-opus-4"], order);
+    await settle();
+    assert.equal(session.notified.length, 1, `${order}: ${JSON.stringify(session.notified)}`);
+    assert.ok(session.notified[0]!.message.includes('"recall"'), session.notified[0]!.message);
+    assert.ok(session.notified[0]!.message.includes("active"), session.notified[0]!.message);
+  }
+});
+
+test("M1 a declaration that opts in renders the format the flag picks", async (t) => {
+  const { session } = await documentSession(t, {
+    instruments: { "taiknr.usage": { label: "Recall:", active: "deciding", inactive: "idle" } },
+    rows: [[{ instrument: "taiknr.usage" }]],
+  }, events => {
+    events.emit("jefferson:registration", {
+      extension: "taiknr",
+      fields: { recallRunning: "boolean" },
+      variables: { recallRunning: { text: (readings: ReadingsView) => readings.recallRunning === true ? "deciding" : "idle" } },
+      instruments: [{ name: "usage", defaultFormat: "$taiknr.recallRunning", options: ["active", "inactive"] }],
+    });
+    events.emit("jefferson:update", recallReport(true));
+  });
+  assert.deepEqual(lines(session), ["Recall: deciding"]);
+  await settle();
+  assert.deepEqual(session.notified, []);
+});
+
+test("M2 pin: a declaration that does not opt in is refused alone", async (t) => {
+  // Only that instrument is refused, one warning names it and `active`: the offered-key check
+  // preserves its behaviour (design D5 step 3).
+  const { session } = await documentSession(t, {
+    rowGap: 0,
+    instruments: { "taiknr.usage": { label: "", active: "deciding" } },
+    rows: [[{ instrument: "taiknr.usage" }], [{ instrument: "model" }]],
+  }, events => {
+    events.emit("jefferson:registration", {
+      extension: "taiknr",
+      fields: { recallRunning: "boolean" },
+      variables: { recallRunning: { text: (readings: ReadingsView) => readings.recallRunning === true ? "deciding" : "idle" } },
+      instruments: [{ name: "usage", defaultFormat: "$taiknr.recallRunning" }],
+    });
+  });
+  assert.deepEqual(lines(session), [placeholder(), "Model: anthropic/claude-opus-4"]);
+  await settle();
+  assert.equal(session.notified.length, 1, JSON.stringify(session.notified));
+  assert.ok(session.notified[0]!.message.includes('"taiknr.usage"'), session.notified[0]!.message);
+  assert.ok(session.notified[0]!.message.includes("active"), session.notified[0]!.message);
+});
+
+/** The document H1's two runs share: one flag in `format`, another in `active`. */
+const twoFlags = {
+  rowGap: 0,
+  instruments: { recall: { label: "", format: "$taiknr.recallRunning", active: "$taiknr.archiving" } },
+  rows: [[{ instrument: "recall" }], [{ instrument: "model" }]],
+};
+
+/** taiknr's registration with both fields declared boolean, and a variable of each name. */
+function twoFlagsRegistration(): Registration<"taiknr"> {
+  return {
+    extension: "taiknr",
+    fields: { recallRunning: "boolean", archiving: "boolean" },
+    variables: {
+      recallRunning: { text: (readings: ReadingsView) => readings.recallRunning === true ? "deciding" : "idle" },
+      archiving: { text: (readings: ReadingsView) => readings.archiving === true ? "archiving" : "resting" },
+    },
+    instruments: [],
+  };
+}
+
+for (const order of ["provider-first", "Jefferson-first"] as const) {
+  const when = order === "provider-first" ? "registration before the read" : "registration after the read";
+  test(`H1 two flags in one instrument, ${when}`, async (t) => {
+    // Refused alone, and one warning names the second flag: the one-flag limit is the same check in
+    // either load order.
+    const { session } = await documentSession(t, twoFlags,
+      events => { events.emit("jefferson:registration", twoFlagsRegistration()); }, order);
+    assert.deepEqual(lines(session), [placeholder(), "Model: anthropic/claude-opus-4"]);
+    await settle();
+    assert.deepEqual(session.notified, [{
+      message: 'pi-jefferson: instrument "recall" names two flags: $taiknr.archiving', type: "warning",
+    }]);
+  });
+}
+
+test("J7 a second composed variable across the two states is refused alone, after the read", async (t) => {
+  // `$notice` and the composed `$taiknr.state`: refused alone, and one warning names the second.
+  const registration: Registration<"taiknr"> = {
     extension: "taiknr",
     fields: { saved: "string" },
-    variables: { saved: { text: () => "$4.10", number: () => escape as unknown as number } },
+    variables: {
+      state: {
+        composed: {
+          select: () => "busy",
+          values: { saved: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined },
+          formats: { busy: "Working on $saved" },
+        },
+      },
+    },
     instruments: [],
-  });
-  h.events.emit("jefferson:update", { extension: "taiknr", field: "saved", value: "$4.10" });
-  const session = await h.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
-  assert.equal(line(session), "Cost: $0.000");
+  };
+  const { session } = await documentSession(t, {
+    rowGap: 0,
+    instruments: { llm: { label: "", format: "$notice", active: "$taiknr.state" } },
+    rows: [[{ instrument: "llm" }], [{ instrument: "model" }]],
+  }, events => { events.emit("jefferson:registration", registration); }, "Jefferson-first");
+  assert.deepEqual(lines(session), [placeholder(), "Model: anthropic/claude-opus-4"]);
+  await settle();
+  assert.deepEqual(session.notified, [{
+    message: 'pi-jefferson: instrument "llm" names two composed variables: $taiknr.state', type: "warning",
+  }]);
 });

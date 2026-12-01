@@ -381,7 +381,7 @@ them.
 
 ## 5. The join sees the registration's own field declarations (D8, D5's join cases)
 
-- [ ] 5.1 `tests/registration.test.ts`: the tests that read a document, each through `harness()`,
+- [x] 5.1 `tests/registration.test.ts`: the tests that read a document, each through `harness()`,
   `useTempAgentDir` and `writeAgentDocument`, with a registration arriving after the read emitted from
   `afterSessionStart` — never `liveProvider()`, which reads no document (design's `CR3-01`); a second
   registration carries only `fields` and `instruments: []`. Each was red at `78ce638` — the spike's
@@ -422,11 +422,11 @@ them.
   composed variables: $taiknr.state', type: "warning" }])`. Boundary: the read before the
   registration and after it, a field only a later registration declares, a provider that never
   registers, a variable whose name is not the field's.
-- [ ] 5.2 `extensions/jefferson/registration-listener.ts`: move `fields.declare` before
+- [x] 5.2 `extensions/jefferson/registration-listener.ts`: move `fields.declare` before
   `registry.accept`, so the join the registration triggers sees that registration's own field
   declarations. Nothing else in the file changes, and no refusal, fault kind or warning moves: every
   refusal a registration can meet is decided before either statement runs.
-- [ ] 5.3 Group check: `pnpm typecheck` clean and `pnpm test` green. With 5.2 reverted and the rest of
+- [x] 5.3 Group check: `pnpm typecheck` clean and `pnpm test` green. With 5.2 reverted and the rest of
   the change in place, `O1` and `H1`'s after-read run fail. `O1` renders the variable's own text; `H1`
   refuses for no flag instead of naming the second flag. Every other test passes, `O2` among them as the
   control. Restore 5.2 and confirm all green (measured: `pass 68 / fail 2` over the spike's checks plus

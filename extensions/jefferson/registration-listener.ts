@@ -541,8 +541,11 @@ export function createRegistrationListener({ events, registry, faults, fields, r
       faults.record(accepted.refusal);
       return;
     }
-    registry.accept(accepted.extension, accepted.variables, accepted.declarations);
+    // The fields this registration declares are in the store before the registry runs its watches,
+    // because the watch is the configuration's join and it judges every name against the field types
+    // in hand: a field a registration declares must be known to the join it triggers (design D8).
     fields.declare(accepted.extension, accepted.fields);
+    registry.accept(accepted.extension, accepted.variables, accepted.declarations);
     // One repaint, after the registry has run that registration's watches, so the entry a watch
     // filled is the one that render shows (design 9). A refused registration takes none.
     repaint();
