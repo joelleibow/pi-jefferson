@@ -1,4 +1,4 @@
-# 30. What a turn figure counts
+# 31. What a turn figure counts
 
 Date: 2026-12-01
 Status: Accepted. The rulings are Joel's of 2026-12-01, in the `turn-token-variables` change's `owner-rulings.md` (R1–R5), and the decision recorded here is that change's `design.md` (D10).
@@ -34,5 +34,5 @@ Two shapes were on the table. **A** is the main model's one response: final when
 - On a turn that starts a subagent fleet the two diverge by design, and the turn figure reads small beside a session total that has just grown by millions. The alternative showed a number that moved while its turn was still running.
 - While the next response is still arriving, the figure shows the previous one. A reader may take it for the turn in progress, which is the cost of not blanking.
 - A response that reports zeros is a turn: it replaces the figure with four zeros, because a completed response is what a turn figure counts, not a response that succeeded.
-- The five names arrive in 0.20.0, a minor release. An older Jefferson refuses a document that names one, and no session total changes.
+- The five names arrive in 0.21.0, a minor release. An older Jefferson refuses a document that names one, and no session total changes.
 - Reversing this means counting what a turn's tools report into its figure again, with a record that says why a figure is no longer final when the response arrives.

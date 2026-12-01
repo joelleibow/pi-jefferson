@@ -56,7 +56,7 @@ A variable is shared: any instrument's format may name any of them, and no instr
 | `$status` | The statuses other extensions set | No |
 | `$notice` | The notice showing, composed from its kind's text | No |
 
-The five turn variables count the latest assistant response alone, never usage a tool reports, and they keep showing that response until a later one replaces it ([ADR 0030](adr/0030-what-a-turn-figure-counts.md)). The session totals count both, so on a turn that starts subagents they climb and the turn figure does not.
+The five turn variables count the latest assistant response alone, never usage a tool reports, and they keep showing that response until a later one replaces it ([ADR 0031](adr/0031-what-a-turn-figure-counts.md)). The session totals count both, so on a turn that starts subagents they climb and the turn figure does not.
 
 Fourteen carry a number, and that number is what `$bar(name)` draws and what a [number modifier](formats.md#number-modifiers) formats; the other eight show text alone ([The bar](formats.md#the-bar)). `$thinking` and `$notice` own a foreground colour, `$path` has three forms, and `$notice` is composed. An extension provides its own variables under its name, `$taiknr.saved` for taiknr's `saved`, and its documentation lists them.
 
