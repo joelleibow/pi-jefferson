@@ -21,7 +21,7 @@ A variable is `$` and a name, such as `$model`. A name is a run of letters, digi
 
 Every variable is shared. Jefferson's data and each extension's are one set, and any instrument may name any of them: a format on `model` can name the context window's percentage, and a format on `thinking` can name a value another extension provides. **An instrument has no variables of its own.**
 
-- A bare name such as `$model` is Jefferson's. [Instruments](instruments.md#the-shared-variables) lists the seventeen names it provides.
+- A bare name such as `$model` is Jefferson's. [Instruments](instruments.md#the-shared-variables) lists the twenty-two names it provides.
 - A name with one dot is an extension's: `$taiknr.saved` is the variable `saved` of the extension named `taiknr`. That extension's documentation lists its names.
 
 A dot joins a name only when a letter or a digit follows it, so the dot is text when nothing nameable comes after. `on $model.` renders the model and a full stop, and `$model\.x` renders the model and `.x`. A second dot and a name after it is a second namespace, and Jefferson refuses it: a variable carries at most one. `$jefferson.x` is refused too, because a bare name is the only spelling of Jefferson's own.
@@ -32,7 +32,7 @@ An extension may register after your footer first renders. Until it does, an ins
 
 ### The names
 
-Seventeen variables are Jefferson's, and [Instruments](instruments.md#the-shared-variables) lists them with the datum each one shows. Nine of them also carry a number, which is what a [bar](#the-bar) draws and what a [number modifier](#number-modifiers) formats; the other eight show text alone.
+Twenty-two variables are Jefferson's, and [Instruments](instruments.md#the-shared-variables) lists them with the datum each one shows. Fourteen of them also carry a number, which is what a [bar](#the-bar) draws and what a [number modifier](#number-modifiers) formats; the other eight show text alone.
 
 ### Upgrading from an earlier release
 
