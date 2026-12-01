@@ -29,7 +29,7 @@ Each of these is registered as `jefferson.default.<name>`, and a bare name such 
 
 ## The shared variables
 
-A variable is shared: any instrument's format may name any of them, and no instrument owns one ([Formats](formats.md#variables) says how a name is written). Jefferson provides seventeen.
+A variable is shared: any instrument's format may name any of them, and no instrument owns one ([Formats](formats.md#variables) says how a name is written). Jefferson provides twenty-two.
 
 | Variable | Shows | Carries a number |
 | --- | --- | --- |
@@ -44,6 +44,11 @@ A variable is shared: any instrument's format may name any of them, and no instr
 | `$cacheReadTokens` | The tokens read from cache | Yes |
 | `$cacheWriteTokens` | The tokens written to cache | Yes |
 | `$totalTokens` | The four token totals added | Yes |
+| `$turnInputTokens` | The latest response's tokens sent | Yes |
+| `$turnOutputTokens` | The latest response's tokens received | Yes |
+| `$turnCacheReadTokens` | The latest response's tokens read from cache | Yes |
+| `$turnCacheWriteTokens` | The latest response's tokens written to cache | Yes |
+| `$turnTotalTokens` | The latest response's four counts added | Yes |
 | `$cost` | What the session has spent, in dollars | Yes |
 | `$sessionName` | The session's name | No |
 | `$path` | The working directory's own name, with forms `base`, `absolute` and `relative` | No |
@@ -51,9 +56,11 @@ A variable is shared: any instrument's format may name any of them, and no instr
 | `$status` | The statuses other extensions set | No |
 | `$notice` | The notice showing, composed from its kind's text | No |
 
-Nine carry a number, and that number is what `$bar(name)` draws and what a [number modifier](formats.md#number-modifiers) formats; the other eight show text alone ([The bar](formats.md#the-bar)). `$thinking` and `$notice` own a foreground colour, `$path` has three forms, and `$notice` is composed. An extension provides its own variables under its name, `$taiknr.saved` for taiknr's `saved`, and its documentation lists them.
+The five turn variables count the latest assistant response alone, never usage a tool reports, and they keep showing that response until a later one replaces it ([ADR 0031](adr/0031-what-a-turn-figure-counts.md)). The session totals count both, so on a turn that starts subagents they climb and the turn figure does not.
 
-`/jefferson` is the live list: every variable a format may name and the text each one shows now, the seventeen above first, then one table for each extension that provides variables.
+Fourteen carry a number, and that number is what `$bar(name)` draws and what a [number modifier](formats.md#number-modifiers) formats; the other eight show text alone ([The bar](formats.md#the-bar)). `$thinking` and `$notice` own a foreground colour, `$path` has three forms, and `$notice` is composed. An extension provides its own variables under its name, `$taiknr.saved` for taiknr's `saved`, and its documentation lists them.
+
+`/jefferson` is the live list: every variable a format may name and the text each one shows now, the twenty-two above first, then one table for each extension that provides variables.
 
 An earlier release gave these names to the instrument that showed them, and nine of them have new spellings. [Upgrading from an earlier release](formats.md#upgrading-from-an-earlier-release) has the table.
 

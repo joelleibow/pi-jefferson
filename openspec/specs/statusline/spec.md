@@ -2868,9 +2868,9 @@ M18.
 
 ### Requirement: Jefferson's variables are the bare names
 
-Jefferson's own variables MUST be the bare names "Nine of Jefferson's variables carry a number"
-lists. A name a format wrote before this change that is not one of them MUST be refused as unknown,
-because this change keeps no alias. Source: `owner-rulings.md`, 2026-11-30;
+Jefferson's own variables MUST be the bare names "One table lists the variables and which carry a
+number" lists. A name a format wrote before this change that is not one of them MUST be refused as
+unknown, because this change keeps no alias. Source: `owner-rulings.md`, 2026-11-30;
 `michael-council-rulings.md` M19.
 
 #### Scenario: A retired name
@@ -2903,14 +2903,13 @@ because this change keeps no alias. Source: `owner-rulings.md`, 2026-11-30;
 - **THEN** the format shows the session's cost and the kind's text shows the notice's cost, as
   ADR 0012 allows for the two variable sets
 
-### Requirement: Nine of Jefferson's variables carry a number
+### Requirement: One table lists the variables and which carry a number
 
-The table's number column MUST be the one home for which names carry a number. Source:
-`michael-council-rulings.md` M19.
+The table MUST be the one home of both. Source: `michael-council-rulings.md` M19.
 
-| Name | Carries a number |
+| Name | Number |
 |---|---|
-| `$contextTokens`, `$contextWindow`, `$contextPercent`, `$inputTokens`, `$outputTokens`, `$cacheReadTokens`, `$cacheWriteTokens`, `$totalTokens`, `$cost` | yes, unrounded |
+| `$contextTokens`, `$contextWindow`, `$contextPercent`, `$inputTokens`, `$outputTokens`, `$cacheReadTokens`, `$cacheWriteTokens`, `$totalTokens`, `$turnInputTokens`, `$turnOutputTokens`, `$turnCacheReadTokens`, `$turnCacheWriteTokens`, `$turnTotalTokens`, `$cost` | yes, unrounded |
 | `$provider`, `$model`, `$thinking`, `$sessionName`, `$path`, `$branch`, `$status`, `$notice` | no |
 
 #### Scenario: A bar of a cost
@@ -2918,6 +2917,12 @@ The table's number column MUST be the one home for which names carry a number. S
 - **WHEN** `cost` is configured with the format `$bar(cost)` and the session's cost is 0.42
 - **THEN** the track draws 0.42% full, because `$cost` carries its number in dollars and the bar
   clamps the number to 0–100
+
+#### Scenario: A turn count's number
+
+- **WHEN** `tokens` is configured with `label: ""` and the format `$turnTotalTokens|group`, the
+  latest response's four counts sum to 117986, and the locale is en-US
+- **THEN** the row renders `117,986`, because the turn total is a name the table marks
 
 ### Requirement: $bar names the variable it draws
 
@@ -3525,8 +3530,8 @@ show as nothing, and no footer MUST answer that none is installed. Source: `owne
 
 A number modifier MUST format the number the variable before it carries, never the text that variable
 hands out, and MUST NOT parse a number out of text. It MUST format exactly the names the number column
-of “Nine of Jefferson's variables carry a number” marks, beside an extension's variable whose
-declaration gives it a number. Source: `owner-rulings.md`, R1, R2, R7.
+of “One table lists the variables and which carry a number” marks, beside an extension's variable
+whose declaration gives it a number. Source: `owner-rulings.md`, R1, R2, R7.
 
 #### Scenario: A count, formatted
 
@@ -4957,3 +4962,37 @@ writes in `active` or `inactive`, and the tables MUST keep the layout ruled on 2
 - **WHEN** `/jefferson` runs after this change
 - **THEN** each table is headed by its namespace and its `Variable` and `Shows` columns, with no
   column for the two states
+
+### Requirement: Five turn versions of the token totals
+
+Jefferson MUST provide `$turnInputTokens`, `$turnOutputTokens`, `$turnCacheReadTokens`, `$turnCacheWriteTokens` and `$turnTotalTokens`: the four counts of the latest response, as `session-data-store`'s “The store holds the latest response's usage” defines it, each carrying its count as a number, and `$turnTotalTokens` their sum. The session totals, and the tokens instrument's default, stay as they are. Source: `owner-rulings.md` R1, R2, R5.
+
+#### Scenario: A turn's counts
+
+- **WHEN** a row places an instrument whose format names the five turn variables, and the store holds
+  a latest response with 4,000 input, 1,200 output, 22,000 cache-read and 800 cache-write counts
+- **THEN** each variable hands out its own count, compactly, and `$turnTotalTokens` hands out their
+  sum, 28,000, compactly, as the session totals hand out the session's
+
+#### Scenario: The session totals stay
+
+- **WHEN** the session's entries hold usage beyond the latest response and a format names
+  `$totalTokens`
+- **THEN** it hands out the sum over every usage-bearing entry, as it does today, and the turn
+  variables do not change it
+
+#### Scenario: Before the session's first response
+
+- **WHEN** the store reads the latest response's usage as unknown and a placed instrument's format
+  names `$turnTotalTokens`
+- **THEN** that instrument renders nothing, label included, because only a variable the format names
+  can blank it
+
+#### Scenario: A turn total timed
+
+- **WHEN** a document defines instruments with the formats `$timed(turnTotalTokens, 5)` and
+  `$timed(turnInputTokens, 5)`, and a later response changes the output count while the other three
+  stay
+- **THEN** the first shows the new total for five seconds from that change, because the sum counts
+  from the latest change among the four counts it adds, and the second does not show again, because
+  its own count did not change

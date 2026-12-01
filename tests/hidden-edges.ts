@@ -29,6 +29,7 @@ const hiddenReadings: Readings = {
   statuses: undefined,
   contextUsage: { tokens: 86400, percent: 43.2, contextWindow: 200000 },
   totals: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
+  latestResponseUsage: undefined,
   instants: Object.fromEntries(INSTANT_NAMES.map(name => [name, 0])) as Readings["instants"],
   sampledAt: 0,
 };

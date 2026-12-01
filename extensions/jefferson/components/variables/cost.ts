@@ -3,7 +3,7 @@ import type { InternalVariable } from "./variable.ts";
 
 export const costVariables: Readonly<Record<string, InternalVariable>> = {
   // The number is the cost in dollars and nothing else, so a bar of it draws its percentage
-  // (statusline, "Nine of Jefferson's variables carry a number").
+  // (statusline, "One table lists the variables and which carry a number").
   cost: {
     text: ({ totals }) => totals === undefined ? undefined : `$${totals.cost.toFixed(3)}`,
     number: ({ totals }) => totals?.cost,

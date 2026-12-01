@@ -29,6 +29,7 @@ const seed: Readings = {
   branch: "main", sessionName: "refactor footer", statuses: undefined,
   contextUsage: { tokens: 86400, percent: 43.2, contextWindow: 200000 },
   totals: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
+  latestResponseUsage: undefined,
   instants: zeroInstants,
   sampledAt: 0,
 };
@@ -981,6 +982,58 @@ test("the resolution returns, whatever a hidden piece leaves at either edge", as
   for (const format of ["$timed(notice, 10) $model", "$model $timed(notice, 10)"]) {
     assert.equal(await within(5_000, "./hidden-edges.ts", "resolveHidden", format), "claude-opus-4", format);
   }
+});
+
+// ---- The turn variables: the latest response's counts, their sum, and the label a blanked one takes
+// (statusline delta, "Five turn versions of the token totals") -------------------------------------
+
+/** A latest response holding the four counts, over `seed`'s session. */
+const responseOf = (input: number, output: number, cacheRead: number, cacheWrite: number): Readings =>
+  ({ ...seed, latestResponseUsage: { input, output, cacheRead, cacheWrite } });
+
+test("a turn total blanks its instrument before the session's first response, label included", () => {
+  assert.equal(rendered("tokens", "$turnTotalTokens", { label: "Turn:", readings: { ...seed, latestResponseUsage: undefined } }),
+    "", "only a variable the format names can blank it, and the label goes with the value");
+  assert.equal(rendered("tokens", "$turnTotalTokens", { label: "Turn:", readings: responseOf(100_000, 18_000, 0, 0) }),
+    "Turn: 118k", "and the label returns with the value");
+});
+
+test("a turn total's number, formatted", () => {
+  assert.equal(rendered("tokens", "$turnTotalTokens|group", {
+    readings: responseOf(100_000, 17_986, 0, 0), locale: "en-US",
+  }), "117,986", "the sum is a name the number table marks");
+});
+
+test("each token count's number is its own count, and each sum's number adds all four", () => {
+  // Four distinct counts in every field, so a number that reads the wrong field or a sum that leaves
+  // one out renders a different string (design D4; statusline "One table lists the variables and
+  // which carry a number").
+  const readings: Readings = {
+    ...seed,
+    totals: { input: 1_001, output: 20_002, cacheRead: 300_003, cacheWrite: 4_000_004, cost: 0 },
+    latestResponseUsage: { input: 5_005, output: 60_006, cacheRead: 700_007, cacheWrite: 8_000_008 },
+  };
+  assert.equal(rendered("tokens",
+    "$inputTokens|group $outputTokens|group $cacheReadTokens|group $cacheWriteTokens|group $totalTokens|group",
+    { readings, locale: "en-US" }), "1,001 20,002 300,003 4,000,004 4,321,010", "the session's");
+  assert.equal(rendered("tokens",
+    "$turnInputTokens|group $turnOutputTokens|group $turnCacheReadTokens|group $turnCacheWriteTokens|group $turnTotalTokens|group",
+    { readings, locale: "en-US" }), "5,005 60,006 700,007 8,000,008 8,765,026", "the latest response's");
+});
+
+test("a turn total times from the latest change among the four counts it adds", () => {
+  // The output changed at 10,000 ms and the other three at the store's creation, so the sum counts
+  // from the output's change and the input's own piece counts from its own.
+  const readings: Readings = {
+    ...responseOf(10, 20, 0, 0),
+    instants: { ...zeroInstants, turnOutputTokens: 10_000 },
+  };
+  assert.equal(rendered(llm, "$timed(turnTotalTokens, 5)", { readings: { ...readings, sampledAt: 12_000 } }), "30",
+    "two seconds after the output changed, the sum shows the new total");
+  assert.equal(rendered(llm, "$timed(turnTotalTokens, 5)", { readings: { ...readings, sampledAt: 15_000 } }), "",
+    "five seconds after that change it hides");
+  assert.equal(rendered(llm, "$timed(turnInputTokens, 5)", { readings: { ...readings, sampledAt: 12_000 } }), "",
+    "the input's own count did not change, so its piece does not show again");
 });
 
 test("A21 the drawing applies the fill it is handed unchanged, and chooses no colour", async () => {

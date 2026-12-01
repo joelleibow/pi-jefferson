@@ -43,6 +43,7 @@ function visible(line: string): string {
 const readings: Readings = {
   provider: undefined, model: undefined, thinkingLevel: undefined, cwd: undefined, home: undefined,
   branch: undefined, sessionName: undefined, statuses: undefined, contextUsage: undefined, totals: undefined,
+  latestResponseUsage: undefined,
   instants: zeroInstants, sampledAt: 0,
 };
 

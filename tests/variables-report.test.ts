@@ -22,6 +22,7 @@ const live: Readings = {
   statuses: new Map([["job", "running"]]),
   contextUsage: { tokens: 86_400, contextWindow: 200_000, percent: 43.2 },
   totals: { input: 1_200, output: 340, cacheRead: 20_400, cacheWrite: 3, cost: 0.042 },
+  latestResponseUsage: { input: 4_000, output: 1_200, cacheRead: 22_000, cacheWrite: 800 },
   notice: { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" } },
   instants: zeroInstants,
   sampledAt: 0,
@@ -33,24 +34,29 @@ const own = [{ extension: "jefferson", variables: SHIPPED.variables }];
 test("Jefferson's table alone", () => {
   assert.equal(variablesReport(live, own), [
     "Jefferson",
-    "Variable           Shows",
-    "$provider          anthropic",
-    "$model             claude-opus-4",
-    "$thinking          high",
-    "$contextTokens     86.4k",
-    "$contextWindow     200k",
-    "$contextPercent    43.2%",
-    "$inputTokens       1.2k",
-    "$outputTokens      340",
-    "$cacheReadTokens   20.4k",
-    "$cacheWriteTokens  3",
-    "$totalTokens       21.9k",
-    "$cost              $0.042",
-    "$sessionName       demo",
-    "$path              pi-jefferson",
-    "$branch            custom-instruments",
-    "$status            running",
-    "$notice            Cache miss: 20k tokens re-billed (~$0.10)",
+    "Variable               Shows",
+    "$provider              anthropic",
+    "$model                 claude-opus-4",
+    "$thinking              high",
+    "$contextTokens         86.4k",
+    "$contextWindow         200k",
+    "$contextPercent        43.2%",
+    "$inputTokens           1.2k",
+    "$outputTokens          340",
+    "$cacheReadTokens       20.4k",
+    "$cacheWriteTokens      3",
+    "$totalTokens           21.9k",
+    "$turnInputTokens       4.0k",
+    "$turnOutputTokens      1.2k",
+    "$turnCacheReadTokens   22.0k",
+    "$turnCacheWriteTokens  800",
+    "$turnTotalTokens       28.0k",
+    "$cost                  $0.042",
+    "$sessionName           demo",
+    "$path                  pi-jefferson",
+    "$branch                custom-instruments",
+    "$status                running",
+    "$notice                Cache miss: 20k tokens re-billed (~$0.10)",
   ].join("\n"), "no extension registered a variable, so nothing follows Jefferson's table");
 });
 
@@ -87,7 +93,7 @@ test("The Shows column", () => {
   assert.ok(held !== undefined, "the fixture holds a notice to leave out");
   const lines = variablesReport({ ...unheld, branch: undefined }, own).split("\n");
   const row = (name: string): string | undefined => lines.find(line => line === name || line.startsWith(`${name} `));
-  assert.equal(row("$model"), "$model             claude-opus-4", "a known value shows its text beside its name");
+  assert.equal(row("$model"), "$model                 claude-opus-4", "a known value shows its text beside its name");
   assert.equal(row("$notice"), "$notice", "a composed variable with no kind live shows nothing, not a placeholder");
   assert.equal(row("$branch"), "$branch", "and so does a value the host does not carry");
 });

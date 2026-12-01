@@ -41,13 +41,15 @@ const seed: Readings = {
   statuses: new Map([["b", "idle"], ["a", "3 tasks"]]),
   contextUsage: { tokens: 86400, percent: 43.2, contextWindow: 200000 },
   totals: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
+  latestResponseUsage: undefined,
   instants: zeroInstants,
   sampledAt: 0,
 };
 const unknown: Readings = {
   provider: undefined, model: undefined, thinkingLevel: undefined,
   cwd: undefined, home: undefined, branch: undefined, sessionName: undefined, statuses: undefined,
-  contextUsage: undefined, totals: undefined, instants: zeroInstants, sampledAt: undefined,
+  contextUsage: undefined, totals: undefined, latestResponseUsage: undefined,
+  instants: zeroInstants, sampledAt: undefined,
 };
 
 /** Any datum this declaration does not display must remain unread. */
@@ -178,6 +180,36 @@ test("each declaration reads only the datums its variables display", async () =>
   assert.equal(await render("context", unreadable({ contextUsage: seed.contextUsage })), "43.2%/200k");
   assert.equal(await render("tokens", unreadable({ totals: seed.totals })), "0");
   assert.equal(await render("cost", unreadable({ totals: seed.totals })), "$0.000");
+});
+
+test("every datum the store holds is one a variable uses", () => {
+  // The store's boundary counts over Jefferson's shared variables, not the shipped defaults (spec "The
+  // store holds the data its instruments display", scenario "The datums the variables use").
+  const target: Readings = {
+    ...seed,
+    latestResponseUsage: { input: 4_000, output: 1_200, cacheRead: 22_000, cacheWrite: 800 },
+    notice: { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" } },
+  };
+  const read: string[] = [];
+  const readings = new Proxy(target, {
+    get(held, key) {
+      if (typeof key === "string") read.push(key);
+      if (!Object.hasOwn(held, key)) throw new Error(`a variable read ${String(key)}, which the store does not hold`);
+      return Reflect.get(held, key);
+    },
+  });
+  for (const variable of Object.values(SHIPPED.variables)) {
+    variable.text?.(readings);
+    variable.number?.(readings);
+    variable.changedAt?.(readings);
+    for (const form of Object.values(variable.forms ?? {})) form(readings);
+    if (variable.composed === undefined) continue;
+    variable.composed.select(readings);
+    for (const value of Object.values(variable.composed.values)) value(readings);
+  }
+  // `sampledAt` is the render's own instant, which a `$timed` piece reads, and no datum a variable shows.
+  const unread = Object.keys(target).filter(key => key !== "sampledAt" && !read.includes(key));
+  assert.deepEqual(unread, [], "no datum the store holds goes unused, and no read names a datum it does not hold");
 });
 
 test("an unknown model datum blanks the declaration only when its format names it", async () => {
@@ -347,6 +379,26 @@ test("token variables use the four totals fields and cost uses the same totals",
   assert.equal(await render("cost", seed), "$0.000");
   assert.equal(await render("cost", { ...seed, totals: { ...readings.totals, cost: 0.0004 } }), "$0.000");
   assert.equal(await render("tokens", { ...seed, totals: { input: 1000, output: 2000, cacheRead: 0, cacheWrite: 0, cost: 0 } }, "$inputTokens $outputTokens $cacheReadTokens $cacheWriteTokens $totalTokens"), "1.0k 2.0k 0 0 3.0k");
+});
+
+test("a turn's counts render their own response, and their sum", async () => {
+  const readings = { ...seed, latestResponseUsage: { input: 4_000, output: 1_200, cacheRead: 22_000, cacheWrite: 800 } };
+  assert.equal(
+    await render("tokens", readings,
+      "$turnInputTokens $turnOutputTokens $turnCacheReadTokens $turnCacheWriteTokens $turnTotalTokens"),
+    "4.0k 1.2k 22.0k 800 28.0k",
+    "each variable hands out its own count, and the sum hands out their sum",
+  );
+});
+
+test("the session totals stay, and the turn variables do not change them", async () => {
+  const readings = {
+    ...seed,
+    totals: { input: 100_000, output: 20_000, cacheRead: 5_000, cacheWrite: 1_000, cost: 0.5 },
+    latestResponseUsage: { input: 4_000, output: 1_200, cacheRead: 22_000, cacheWrite: 800 },
+  };
+  assert.equal(await render("tokens", readings, "$totalTokens $turnTotalTokens"), "126k 28.0k",
+    "the session's sum over every usage-bearing entry, beside the response's own");
 });
 
 test("a footer's bound cost and tokens read one identical totals object from one store scan", async () => {

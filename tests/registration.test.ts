@@ -3122,19 +3122,22 @@ test("A8 startup posts Jefferson's payload, the shared set beside the declaratio
     "model", "provider", "thinking",
     "contextTokens", "contextWindow", "contextPercent",
     "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "totalTokens",
+    "turnInputTokens", "turnOutputTokens", "turnCacheReadTokens", "turnCacheWriteTokens", "turnTotalTokens",
     "cost", "sessionName", "path", "branch", "status", "notice",
   ];
   assert.deepEqual(Object.keys(payload!.variables).sort(), [...names].sort(),
-    "the seventeen names of the statusline table");
+    "the twenty-two names of the statusline table");
   assert.deepEqual(payload!.instruments.map(declaration => declaration.name), SHIPPED.instruments.map(one => one.name));
   const numbered = [
     "contextTokens", "contextWindow", "contextPercent",
-    "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "totalTokens", "cost",
+    "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "totalTokens",
+    "turnInputTokens", "turnOutputTokens", "turnCacheReadTokens", "turnCacheWriteTokens", "turnTotalTokens",
+    "cost",
   ];
   assert.deepEqual(
     Object.keys(payload!.variables).filter(name => typeof payload!.variables[name]?.number === "function").sort(),
     [...numbered].sort(),
-    "the nine names that carry a number, and no others",
+    "the fourteen names that carry a number, and no others",
   );
 });
 

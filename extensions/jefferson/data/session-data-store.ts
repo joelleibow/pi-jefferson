@@ -17,13 +17,26 @@ export interface UsageTotals {
 }
 
 /**
+ * The four counts one response carries: the latest response's usage, without the cost a later turn
+ * figure would add as a field of this type rather than a rename of it (design D3).
+ */
+export interface ResponseUsage {
+  readonly input: number;
+  readonly output: number;
+  readonly cacheRead: number;
+  readonly cacheWrite: number;
+}
+
+/**
  * Every reading the store keeps a last-change instant for, in one list: the key set of
  * `Readings.instants`, and the one home of their names (design D11 point 1).
  */
 export const INSTANT_NAMES = [
   "provider", "model", "thinkingLevel", "cwd", "home", "branch", "sessionName", "statuses",
   "contextTokens", "contextWindow", "contextPercent",
-  "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "cost", "notice",
+  "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens",
+  "turnInputTokens", "turnOutputTokens", "turnCacheReadTokens", "turnCacheWriteTokens",
+  "cost", "notice",
 ] as const;
 export type InstantName = (typeof INSTANT_NAMES)[number];
 
@@ -42,6 +55,11 @@ export interface Readings {
   readonly statuses: ReadonlyMap<string, string> | undefined;
   readonly contextUsage: ContextUsage | undefined;
   readonly totals: UsageTotals | undefined;
+  /**
+   * The latest response's four counts, held until a later response replaces them; unknown before the
+   * session's first response, after a latest one carrying no usage, and after disposal.
+   */
+  readonly latestResponseUsage: ResponseUsage | undefined;
   /** The notice the extension shows; unknown while none is held, and any format may read it. */
   readonly notice?: Notice;
   /** Each reading's last-change instant, so a timed piece counts from the change it shows. */
@@ -71,9 +89,22 @@ export interface SessionDataStore {
   dispose(): void;
 }
 
-/** The host footer counts these four categories over the whole session. */
-function scanTotals(entries: SessionEntry[]): UsageTotals {
+/** What one walk over the host's persisted records yields, held together in the one scan cache. */
+interface Scan {
+  readonly totals: UsageTotals;
+  readonly latestResponseUsage: ResponseUsage | undefined;
+}
+
+/**
+ * The one walk over the session's records. It yields the host footer's totals over every entry that
+ * carries usage, and the four counts of the assistant message last in append order on any branch —
+ * the latest response, which no tool result, `usage` record, compaction or branch summary supplies.
+ * A latest response carrying no usage reads unknown rather than keeping an earlier one's counts
+ * (design D1, D2, D5).
+ */
+function scan(entries: SessionEntry[]): Scan {
   const totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
+  let latestResponseUsage: ResponseUsage | undefined;
   for (const entry of entries) {
     const usage = entry.type === "usage"
       ? entry.usage
@@ -82,6 +113,13 @@ function scanTotals(entries: SessionEntry[]): UsageTotals {
         : entry.type === "compaction" || entry.type === "branch_summary"
           ? entry.usage
           : undefined;
+    // The last assistant message in append order is the response the session holds latest, so each
+    // one replaces the counts before it, and one carrying no usage replaces them with unknown.
+    if (entry.type === "message" && entry.message.role === "assistant") {
+      latestResponseUsage = usage === undefined ? undefined : {
+        input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite,
+      };
+    }
     if (usage === undefined) continue;
     totals.input += usage.input;
     totals.output += usage.output;
@@ -89,7 +127,7 @@ function scanTotals(entries: SessionEntry[]): UsageTotals {
     totals.cacheWrite += usage.cacheWrite;
     totals.cost += usage.cost.total;
   }
-  return totals;
+  return { totals, latestResponseUsage };
 }
 
 export function createSessionDataStore(options: {
@@ -112,7 +150,7 @@ export function createSessionDataStore(options: {
   let readUsage: typeof options.readUsage | undefined = options.readUsage;
   let readEntries: typeof options.readEntries | undefined = options.readEntries;
   let readStatuses: (() => ReadonlyMap<string, string>) | undefined;
-  let scanCache: { sessionId: string; leafId: string | null; totals: UsageTotals } | undefined;
+  let scanCache: ({ sessionId: string; leafId: string | null } & Scan) | undefined;
   let readBranch: (() => SessionEntry[]) | undefined = options.readBranch;
   let now: (() => number) | undefined = options.now;
   let schedule: ((callback: () => void, delayMs: number) => () => void) | undefined = options.schedule;
@@ -129,8 +167,9 @@ export function createSessionDataStore(options: {
   let pulled: {
     context: { tokens: number | null; percent: number | null; window: number } | undefined;
     totals: UsageTotals | undefined;
+    responseUsage: ResponseUsage | undefined;
     statuses: ReadonlyArray<readonly [string, string]> | undefined;
-  } = { context: undefined, totals: undefined, statuses: undefined };
+  } = { context: undefined, totals: undefined, responseUsage: undefined, statuses: undefined };
 
   // The one pending repaint: the earliest instant a render collected, and the callback it armed.
   // Collection belongs to the render in progress and the commit to its end (design D11 point 3).
@@ -169,6 +208,7 @@ export function createSessionDataStore(options: {
         return {
           provider: undefined, model: undefined, thinkingLevel: undefined, cwd: undefined, home: undefined,
           branch: undefined, sessionName: undefined, statuses: undefined, contextUsage: undefined, totals: undefined,
+          latestResponseUsage: undefined,
           instants: released,
           sampledAt: undefined,
         };
@@ -177,7 +217,7 @@ export function createSessionDataStore(options: {
       const sampledAt = now?.() ?? createdAt;
       const { contextUsage, sessionId, leafId } = readUsage();
       if (scanCache?.sessionId !== sessionId || scanCache?.leafId !== leafId) {
-        scanCache = { sessionId, leafId, totals: scanTotals(readEntries()) };
+        scanCache = { sessionId, leafId, ...scan(readEntries()) };
       }
       const statuses = readStatuses?.();
       // A pulled reading is compared by value against the store's own copy, never against the host's
@@ -195,7 +235,7 @@ export function createSessionDataStore(options: {
       if (contextChanged("window")) instants.contextWindow = sampledAt;
       if (contextChanged("percent")) instants.contextPercent = sampledAt;
       pulled.context = context;
-      const totals = scanCache.totals;
+      const { totals, latestResponseUsage } = scanCache;
       const previousTotals = pulled.totals;
       if (previousTotals === undefined || previousTotals.input !== totals.input) instants.inputTokens = sampledAt;
       if (previousTotals === undefined || previousTotals.output !== totals.output) instants.outputTokens = sampledAt;
@@ -203,6 +243,18 @@ export function createSessionDataStore(options: {
       if (previousTotals === undefined || previousTotals.cacheWrite !== totals.cacheWrite) instants.cacheWriteTokens = sampledAt;
       if (previousTotals === undefined || previousTotals.cost !== totals.cost) instants.cost = sampledAt;
       pulled.totals = totals;
+      // Each turn count is stamped by its own change alone, so the three that stay keep their
+      // instants; unknown differs from every value, so a change to or from it stamps all four.
+      const previousResponse = pulled.responseUsage;
+      const responseChanged = (key: keyof ResponseUsage): boolean =>
+        previousResponse === undefined || latestResponseUsage === undefined
+          ? previousResponse !== latestResponseUsage
+          : previousResponse[key] !== latestResponseUsage[key];
+      if (responseChanged("input")) instants.turnInputTokens = sampledAt;
+      if (responseChanged("output")) instants.turnOutputTokens = sampledAt;
+      if (responseChanged("cacheRead")) instants.turnCacheReadTokens = sampledAt;
+      if (responseChanged("cacheWrite")) instants.turnCacheWriteTokens = sampledAt;
+      pulled.responseUsage = latestResponseUsage;
       // The statuses are one reading: the pairs in key order, copied out of the host's live map.
       const pairs: ReadonlyArray<readonly [string, string]> | undefined = statuses === undefined || statuses.size === 0
         ? undefined
@@ -217,7 +269,7 @@ export function createSessionDataStore(options: {
         provider, model, thinkingLevel, cwd, home, branch, sessionName,
         // The host's map is held raw; a map with nothing in it means no extension set a status.
         statuses: statuses === undefined || statuses.size === 0 ? undefined : statuses,
-        contextUsage, totals,
+        contextUsage, totals, latestResponseUsage,
         instants: { ...instants },
         sampledAt,
         ...(notice === undefined ? {} : { notice }),
@@ -291,13 +343,23 @@ export function createSessionDataStore(options: {
     },
     turnEnded() {
       if (requestRender === undefined) return;
-      const previous = scanCache?.totals;
-      const current = this.sample().totals;
-      if (previous !== undefined && current !== undefined && (
-        previous.input !== current.input || previous.output !== current.output ||
-        previous.cacheRead !== current.cacheRead || previous.cacheWrite !== current.cacheWrite ||
-        previous.cost !== current.cost
-      )) requestRender();
+      // The cached result itself, captured before the sample: a field read through the holder would
+      // answer `undefined` both for "never sampled" and for a held unknown (design D6).
+      const previous = scanCache;
+      const current = this.sample();
+      if (previous === undefined || current.totals === undefined) return;
+      const before = previous.latestResponseUsage;
+      const after = current.latestResponseUsage;
+      // Unknown is a value too, so unknown to a value and a value to zeros are each a change.
+      const responseMoved = before === undefined || after === undefined
+        ? before !== after
+        : before.input !== after.input || before.output !== after.output
+          || before.cacheRead !== after.cacheRead || before.cacheWrite !== after.cacheWrite;
+      const held = previous.totals;
+      const read = current.totals;
+      if (responseMoved || held.input !== read.input || held.output !== read.output
+        || held.cacheRead !== read.cacheRead || held.cacheWrite !== read.cacheWrite
+        || held.cost !== read.cost) requestRender();
     },
     dispose() {
       // These callbacks capture the old session; the host disposes us before invalidating it.

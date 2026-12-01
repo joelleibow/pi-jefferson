@@ -29,7 +29,7 @@ import { tokensVariables } from "./components/variables/tokens.ts";
 import type { InternalVariable } from "./components/variables/variable.ts";
 
 /**
- * The seventeen names Jefferson's own format may write, by bare name: the one set every instrument
+ * The twenty-two names Jefferson's own format may write, by bare name: the one set every instrument
  * resolves through, assembled from the ten datum files (design D2, D9).
  */
 const variables: Readonly<Record<string, InternalVariable>> = {
