@@ -596,12 +596,12 @@ test("a miss priced at $0 moves the token and miss instants and leaves the dolla
   assert.equal(after.instants.rebilledCost, 0, "the dollars did not move, so their instant did not");
 });
 
-test("two samples under one session and leaf scan once and share both of the scan's results", () => {
+test("two samples under one session and leaf scan once and share the totals and the latest response's usage", () => {
   const { store, host, calls } = newStore(seed);
   host.entries = [assistantEntry("first", responseUsage)];
   const first = store.sample();
   const second = store.sample();
-  assert.equal(calls.entries, 1, "one walk over the host's entries serves both samples");
+  assert.equal(calls.entries, 1, "one read of the host's entries serves both samples");
   assert.deepEqual(first.latestResponseUsage, responseUsage);
   assert.equal(first.totals, second.totals, "the totals are one object");
   assert.equal(first.latestResponseUsage, second.latestResponseUsage, "and so is the latest response's usage");
@@ -812,7 +812,7 @@ test("disposal is idempotent", () => {
   assert.doesNotThrow(() => store.dispose(), "a second dispose does nothing");
 });
 
-test("a disposed store reads all eleven datums unknown without calling throwing readers", () => {
+test("a disposed store reads every datum unknown without calling throwing readers", () => {
   const calls = { usage: 0, entries: 0 };
   const store = createSessionDataStore({
     seed,

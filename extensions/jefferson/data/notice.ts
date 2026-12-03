@@ -4,9 +4,10 @@
  * rule in `cache-stats.ts`. The values are formatted here, so a notice's resolvers hand them on
  * unchanged and no instrument reads a host type.
  *
- * shortcut: copies pi 1.4.0's TTL (`dist/core/cache-stats.js:5`), display gate, cost suffix,
- * variants, usage notice, dropped-thinking delta and footer token text; drift in the user's global
- * pi between pin bumps is invisible, re-check on every pin bump
+ * shortcut: copies pi 1.4.0's TTL (`dist/core/cache-stats.js:5`), the stop-reason skip of an
+ * aborted or errored response, the display gate, cost suffix, variants, usage notice,
+ * dropped-thinking delta and footer token text; drift in the user's global pi between pin bumps is
+ * invisible, re-check on every pin bump
  */
 import type { MessageEndEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 

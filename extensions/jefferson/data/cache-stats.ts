@@ -12,7 +12,7 @@ type AssistantMessage = Extract<MessageEndEvent["message"], { role: "assistant" 
 
 /**
  * The dollars one cache-read token costs on that provider's model, and `0` for a model the host does
- * not know, as pi's own rule reads it (statusline, "A model the registry does not know").
+ * not know, as pi's own rule reads it (session-data-store, "A model the registry does not know").
  */
 export type CacheReadRate = (provider: string, model: string) => number;
 
