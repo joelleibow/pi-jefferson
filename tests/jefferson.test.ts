@@ -322,6 +322,7 @@ test("every shipped file's exported keys are pinned, and registration is the onl
       "../extensions/jefferson/components/instruments/instrument-binding.ts",
       ["adaptProvidedDeclaration", "adaptProvidedVariables", "containProvided", "describeValue", "instrumentBindings"],
     ],
+    ["../extensions/jefferson/data/cache-stats.ts", ["computeCacheWaste", "detectCacheMiss"]],
     ["../extensions/jefferson/data/field-value.ts", []],
     ["../extensions/jefferson/data/notice.ts",
       ["CACHE_TTL_MS", "formatTokens", "messageNotice", "missNotice", "thinkingNotice", "usageNotice"]],

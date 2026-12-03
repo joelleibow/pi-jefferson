@@ -747,6 +747,19 @@ test("the thinking delta reads the branch, not the entries: a sibling's higher c
   assert.deepEqual(store.sample().notice, { kind: "thinkingOne", values: { blocks: "1" } });
 });
 
+test("a usage-less entry before the ended message: the notice measures the request before it", () => {
+  // A session file can hold an assistant message with no usage. pi's own copy of the miss rule
+  // reads `usage.input` there with no guard and throws; the one shared copy counts no miss for it,
+  // leaves the previous request as it was, and measures the ended message against that request.
+  const entries = [previousEntry(), assistantEntry("usage-less")];
+  const { store } = newNoticeStore({ entries });
+  const ended = noticeMessage();
+  assert.doesNotThrow(() => store.messageEnded(ended, 0), "the notice's walk does not throw on a message with no usage");
+  const notice = store.sample().notice;
+  assert.equal(notice?.kind, "miss", "the notice measured the request before the usage-less message");
+  assert.equal(notice?.values.tokens, "20k");
+});
+
 test("the cache-warm entry is the previous request the miss rule measures", () => {
   const { store } = newNoticeStore({ entries: [cacheWarmEntry()] });
   store.messageEnded(noticeMessage(), 0);

@@ -64,7 +64,7 @@ follows Joel's live check rather than preceding it (design, Migration Plan).
 
 ## 1. pi's cache-miss rule gets its own home, and the notice reads it
 
-- [ ] 1.1 Create `extensions/jefferson/data/cache-stats.ts` with pi's rule in it: `computeCacheWaste`
+- [x] 1.1 Create `extensions/jefferson/data/cache-stats.ts` with pi's rule in it: `computeCacheWaste`
       and `detectCacheMiss`, pi's names, so a pin bump compares the copy with pi's file name for name;
       the one walk and pi's per-message detection private to the file, so the previous request never
       leaves it; `CacheReadRate`, `CacheWaste` and `CacheMiss` as types; its constants named as
@@ -76,7 +76,7 @@ follows Joel's live check rather than preceding it (design, Migration Plan).
       because the file does not exist — [F1] `ERR_MODULE_NOT_FOUND` — and green when those two are the
       file's only runtime exports (`Object.keys` is the two functions). No boundary cases here: the
       rule's behaviour is proved by 1.2, 3.1 and 3.2.
-- [ ] 1.2 The notice reads pi's rule instead of carrying its own copy. `extensions/jefferson/data/notice.ts`
+- [x] 1.2 The notice reads pi's rule instead of carrying its own copy. `extensions/jefferson/data/notice.ts`
       imports `detectCacheMiss`; `missNotice(entries, message, cacheReadRate)` and
       `messageNotice(message, entries, branch, cacheReadRate)` take a `CacheReadRate`. Until 3.1,
       `extensions/jefferson/data/session-data-store.ts` keeps `messageEnded(message, readCachePerToken)`,
@@ -101,7 +101,7 @@ follows Joel's live check rather than preceding it (design, Migration Plan).
       a miss under the display gate, a cache-warm entry before the turn, a turn with no miss to count,
       a compaction between two turns — stay green with no assertion edited, and so does the earlier
       reading of "A previous request taken as the message ends" — [B5], green at `87ca0b3` and a pin.
-- [ ] 1.3 Run `pnpm typecheck` and `pnpm test`: `tsc --noEmit` is clean and the suite is green, with no
+- [x] 1.3 Run `pnpm typecheck` and `pnpm test`: `tsc --noEmit` is clean and the suite is green, with no
       assertion in `tests/notice.test.ts` bent (Goal 5).
 
 ## 2. The store holds the session's message counts

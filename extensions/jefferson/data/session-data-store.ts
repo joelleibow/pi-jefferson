@@ -328,7 +328,8 @@ export function createSessionDataStore(options: {
     messageEnded(message, readCachePerToken) {
       if (requestRender === undefined || readEntries === undefined || readBranch === undefined) return;
       if (message.role !== "assistant") return;
-      const next = messageNotice(message, readEntries(), readBranch(), readCachePerToken);
+      // The rate the feed read for this message, held as a constant reader until the store holds one.
+      const next = messageNotice(message, readEntries(), readBranch(), () => readCachePerToken ?? 0);
       if (next !== undefined) showNotice(next);
     },
     compactionEnded(usage) {
