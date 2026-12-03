@@ -42,6 +42,7 @@ const seed: Readings = {
   contextUsage: { tokens: 86400, percent: 43.2, contextWindow: 200000 },
   totals: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
   latestResponseUsage: undefined,
+  messageCounts: { total: 0, user: 0, assistant: 0, toolCalls: 0, toolResults: 0 },
   instants: zeroInstants,
   sampledAt: 0,
 };
@@ -49,6 +50,7 @@ const unknown: Readings = {
   provider: undefined, model: undefined, thinkingLevel: undefined,
   cwd: undefined, home: undefined, branch: undefined, sessionName: undefined, statuses: undefined,
   contextUsage: undefined, totals: undefined, latestResponseUsage: undefined,
+  messageCounts: { total: 0, user: 0, assistant: 0, toolCalls: 0, toolResults: 0 },
   instants: zeroInstants, sampledAt: undefined,
 };
 

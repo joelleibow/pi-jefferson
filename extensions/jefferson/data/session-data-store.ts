@@ -1,4 +1,10 @@
-/** Session datums and usage derivations; the session data feed supplies readers, never a host handle. */
+/**
+ * Session datums and usage derivations; the session data feed supplies readers, never a host handle.
+ *
+ * shortcut: the walk copies pi 1.4.0's `getSessionStats` and `addUsageToTotals`
+ * (`dist/core/agent-session.js`, `dist/core/usage-totals.js`) and extends them with the message
+ * counts; drift in the user's global pi between pin bumps is invisible, re-check on every pin bump
+ */
 import type { ContextUsage, MessageEndEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 
 import { messageNotice, usageNotice, type Notice } from "./notice.ts";
@@ -28,12 +34,25 @@ export interface ResponseUsage {
 }
 
 /**
+ * The session's five message counts, by pi's rule: the total counts every message entry whatever
+ * its role, and a tool call is a tool-call block in an assistant message (design D2).
+ */
+export interface MessageCounts {
+  readonly total: number;
+  readonly user: number;
+  readonly assistant: number;
+  readonly toolCalls: number;
+  readonly toolResults: number;
+}
+
+/**
  * Every reading the store keeps a last-change instant for, in one list: the key set of
  * `Readings.instants`, and the one home of their names (design D11 point 1).
  */
 export const INSTANT_NAMES = [
   "provider", "model", "thinkingLevel", "cwd", "home", "branch", "sessionName", "statuses",
   "contextTokens", "contextWindow", "contextPercent",
+  "totalMessages", "userMessages", "assistantMessages", "toolCalls", "toolResults",
   "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens",
   "turnInputTokens", "turnOutputTokens", "turnCacheReadTokens", "turnCacheWriteTokens",
   "cost", "notice",
@@ -60,6 +79,11 @@ export interface Readings {
    * session's first response, after a latest one carrying no usage, and after disposal.
    */
   readonly latestResponseUsage: ResponseUsage | undefined;
+  /**
+   * The session's five message counts, from the entry scan; unknown only after disposal, because a
+   * session with nothing counted reads five zeros.
+   */
+  readonly messageCounts: MessageCounts | undefined;
   /** The notice the extension shows; unknown while none is held, and any format may read it. */
   readonly notice?: Notice;
   /** Each reading's last-change instant, so a timed piece counts from the change it shows. */
@@ -93,19 +117,34 @@ export interface SessionDataStore {
 interface Scan {
   readonly totals: UsageTotals;
   readonly latestResponseUsage: ResponseUsage | undefined;
+  readonly messageCounts: MessageCounts;
 }
 
 /**
  * The one walk over the session's records. It yields the host footer's totals over every entry that
- * carries usage, and the four counts of the assistant message last in append order on any branch —
- * the latest response, which no tool result, `usage` record, compaction or branch summary supplies.
- * A latest response carrying no usage reads unknown rather than keeping an earlier one's counts
- * (design D1, D2, D5).
+ * carries usage, the four counts of the assistant message last in append order on any branch — the
+ * latest response, which no tool result, `usage` record, compaction or branch summary supplies — and
+ * the session's five message counts. A latest response carrying no usage reads unknown rather than
+ * keeping an earlier one's counts (design D1, D2, D5).
  */
 function scan(entries: SessionEntry[]): Scan {
   const totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
   let latestResponseUsage: ResponseUsage | undefined;
+  let total = 0, user = 0, assistant = 0, toolCalls = 0, toolResults = 0;
   for (const entry of entries) {
+    // pi's `getSessionStats` counts entries of type `message` alone, by role, and a tool call only
+    // in an assistant message's list of blocks (`agent-session.js:3459-3477`).
+    if (entry.type === "message") {
+      total += 1;
+      const role = entry.message.role;
+      if (role === "user") user += 1;
+      if (role === "toolResult") toolResults += 1;
+      if (role === "assistant") {
+        assistant += 1;
+        const content: unknown = entry.message.content;
+        if (Array.isArray(content)) toolCalls += content.filter(block => (block as { type?: unknown }).type === "toolCall").length;
+      }
+    }
     const usage = entry.type === "usage"
       ? entry.usage
       : entry.type === "message" && (entry.message.role === "assistant" || entry.message.role === "toolResult")
@@ -127,7 +166,7 @@ function scan(entries: SessionEntry[]): Scan {
     totals.cacheWrite += usage.cacheWrite;
     totals.cost += usage.cost.total;
   }
-  return { totals, latestResponseUsage };
+  return { totals, latestResponseUsage, messageCounts: { total, user, assistant, toolCalls, toolResults } };
 }
 
 export function createSessionDataStore(options: {
@@ -168,8 +207,9 @@ export function createSessionDataStore(options: {
     context: { tokens: number | null; percent: number | null; window: number } | undefined;
     totals: UsageTotals | undefined;
     responseUsage: ResponseUsage | undefined;
+    counts: MessageCounts | undefined;
     statuses: ReadonlyArray<readonly [string, string]> | undefined;
-  } = { context: undefined, totals: undefined, responseUsage: undefined, statuses: undefined };
+  } = { context: undefined, totals: undefined, responseUsage: undefined, counts: undefined, statuses: undefined };
 
   // The one pending repaint: the earliest instant a render collected, and the callback it armed.
   // Collection belongs to the render in progress and the commit to its end (design D11 point 3).
@@ -208,7 +248,7 @@ export function createSessionDataStore(options: {
         return {
           provider: undefined, model: undefined, thinkingLevel: undefined, cwd: undefined, home: undefined,
           branch: undefined, sessionName: undefined, statuses: undefined, contextUsage: undefined, totals: undefined,
-          latestResponseUsage: undefined,
+          latestResponseUsage: undefined, messageCounts: undefined,
           instants: released,
           sampledAt: undefined,
         };
@@ -243,6 +283,16 @@ export function createSessionDataStore(options: {
       if (previousTotals === undefined || previousTotals.cacheWrite !== totals.cacheWrite) instants.cacheWriteTokens = sampledAt;
       if (previousTotals === undefined || previousTotals.cost !== totals.cost) instants.cost = sampledAt;
       pulled.totals = totals;
+      // A count is stamped the way a total is: the first sample stamps all five, and then each one
+      // by its own change alone (design D4; living "One number of a reading changes").
+      const { messageCounts } = scanCache;
+      const previousCounts = pulled.counts;
+      if (previousCounts === undefined || previousCounts.total !== messageCounts.total) instants.totalMessages = sampledAt;
+      if (previousCounts === undefined || previousCounts.user !== messageCounts.user) instants.userMessages = sampledAt;
+      if (previousCounts === undefined || previousCounts.assistant !== messageCounts.assistant) instants.assistantMessages = sampledAt;
+      if (previousCounts === undefined || previousCounts.toolCalls !== messageCounts.toolCalls) instants.toolCalls = sampledAt;
+      if (previousCounts === undefined || previousCounts.toolResults !== messageCounts.toolResults) instants.toolResults = sampledAt;
+      pulled.counts = messageCounts;
       // Each turn count is stamped by its own change alone, so the three that stay keep their
       // instants; unknown differs from every value, so a change to or from it stamps all four.
       const previousResponse = pulled.responseUsage;
@@ -269,7 +319,7 @@ export function createSessionDataStore(options: {
         provider, model, thinkingLevel, cwd, home, branch, sessionName,
         // The host's map is held raw; a map with nothing in it means no extension set a status.
         statuses: statuses === undefined || statuses.size === 0 ? undefined : statuses,
-        contextUsage, totals, latestResponseUsage,
+        contextUsage, totals, latestResponseUsage, messageCounts,
         instants: { ...instants },
         sampledAt,
         ...(notice === undefined ? {} : { notice }),

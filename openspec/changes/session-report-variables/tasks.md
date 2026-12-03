@@ -106,7 +106,7 @@ follows Joel's live check rather than preceding it (design, Migration Plan).
 
 ## 2. The store holds the session's message counts
 
-- [ ] 2.1 `extensions/jefferson/data/session-data-store.ts`: `Readings` gains
+- [x] 2.1 `extensions/jefferson/data/session-data-store.ts`: `Readings` gains
       `messageCounts: MessageCounts | undefined`, required as `totals` is, with `MessageCounts`
       (`total`, `user`, `assistant`, `toolCalls`, `toolResults`) exported beside `UsageTotals`. The
       released sample returns it undefined, as it does `totals`. The session walk counts messages
@@ -145,7 +145,7 @@ follows Joel's live check rather than preceding it (design, Migration Plan).
       the render's instant, in order, and no notice". `sample()` returns `messageCounts` immediately
       after `latestResponseUsage`, so the key-order list at `tests/session-data-store.test.ts:152-155`
       gains `"messageCounts"` in that place. Verification: `pnpm typecheck` names any literal left out.
-- [ ] 2.2 `tests/configuration.test.ts` takes every expected instant by name from the `instants` object
+- [x] 2.2 `tests/configuration.test.ts` takes every expected instant by name from the `instants` object
       it builds, and completeness from the shared set's own keys instead of a literal count (ruling 11),
       and the comment at `:2244` loses its count: the instants are distinct. Failing test first: run
       `pnpm test` after 2.1 and this file's instant assertions fail — Derek's Gap 2, where the two loops

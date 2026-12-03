@@ -44,6 +44,7 @@ const seed: Readings = {
   contextUsage: { tokens: 86400, percent: 43.2, contextWindow: 200000 },
   totals: { input: 1000, output: 2000, cacheRead: 0, cacheWrite: 0, cost: 0.123 },
   latestResponseUsage: undefined,
+  messageCounts: { total: 0, user: 0, assistant: 0, toolCalls: 0, toolResults: 0 },
   instants: zeroInstants,
   sampledAt: 0,
 };
@@ -794,6 +795,7 @@ test("a shipped default label does not render over an unknown datum", () => {
     provider: undefined, model: undefined, thinkingLevel: undefined,
     cwd: undefined, home: undefined, branch: undefined, sessionName: undefined, statuses: undefined,
     contextUsage: undefined, totals: undefined, latestResponseUsage: undefined,
+    messageCounts: { total: 0, user: 0, assistant: 0, toolCalls: 0, toolResults: 0 },
     instants: zeroInstants, sampledAt: undefined,
   };
   for (const name of ["path", "context", "tokens", "cost", "model"]) {
@@ -2241,42 +2243,53 @@ test("A dotted key", () => {
 
 test("each of Jefferson's variables counts from the instant of the reading it shows", () => {
   // D11 point 1: one last-change instant per reading, and every variable reads the one its datum
-  // comes from. The twenty-one instants are distinct, so a variable reading the wrong one fails.
+  // comes from. The instants are distinct, so a variable reading the wrong one fails.
   const instants = Object.fromEntries(INSTANT_NAMES.map((name, index) => [name, (index + 1) * 1_000])) as Instants;
   const readings: Readings = { ...seed, instants };
   const lookup = lookupWith();
+  // Each expected instant is taken from the object it was built in, and the list's completeness from
+  // the shared set's own keys, so a name added to either moves no assertion here (ruling 11).
+  const at = (name: keyof Instants): number => instants[name];
   const named: Array<[string, number]> = [
-    ["provider", 1_000], ["model", 2_000], ["thinking", 3_000],
-    ["contextTokens", 9_000], ["contextWindow", 10_000], ["contextPercent", 11_000],
-    ["inputTokens", 12_000], ["outputTokens", 13_000], ["cacheReadTokens", 14_000],
-    ["cacheWriteTokens", 15_000], ["totalTokens", 15_000],
-    ["turnInputTokens", 16_000], ["turnOutputTokens", 17_000], ["turnCacheReadTokens", 18_000],
-    ["turnCacheWriteTokens", 19_000], ["turnTotalTokens", 19_000],
-    ["cost", 20_000],
-    ["sessionName", 7_000], ["path", 5_000], ["branch", 6_000], ["status", 8_000], ["notice", 21_000],
+    ["provider", at("provider")], ["model", at("model")], ["thinking", at("thinkingLevel")],
+    ["contextTokens", at("contextTokens")], ["contextWindow", at("contextWindow")],
+    ["contextPercent", at("contextPercent")],
+    ["inputTokens", at("inputTokens")], ["outputTokens", at("outputTokens")],
+    ["cacheReadTokens", at("cacheReadTokens")], ["cacheWriteTokens", at("cacheWriteTokens")],
+    ["totalTokens", at("cacheWriteTokens")],
+    ["turnInputTokens", at("turnInputTokens")], ["turnOutputTokens", at("turnOutputTokens")],
+    ["turnCacheReadTokens", at("turnCacheReadTokens")], ["turnCacheWriteTokens", at("turnCacheWriteTokens")],
+    ["turnTotalTokens", at("turnCacheWriteTokens")],
+    ["cost", at("cost")],
+    ["sessionName", at("sessionName")], ["path", Math.max(at("cwd"), at("home"))],
+    ["branch", at("branch")], ["status", at("statuses")], ["notice", at("notice")],
   ];
-  assert.equal(named.length, 22, "every one of Jefferson's variables is named once");
+  assert.deepEqual(named.map(([name]) => name).sort(), Object.keys(SHIPPED.variables).sort(),
+    "every variable the shared set holds is named once");
   for (const [name, instant] of named) {
     const answer = lookup(name);
     assert.equal(answer.kind, "known", name);
     assert.equal(answer.kind === "known" ? answer.variable.changedAt?.(readings) : undefined, instant, name);
   }
 
+  // A probe later than every instant, derived from the object so that a name added to it cannot make
+  // the probe stale, as the turn totals' literals once did.
+  const LATEST = Math.max(...Object.values(instants)) + 1_000;
+
   // `totalTokens` is the latest of its four counts, whichever of the four is the latest.
-  for (const [key, count] of [["inputTokens", 21_000], ["outputTokens", 22_000], ["cacheReadTokens", 23_000], ["cacheWriteTokens", 24_000]] as const) {
-    const later = { ...readings, instants: { ...instants, [key]: count } };
+  for (const key of ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const) {
+    const later = { ...readings, instants: { ...instants, [key]: LATEST } };
     const variable = lookup("totalTokens");
-    assert.equal(variable.kind === "known" ? variable.variable.changedAt?.(later) : undefined, count, key);
+    assert.equal(variable.kind === "known" ? variable.variable.changedAt?.(later) : undefined, LATEST, key);
   }
 
   // `turnTotalTokens` is the latest of its four counts, as `totalTokens` is of its own.
-  for (const [key, count] of [
-    ["turnInputTokens", 21_000], ["turnOutputTokens", 22_000],
-    ["turnCacheReadTokens", 23_000], ["turnCacheWriteTokens", 24_000],
+  for (const key of [
+    "turnInputTokens", "turnOutputTokens", "turnCacheReadTokens", "turnCacheWriteTokens",
   ] as const) {
-    const later = { ...readings, instants: { ...instants, [key]: count } };
+    const later = { ...readings, instants: { ...instants, [key]: LATEST } };
     const variable = lookup("turnTotalTokens");
-    assert.equal(variable.kind === "known" ? variable.variable.changedAt?.(later) : undefined, count, key);
+    assert.equal(variable.kind === "known" ? variable.variable.changedAt?.(later) : undefined, LATEST, key);
   }
 
   // `path` is the later of its two directories, whichever of the two is the later.

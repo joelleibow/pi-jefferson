@@ -25,6 +25,7 @@ const seed: Readings = {
   contextUsage: { tokens: 86400, percent: 43.2, contextWindow: 200000 },
   totals: zeroTotals,
   latestResponseUsage: undefined,
+  messageCounts: { total: 0, user: 0, assistant: 0, toolCalls: 0, toolResults: 0 },
   // Every reading's last-change instant starts at the store's creation, which the fake clock reads 0 at.
   instants: zeroInstants,
   // The instant the fake clock reads, so a sample taken from this seed equals it.
@@ -42,6 +43,7 @@ const unknown: Readings = {
   contextUsage: undefined,
   totals: undefined,
   latestResponseUsage: undefined,
+  messageCounts: undefined,
   instants: zeroInstants,
   sampledAt: undefined,
 };
@@ -146,12 +148,12 @@ function newNoticeStore(options: { branch?: SessionEntry[]; entries?: SessionEnt
   return { store, timer, calls, repaints: () => repaints };
 }
 
-test("the eleven seeded datums, every instant and the render's instant, in order, and no notice", () => {
+test("the seeded datums, every instant and the render's instant, in order, and no notice", () => {
   const { store } = newStore(seed);
   const sample = store.sample();
   assert.deepEqual(Object.keys(sample), [
     "provider", "model", "thinkingLevel", "cwd", "home", "branch", "sessionName", "statuses", "contextUsage",
-    "totals", "latestResponseUsage", "instants", "sampledAt",
+    "totals", "latestResponseUsage", "messageCounts", "instants", "sampledAt",
   ]);
   assert.equal(sample.sampledAt, 0, "the instant the store's clock read");
   assert.deepEqual(sample, seed);
@@ -314,6 +316,114 @@ test("a branch move with nothing appended keeps the counts held", () => {
   host.leafId = "other-branch";
   assert.deepEqual(store.sample().latestResponseUsage, responseUsage,
     "the latest response is the last assistant message in append order, whichever branch the leaf is on");
+});
+
+// The session's message counts: pi's rule, over the one entry scan the token totals use (spec "The
+// store holds the session's message counts"; design D2, D4).
+
+/** A message of any role, as the host's own records carry system and `!command` messages. */
+function roleEntry(id: string, role: string, content: unknown = []): SessionEntry {
+  return {
+    type: "message", id, parentId: null, timestamp: "2026-11-10T00:00:00.000Z",
+    message: { role, content, timestamp: 0 },
+  } as SessionEntry;
+}
+
+/** An assistant message carrying tool-call blocks, whatever its stop reason. */
+function toolCallEntry(id: string, calls: number, stopReason: "stop" | "aborted" = "stop"): SessionEntry {
+  return {
+    type: "message", id, parentId: null, timestamp: "2026-11-10T00:00:00.000Z",
+    message: { role: "assistant", stopReason, content: Array.from({ length: calls }, () => ({ type: "toolCall" })) },
+  } as SessionEntry;
+}
+
+/** The five count instants, in the order the counts themselves are listed. */
+function countInstants(instants: Instants): number[] {
+  return [instants.totalMessages, instants.userMessages, instants.assistantMessages, instants.toolCalls, instants.toolResults];
+}
+
+test("a message whose role no count names is in the total and in no role count", () => {
+  const { store, host } = newStore(seed);
+  host.entries = [promptEntry("u"), assistantEntry("a"), roleEntry("t", "toolResult"), roleEntry("s", "system")];
+  const counts = store.sample().messageCounts;
+  assert.deepEqual(counts, { total: 4, user: 1, assistant: 1, toolCalls: 0, toolResults: 1 },
+    "the total counts every message entry; the roles count only their own");
+  assert.ok(counts !== undefined && counts.total > counts.user + counts.assistant + counts.toolResults,
+    "so the total is larger than the three role counts added together");
+});
+
+test("a message the leaf has moved past is still counted, because the scan reads the whole file", () => {
+  const { store, host } = newStore(seed);
+  host.entries = [promptEntry("u1"), promptEntry("u2")];
+  host.leafId = "u1";
+  const counts = store.sample().messageCounts;
+  assert.ok(counts !== undefined, "the store holds the session's message counts");
+  assert.equal(counts.total, 2, "the scan reads every entry, not the current branch");
+});
+
+test("a custom message is in no count", () => {
+  const { store, host } = newStore(seed);
+  host.entries = [{ type: "custom_message", id: "c", parentId: null, timestamp: "x", content: "hi" } as unknown as SessionEntry];
+  assert.deepEqual(store.sample().messageCounts, { total: 0, user: 0, assistant: 0, toolCalls: 0, toolResults: 0 });
+});
+
+test("a tool call on an aborted response is counted", () => {
+  const { store, host } = newStore(seed);
+  host.entries = [toolCallEntry("a", 2, "aborted")];
+  const counts = store.sample().messageCounts;
+  assert.ok(counts !== undefined, "the store holds the session's message counts");
+  assert.equal(counts.toolCalls, 2, "the host counts them on every assistant message");
+  assert.equal(counts.assistant, 1);
+  assert.equal(counts.total, 1);
+});
+
+test("an assistant message whose content is not a list adds no tool call, and still counts", () => {
+  const { store, host } = newStore(seed);
+  host.entries = [roleEntry("a", "assistant", "not a list")];
+  const counts = store.sample().messageCounts;
+  assert.ok(counts !== undefined, "the store holds the session's message counts");
+  assert.equal(counts.toolCalls, 0);
+  assert.equal(counts.assistant, 1);
+  assert.equal(counts.total, 1);
+});
+
+test("a session with nothing to count reads five zeros, not unknown", () => {
+  const { store } = newStore(seed);
+  assert.deepEqual(store.sample().messageCounts, { total: 0, user: 0, assistant: 0, toolCalls: 0, toolResults: 0 });
+});
+
+test("the five count names are instant names", () => {
+  for (const name of ["totalMessages", "userMessages", "assistantMessages", "toolCalls", "toolResults"]) {
+    assert.ok((INSTANT_NAMES as readonly string[]).includes(name), `${name} is an instant name`);
+  }
+});
+
+test("each message count is stamped by its own change alone", () => {
+  const timer = clock();
+  const { store, host } = newStore(seed, { now: timer.now, schedule: timer.schedule });
+  assert.deepEqual(countInstants(store.sample().instants), [0, 0, 0, 0, 0], "the first sample stamps all five");
+
+  timer.move(1_000);
+  host.entries = [promptEntry("u1")];
+  host.leafId = "u1";
+  assert.deepEqual(countInstants(store.sample().instants), [1_000, 1_000, 0, 0, 0], "a user message moves two counts");
+
+  timer.move(1_000);
+  host.entries = [...host.entries, assistantEntry("a1")];
+  host.leafId = "a1";
+  assert.deepEqual(countInstants(store.sample().instants), [2_000, 1_000, 2_000, 0, 0],
+    "the assistant message moves the assistant and total counts, and the user count keeps its instant");
+});
+
+test("one sample's message counts are the next sample's object, and a moved leaf re-derives them", () => {
+  const { store, host } = newStore(seed);
+  host.entries = [promptEntry("u")];
+  const first = store.sample();
+  assert.deepEqual(first.messageCounts, { total: 1, user: 1, assistant: 0, toolCalls: 0, toolResults: 0 });
+  assert.equal(first.messageCounts, store.sample().messageCounts, "the counts are one object");
+  host.entries = [];
+  host.leafId = "moved";
+  assert.equal(store.sample().messageCounts?.total, 0, "a moved leaf re-derives them");
 });
 
 test("two samples under one session and leaf scan once and share both of the scan's results", () => {

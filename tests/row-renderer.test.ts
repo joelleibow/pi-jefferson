@@ -44,6 +44,7 @@ const readings: Readings = {
   provider: undefined, model: undefined, thinkingLevel: undefined, cwd: undefined, home: undefined,
   branch: undefined, sessionName: undefined, statuses: undefined, contextUsage: undefined, totals: undefined,
   latestResponseUsage: undefined,
+  messageCounts: { total: 0, user: 0, assistant: 0, toolCalls: 0, toolResults: 0 },
   instants: zeroInstants, sampledAt: 0,
 };
 
