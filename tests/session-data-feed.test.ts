@@ -413,3 +413,44 @@ test("a message_end after the release takes no notice and requests no repaint", 
   assert.equal(store.sample().notice, undefined);
   assert.equal(repaints(), before);
 });
+
+// The store's re-billing, priced by the one reader the feed builds: the unknown-model fallback and
+// the one division by a million live only here, so this file owns the scenario "A model the registry
+// does not know" (design D3; session-data-store spec, "A past miss's own price").
+
+/** An assistant message entry carrying the counts and the input cost a worked price needs. */
+function pricedEntry(id: string, options: { input: number; cacheRead?: number; inputCost?: number; timestamp?: number }): SessionEntry {
+  const cacheRead = options.cacheRead ?? 0;
+  const inputCost = options.inputCost ?? 0;
+  return {
+    type: "message", id, parentId: null, timestamp: "2026-11-10T00:00:00.000Z",
+    message: {
+      ...noticeMessage({ input: options.input, cacheRead }),
+      timestamp: options.timestamp ?? 0,
+      usage: {
+        input: options.input, output: 0, cacheRead, cacheWrite: 0, totalTokens: 0,
+        cost: { input: inputCost, output: 0, cacheRead: 0, cacheWrite: 0, total: inputCost },
+      },
+    },
+  } as SessionEntry;
+}
+
+test("a miss that read no cache is priced at its paid rate for an unknown model, and one division for a known one", () => {
+  // A 50,000-token prompt whose turn reads no cache at all: pi's rule takes it as a total miss and
+  // prices it at the turn's paid rate less its model's cache-read rate.
+  const entries = [
+    pricedEntry("previous", { input: 20_000, cacheRead: 30_000, timestamp: 0 }),
+    pricedEntry("turn", { input: 50_000, inputCost: 0.15, timestamp: 1_000 }),
+  ];
+
+  const unknown = feed({ entries }).store.sample().cacheRebilling;
+  assert.ok(unknown !== undefined, "the store holds the session's cache re-billing");
+  assert.equal(unknown.tokens, 50_000);
+  assert.equal(unknown.misses, 1);
+  assert.ok(Math.abs(unknown.cost - 0.15) < 1e-9, `an unknown model reads 0, so the miss is priced at its paid rate, got ${unknown.cost}`);
+
+  const known = feed({ entries, cacheRead: 0.3 }).store.sample().cacheRebilling;
+  assert.ok(known !== undefined, "the store holds the session's cache re-billing");
+  assert.ok(Math.abs(known.cost - 0.135) < 1e-9,
+    `$0.30 per million is divided once, so 50,000 × ($3/M − $0.3/M), got ${known.cost}`);
+});

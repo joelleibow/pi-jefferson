@@ -1,0 +1,14 @@
+schema: marbleization
+created: 2026-12-02
+x-marbleization:
+  working_dir_state: existing_project
+  base_commit: 87ca0b3
+  branch: session-report-variables
+  runs:
+    chidi: f2352e77-c10e-4f3e-abd6-2c639eac45ec
+    eleanor: 32722e9e-054d-45e8-997a-8ab7f1e4bb46
+    michael: 35a7fee2-2c34-4901-8172-379d4cb072cf
+  gates:
+    council_owner: approved
+    design: approved
+    tasks: approved

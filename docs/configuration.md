@@ -327,7 +327,7 @@ A file that is not valid JSON renders the default row too, and its warning says 
 
 0.13 makes a row a list of instruments. A configuration file written for an earlier version needs three changes.
 
-The current release renames nine variables and writes a bar as `$bar(name)`. [Formats](formats.md#upgrading-from-an-earlier-release) has that table; a file that keeps an old spelling is refused at its first one. The `notice` instrument's visible time is in its format, and its `seconds` option is gone: `"seconds": 20` becomes `"format": "$timed(notice, 20)"`, and a `notice` format that wrote `$notice` alone takes `$timed(notice, 10)` to keep hiding after ten seconds ([Notices](notices.md#how-long-it-shows)).
+A later release renamed nine variables and moved a bar to `$bar(name)`. [Formats](formats.md#upgrading-from-an-earlier-release) has that table; a file that keeps an old spelling is refused at its first one. The `notice` instrument's visible time is in its format, and its `seconds` option is gone: `"seconds": 20` becomes `"format": "$timed(notice, 20)"`, and a `notice` format that wrote `$notice` alone takes `$timed(notice, 10)` to keep hiding after ten seconds ([Notices](notices.md#how-long-it-shows)).
 
 **1. Write a row as a list.** Earlier versions wrote a row as an object that held a list of instruments. Write the list itself:
 

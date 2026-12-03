@@ -1,12 +1,17 @@
 /**
- * pi's notice rule, copied: the cache miss's scan and display gate, its three variants, the
- * compaction and branch-summary usage, and the dropped-thinking delta. The values are formatted
- * here, so a notice's resolvers hand them on unchanged and no instrument reads a host type.
+ * pi's notice rule, copied: the cache-miss TTL and display gate, the notice's three variants, the
+ * compaction and branch-summary usage, and the dropped-thinking delta. The miss itself is pi's
+ * rule in `cache-stats.ts`. The values are formatted here, so a notice's resolvers hand them on
+ * unchanged and no instrument reads a host type.
  *
- * shortcut: copies pi 1.4.0's rule; drift in the user's global pi between pin bumps is invisible,
- * re-check on every pin bump
+ * shortcut: copies pi 1.4.0's TTL (`dist/core/cache-stats.js:5`), the stop-reason skip of an
+ * aborted or errored response, the display gate, cost suffix, variants, usage notice,
+ * dropped-thinking delta and footer token text; drift in the user's global pi between pin bumps is
+ * invisible, re-check on every pin bump
  */
 import type { MessageEndEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
+
+import { detectCacheMiss, type CacheReadRate } from "./cache-stats.ts";
 
 /**
  * The seven kinds of notice pi's transcript draws, and the four values a kind's format carries.
@@ -26,8 +31,6 @@ type Usage = Extract<SessionEntry, { type: "usage" }>["usage"];
 
 /** pi's prompt-cache TTL (`dist/core/cache-stats.js:5`); an idle this long explains a miss. */
 export const CACHE_TTL_MS = 5 * 60 * 1_000;
-/** A per-turn miss at or below this is cache breakpoint noise (`cache-stats.js:7`, applied `:24`). */
-const NOISE_FLOOR_TOKENS = 1_024;
 /** pi's display gate: a notice shows at this many missed tokens or this much cost (`interactive-mode.js:3367`). */
 const DISPLAY_GATE_TOKENS = 20_000;
 const DISPLAY_GATE_COST = 0.1;
@@ -67,82 +70,10 @@ function countDroppedThinkingBlocks(message: AssistantMessage): number {
   return count;
 }
 
-interface PreviousRequest {
-  readonly promptTokens: number;
-  readonly modelKey: string;
-  readonly timestamp: number;
-  readonly reportedCache: boolean;
-}
-
-interface CacheMiss {
-  readonly missedTokens: number;
-  readonly missedCost: number;
-  readonly idleMs: number;
-  readonly modelChanged: boolean;
-}
-
-/** The previous request a message leaves behind (`cache-stats.js:41-52`); nothing with no prompt. */
-function asPreviousRequest(message: AssistantMessage, reportedCache: boolean): PreviousRequest | undefined {
-  const usage = message.usage;
-  const promptTokens = usage.input + usage.cacheRead + usage.cacheWrite;
-  if (promptTokens <= 0) return undefined;
-  return {
-    promptTokens,
-    modelKey: `${message.provider}/${message.model}`,
-    timestamp: message.timestamp,
-    reportedCache: reportedCache || usage.cacheRead + usage.cacheWrite > 0,
-  };
-}
-
-/** The scan's last request: a cache-warm entry, a compaction or a branch summary resets it. */
-function previousRequest(entries: SessionEntry[]): PreviousRequest | undefined {
-  let previous: PreviousRequest | undefined;
-  for (const entry of entries) {
-    if (entry.type === "compaction" || entry.type === "branch_summary") {
-      // The context legitimately changed; the next turn's prompt is new content, not re-billed.
-      previous = undefined;
-      continue;
-    }
-    if (entry.type === "usage" && entry.kind === "cache_warm") {
-      const usage = entry.usage;
-      const promptTokens = usage.input + usage.cacheRead + usage.cacheWrite;
-      if (promptTokens > 0) {
-        previous = {
-          promptTokens,
-          modelKey: `${entry.provider}/${entry.model}`,
-          timestamp: Date.parse(entry.timestamp),
-          reportedCache: true,
-        };
-      }
-    } else if (entry.type === "message" && entry.message.role === "assistant") {
-      previous = asPreviousRequest(entry.message, previous?.reportedCache ?? false) ?? previous;
-    }
-  }
-  return previous;
-}
-
-/** pi's miss for one assistant message (`cache-stats.js:20-40`), with the model's cache-read fallback. */
-function detectMiss(previous: PreviousRequest | undefined, message: AssistantMessage, readCachePerToken: number): CacheMiss | undefined {
-  const usage = message.usage;
-  const promptTokens = usage.input + usage.cacheRead + usage.cacheWrite;
-  if (previous === undefined || promptTokens <= 0 || (usage.cacheRead + usage.cacheWrite === 0 && !previous.reportedCache)) return undefined;
-  const missedTokens = Math.min(previous.promptTokens, promptTokens) - usage.cacheRead;
-  if (missedTokens <= NOISE_FLOOR_TOKENS) return undefined;
-  const paidTokens = usage.input + usage.cacheWrite;
-  const paidPerToken = paidTokens > 0 ? (usage.cost.input + usage.cost.cacheWrite) / paidTokens : 0;
-  const readPerToken = usage.cacheRead > 0 ? usage.cost.cacheRead / usage.cacheRead : readCachePerToken;
-  return {
-    missedTokens,
-    missedCost: missedTokens * Math.max(0, paidPerToken - readPerToken),
-    idleMs: Math.max(0, message.timestamp - previous.timestamp),
-    modelChanged: `${message.provider}/${message.model}` !== previous.modelKey,
-  };
-}
-
 /** The cache-miss notice pi's transcript would draw, or nothing when the display gate refuses it. */
-export function missNotice(entries: SessionEntry[], message: AssistantMessage, readCachePerToken: number | undefined): Notice | undefined {
+export function missNotice(entries: SessionEntry[], message: AssistantMessage, cacheReadRate: CacheReadRate): Notice | undefined {
   if (message.stopReason === "aborted" || message.stopReason === "error") return undefined;
-  const miss = detectMiss(previousRequest(entries), message, readCachePerToken ?? 0);
+  const miss = detectCacheMiss(entries, message, cacheReadRate);
   if (miss === undefined) return undefined;
   if (miss.missedTokens < DISPLAY_GATE_TOKENS && miss.missedCost < DISPLAY_GATE_COST) return undefined;
   const kind: NoticeKind = miss.modelChanged ? "missModelSwitch" : miss.idleMs >= CACHE_TTL_MS ? "missIdle" : "miss";
@@ -179,9 +110,9 @@ export function messageNotice(
   message: AssistantMessage,
   entries: SessionEntry[],
   branch: SessionEntry[],
-  readCachePerToken: number | undefined,
+  cacheReadRate: CacheReadRate,
 ): Notice | undefined {
-  return missNotice(entries, message, readCachePerToken) ?? thinkingNotice(message, branch);
+  return missNotice(entries, message, cacheReadRate) ?? thinkingNotice(message, branch);
 }
 
 /** The compaction or branch-summary notice pi's transcript draws, or nothing without usage. */

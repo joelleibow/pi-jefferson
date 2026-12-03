@@ -322,6 +322,7 @@ test("every shipped file's exported keys are pinned, and registration is the onl
       "../extensions/jefferson/components/instruments/instrument-binding.ts",
       ["adaptProvidedDeclaration", "adaptProvidedVariables", "containProvided", "describeValue", "instrumentBindings"],
     ],
+    ["../extensions/jefferson/data/cache-stats.ts", ["computeCacheWaste", "detectCacheMiss"]],
     ["../extensions/jefferson/data/field-value.ts", []],
     ["../extensions/jefferson/data/notice.ts",
       ["CACHE_TTL_MS", "formatTokens", "messageNotice", "missNotice", "thinkingNotice", "usageNotice"]],
@@ -343,6 +344,9 @@ test("every shipped file's exported keys are pinned, and registration is the onl
       ["DEFAULT_CELL_TEXT", "FOUNDATIONAL_OPTIONS", "OFFERED_OPTIONS"]],
     ["../extensions/jefferson/components/variables/variable.ts", ["OWN_EXTENSION", "splitVariableKey", "variableKey"]],
     ["../extensions/jefferson/components/variables/compact-count.ts", ["compactCount"]],
+    ["../extensions/jefferson/components/variables/messages.ts", ["messagesVariables"]],
+    ["../extensions/jefferson/components/variables/rebilling.ts", ["rebillingVariables"]],
+    ["../extensions/jefferson/components/variables/number-text.ts", ["dollarsText", "percentText"]],
     ["../extensions/jefferson/components/variables/model.ts", ["modelVariables"]],
     ["../extensions/jefferson/components/variables/thinking.ts", ["thinkingVariables"]],
     ["../extensions/jefferson/components/variables/context.ts", ["contextVariables"]],
@@ -403,20 +407,22 @@ function importSpecifiers(source: string): string[] {
   return [...source.matchAll(/(?:from\s+|import\s*\(\s*|import\s+)"([^"]+)"/g)].map(match => match[1]!);
 }
 
-test("A60 a visual, the threshold reader and the number formatter import nothing of this package", () => {
-  // The bar is a visual another file mixes in, the reader is the innermost rule in the change, and
-  // the number formatter is the leaf the format language calls: each must depend on the platform
-  // alone, so none can reach a row, a host or a settings path (ADR 0009; design DEC-1, DEC-3; the
-  // number-modifiers design, "Dependencies run one way"). The check reads the files rather than their
-  // exports, because a relative import is what would couple them.
+test("A60 a visual, the threshold reader, the number formatter and the shared number texts import nothing of this package", () => {
+  // The bar is a visual another file mixes in, the reader is the innermost rule in the change, the
+  // number formatter is the leaf the format language calls, and the shared number texts are the
+  // leaves more than one datum group shows: each must depend on the platform alone, so none can
+  // reach a row, a host or a settings path (ADR 0009; design DEC-1, DEC-3, D7; the number-modifiers
+  // design, "Dependencies run one way"). The check reads the files rather than their exports,
+  // because a relative import is what would couple them.
   const root = join(import.meta.dirname, "..", "extensions", "jefferson");
   const visuals = join(root, "components", "visuals");
   const files = [
     ...readdirSync(visuals).filter(name => name.endsWith(".ts")).map(name => join(visuals, name)),
     join(root, "thresholds.ts"),
     join(root, "number-format.ts"),
+    join(root, "components", "variables", "number-text.ts"),
   ];
-  assert.ok(files.length > 3, "the visuals, the reader and the number formatter are the files read");
+  assert.ok(files.length > 4, "the visuals, the reader, the number formatter and the shared texts are the files read");
   for (const path of files) {
     for (const specifier of importSpecifiers(readFileSync(path, "utf8"))) {
       assert.equal(specifier.startsWith("."), false, `${path} imports ${specifier}`);
@@ -477,6 +483,22 @@ test("a session placing a notice cell takes the three notice subscriptions, and 
     "the notice reaches the footer's cell");
   // The expiry's real timer would hold the process; the shutdown's release clears it.
   pi.dispatch({ type: "session_shutdown", reason: "test" });
+});
+
+test("a document naming only the counts and the re-billing takes no message_end subscription", async (t) => {
+  // The counts and the re-billing come from the scan a render already runs, so a document naming
+  // only them opens no notice path and takes no message_end (design D10; ruling 15).
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: { counts: { label: "", format: "$totalMessages $cacheMisses" } },
+    rows: [[{ instrument: "counts" }]],
+  });
+  const session = await harness().start();
+  assert.equal(stripTerminalSequences(session.lines(80)[0] ?? "").trim(), "0 0",
+    "the document is accepted, so its formats really name the new variables");
+  assert.deepEqual(session.subscriptions.map((subscription) => subscription.event),
+    ["model_select", "thinking_level_select", "turn_end", "session_info_changed"],
+    "the counts and the re-billing take no subscription of their own");
 });
 
 test("A custom instrument names the notice", async (t) => {

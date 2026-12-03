@@ -209,7 +209,7 @@ A variable with no `number` draws an empty track when a format puts it in a bar:
 
 **A Boolean is no number.** A variable whose name is a field you declared `"boolean"` counts as a Boolean: a number modifier never formats its 1 or 0, so a flag whose text is `deciding` and whose reading is 1 reads `deciding` under `|round`, while a bar still draws that 1. Jefferson reads the field types you declare, so no provider has to change to keep a flag out of number formatting, and a boolean field a later registration declares applies from the next render.
 
-Fourteen of Jefferson's own variables carry a number; [Instruments](instruments.md#the-shared-variables) says which. A bar of one of yours draws in as many instruments as a user cares to put it in, because a variable is shared.
+Some of Jefferson's own variables carry a number; [Instruments](instruments.md#the-shared-variables) says which. A bar of one of yours draws in as many instruments as a user cares to put it in, because a variable is shared.
 
 #### A boolean field and the two state formats
 

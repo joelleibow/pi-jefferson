@@ -30,6 +30,8 @@ const seed: Readings = {
   contextUsage: { tokens: 86400, percent: 43.2, contextWindow: 200000 },
   totals: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
   latestResponseUsage: undefined,
+  messageCounts: { total: 0, user: 0, assistant: 0, toolCalls: 0, toolResults: 0 },
+  cacheRebilling: { cost: 0, tokens: 0, misses: 0 },
   instants: zeroInstants,
   sampledAt: 0,
 };
@@ -984,6 +986,126 @@ test("the resolution returns, whatever a hidden piece leaves at either edge", as
   }
 });
 
+// ---- The message counts (statusline, "The message counts are variables") --------------------------
+
+/** A session that counted 12,345 messages, with every role count distinct and some tool calls. */
+const countedMessages: Readings = {
+  ...seed,
+  messageCounts: { total: 12_345, user: 7, assistant: 32, toolCalls: 5, toolResults: 27 },
+};
+
+test("each message count writes a whole number, and the format carries the noun", () => {
+  assert.equal(rendered("model", "$totalMessages", { readings: countedMessages }), "12345",
+    "the whole count pi's report writes");
+  assert.equal(rendered("model", "$userMessages", { readings: countedMessages }), "7");
+  assert.equal(rendered("model", "$assistantMessages", { readings: countedMessages }), "32");
+  assert.equal(rendered("model", "$toolCalls", { readings: countedMessages }), "5");
+  assert.equal(rendered("model", "$toolResults", { readings: countedMessages }), "27");
+  assert.equal(rendered("model", "Msgs: $totalMessages", { readings: countedMessages }), "Msgs: 12345",
+    "the format carries the word and the variable the number");
+  assert.equal(rendered("model", "$totalMessages|group", { readings: countedMessages, locale: "en-US" }), "12,345",
+    "a number modifier formats the count it carries");
+});
+
+test("a session with nothing counted renders 0, not unknown", () => {
+  assert.equal(rendered("model", "$totalMessages"), "0", "a count of nothing is zero and not unknown");
+});
+
+// ---- The report's Input, Uncached and cached figures (statusline, "The report's Input, Uncached and
+// cached figures are variables") -------------------------------------------------------------------
+
+/** The screenshot's session: 78 input, 1,194,559 cache-read and 87,412 cache-write tokens. */
+const reportTotals = (): Readings => ({
+  ...seed,
+  totals: { input: 78, output: 10_299, cacheRead: 1_194_559, cacheWrite: 87_412, cost: 0.42 },
+});
+
+test("pi's Input is a new name beside Jefferson's input count", () => {
+  const readings = reportTotals();
+  assert.equal(rendered("tokens", "$promptTokens", { readings }), "1.3M", "the two sums are compact counts");
+  assert.equal(SHIPPED.variables.promptTokens?.number?.(readings), 1_282_049, "and carry the number they show");
+  assert.equal(rendered("tokens", "$inputTokens", { readings }), "78", "the old name keeps its meaning");
+  assert.equal(rendered("tokens", "$uncachedTokens", { readings }), "87.5k", "input plus cache-write");
+});
+
+test("the cached percentage and its number", () => {
+  const readings = reportTotals();
+  assert.equal(rendered("tokens", "$cachedPercent", { readings }), "93.2%");
+  const number = SHIPPED.variables.cachedPercent?.number?.(readings);
+  assert.ok(typeof number === "number" && Math.abs(number - (1_194_559 / 1_282_049) * 100) < 1e-9,
+    "the number is the unrounded ratio on the 0-100 scale");
+  assert.equal(rendered("tokens", "$cachedPercent|round", { readings, locale: "en-US" }), "93",
+    "so a number modifier reads it as the percentage it is");
+  assert.equal(stripTerminalSequences(rendered("context", "$bar(cachedPercent)", { readings, width: 10 })), "█████████░",
+    "and a bar of the hit rate fills to it");
+});
+
+test("before the first response the percentage is unknown, so the row renders nothing", () => {
+  const fresh: Readings = { ...seed, totals: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 } };
+  assert.equal(rendered("tokens", "$cachedPercent", { readings: fresh, label: "Tokens:" }), "",
+    "a ratio with nothing under it is unknown, and the label goes with the value");
+  assert.equal(rendered("tokens", "$promptTokens $uncachedTokens", { readings: fresh }), "0 0",
+    "a sum of nothing is zero, so only the percentage is unknown");
+});
+
+test("no cache activity still reads 0.0%, because a variable has no hidden state", () => {
+  const uncached: Readings = { ...seed, totals: { input: 100, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 } };
+  assert.equal(rendered("tokens", "$cachedPercent", { readings: uncached }), "0.0%");
+});
+
+test("each derived figure counts from the latest instant of the totals it reads", () => {
+  const readings: Readings = {
+    ...reportTotals(),
+    instants: { ...zeroInstants, inputTokens: 100, cacheWriteTokens: 100, cacheReadTokens: 500 },
+  };
+  const changedAt = (name: string): number | undefined => SHIPPED.variables[name]?.changedAt?.(readings);
+  assert.equal(changedAt("promptTokens"), 500, "the cache-read total is the latest of its three");
+  assert.equal(changedAt("cachedPercent"), 500);
+  assert.equal(changedAt("uncachedTokens"), 100, "input and cache-write did not move");
+});
+
+// ---- The cache re-billing (statusline, "The cache re-billing is variables") ------------------------
+
+/** A session whose misses came to $0.0512, 10,697 tokens and three misses. */
+const rebilled: Readings = { ...seed, cacheRebilling: { cost: 0.0512, tokens: 10_697, misses: 3 } };
+
+test("the re-billing writes $cost's dollars text, a compact count and a whole number", () => {
+  assert.equal(rendered("cost", "$rebilledCost $rebilledTokens $cacheMisses", { readings: seed }), "$0.000 0 0",
+    "a session with no miss shows all three zeros");
+  assert.equal(rendered("cost", "$rebilledCost $rebilledTokens $cacheMisses", { readings: rebilled }), "$0.051 10.7k 3");
+  assert.equal(rendered("cost", "$rebilledCost|decimal", { readings: rebilled, locale: "en-US" }), "0.05",
+    "a number modifier formats the number, not the text $cost writes");
+});
+
+test("a figure pi's report would hide still reads its own text", () => {
+  const tiny: Readings = { ...seed, cacheRebilling: { cost: 0.00004, tokens: 20_000, misses: 1 } };
+  assert.equal(rendered("cost", "$rebilledCost", { readings: tiny }), "$0.000",
+    "pi hides the dollar part of its report there, and a variable has no hidden state");
+});
+
+test("all eleven new names carry a number and an instant, and no number reads a sibling's figure", () => {
+  // Every figure distinct, so a number reading the wrong field of its own group fails here.
+  const readings: Readings = {
+    ...seed,
+    totals: { input: 78, output: 10_299, cacheRead: 1_194_559, cacheWrite: 87_412, cost: 0.42 },
+    messageCounts: { total: 12_345, user: 7, assistant: 32, toolCalls: 5, toolResults: 27 },
+    cacheRebilling: { cost: 0.0512, tokens: 10_697, misses: 3 },
+  };
+  const figures: Array<[string, number]> = [
+    ["totalMessages", 12_345], ["userMessages", 7], ["assistantMessages", 32], ["toolCalls", 5], ["toolResults", 27],
+    ["promptTokens", 1_282_049], ["cachedPercent", (1_194_559 / 1_282_049) * 100], ["uncachedTokens", 87_490],
+    ["rebilledCost", 0.0512], ["rebilledTokens", 10_697], ["cacheMisses", 3],
+  ];
+  for (const [name, figure] of figures) {
+    const variable = SHIPPED.variables[name];
+    assert.ok(variable !== undefined, `${name} is in the shared set`);
+    assert.equal(typeof variable.changedAt, "function", `${name} hands out its instant`);
+    assert.notEqual(variable.text?.(readings), undefined, `${name} writes a text`);
+    const number = variable.number?.(readings);
+    assert.ok(typeof number === "number" && Math.abs(number - figure) < 1e-9, `${name} answers ${figure}, got ${number}`);
+  }
+});
+
 // ---- The turn variables: the latest response's counts, their sum, and the label a blanked one takes
 // (statusline delta, "Five turn versions of the token totals") -------------------------------------
 
@@ -1001,13 +1123,13 @@ test("a turn total blanks its instrument before the session's first response, la
 test("a turn total's number, formatted", () => {
   assert.equal(rendered("tokens", "$turnTotalTokens|group", {
     readings: responseOf(100_000, 17_986, 0, 0), locale: "en-US",
-  }), "117,986", "the sum is a name the number table marks");
+  }), "117,986", "the sum carries the number it shows");
 });
 
 test("each token count's number is its own count, and each sum's number adds all four", () => {
   // Four distinct counts in every field, so a number that reads the wrong field or a sum that leaves
-  // one out renders a different string (design D4; statusline "One table lists the variables and
-  // which carry a number").
+  // one out renders a different string (design D4; statusline "The tokens instrument" and "Five turn
+  // versions of the token totals").
   const readings: Readings = {
     ...seed,
     totals: { input: 1_001, output: 20_002, cacheRead: 300_003, cacheWrite: 4_000_004, cost: 0 },
@@ -1186,6 +1308,14 @@ const counted: Readings = { ...seed, totals: totalsOf(117986, 0.0973) };
 function providerLookup(variables: Readonly<Record<string, InternalVariable>>): VariableLookup {
   return lookupWith({}, { taiknr: variables });
 }
+
+// ---- The texts more than one datum group writes (design D7) --------------------------------------
+
+test("F2 the shared number texts each write one rule", async () => {
+  const texts = await import("../extensions/jefferson/components/variables/number-text.ts");
+  assert.equal(texts.dollarsText(0.0512), "$0.051", "the dollars text $cost writes, to three decimals");
+  assert.equal(texts.percentText(43.2), "43.2%", "the one-decimal-and-% text $contextPercent writes");
+});
 
 test("B1 a number modifier formats the number, never the text", () => {
   assert.equal(rendered("tokens", "$totalTokens|group", { readings: counted, locale: "en-US" }), "117,986",
