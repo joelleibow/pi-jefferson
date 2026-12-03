@@ -1,5 +1,5 @@
 /** What keeps the session data current: the seed, the readers of the host's session, and its pushes. */
-import type { ExtensionAPI, ExtensionContext, MessageEndEvent } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { createSessionDataStore, type Reading, type SessionDataStore } from "./session-data-store.ts";
 
@@ -42,6 +42,12 @@ export function feedSessionData(
   attachFooterData: (footerData: FooterDatumSource) => void;
   openNotice: () => void;
 } {
+  // The one cache-read rate reader: pi's own fallback for a model the registry does not know, and the
+  // one division by a million, done here and nowhere else. The closure is lazy, so the registry is
+  // touched only when a scan prices a miss that read no cache (design D3).
+  const cacheReadRate = (provider: string, model: string): number =>
+    (ctx.modelRegistry.find(provider, model)?.cost.cacheRead ?? 0) / 1_000_000;
+
   // Seeded from the context because the host reports no selection when it restores a session.
   const store = createSessionDataStore({
     seed: {
@@ -62,6 +68,7 @@ export function feedSessionData(
     readBranch: () => ctx.sessionManager.getBranch(),
     now,
     schedule,
+    cacheReadRate,
   });
 
   // Pushes are unwrapped here, so the store names no host event.
@@ -84,12 +91,8 @@ export function feedSessionData(
   const openNotice = (): void => {
     if (released || noticeOpen) return;
     noticeOpen = true;
-    const cacheReadRate = (message: MessageEndEvent["message"]): number | undefined =>
-      message.role === "assistant"
-        ? (ctx.modelRegistry.find(message.provider, message.model)?.cost.cacheRead ?? 0) / 1_000_000
-        : undefined;
     noticeSubscriptions.push(
-      pi.on("message_end", (event) => store.messageEnded(event.message, cacheReadRate(event.message))),
+      pi.on("message_end", (event) => store.messageEnded(event.message)),
       pi.on("session_compact", (event) => store.compactionEnded(event.compactionEntry.usage)),
       pi.on("session_tree", (event) => store.branchSummarised(event.summaryEntry?.usage)),
     );

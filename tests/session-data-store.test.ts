@@ -26,6 +26,7 @@ const seed: Readings = {
   totals: zeroTotals,
   latestResponseUsage: undefined,
   messageCounts: { total: 0, user: 0, assistant: 0, toolCalls: 0, toolResults: 0 },
+  cacheRebilling: { cost: 0, tokens: 0, misses: 0 },
   // Every reading's last-change instant starts at the store's creation, which the fake clock reads 0 at.
   instants: zeroInstants,
   // The instant the fake clock reads, so a sample taken from this seed equals it.
@@ -44,6 +45,7 @@ const unknown: Readings = {
   totals: undefined,
   latestResponseUsage: undefined,
   messageCounts: undefined,
+  cacheRebilling: undefined,
   instants: zeroInstants,
   sampledAt: undefined,
 };
@@ -51,7 +53,11 @@ const unknown: Readings = {
 /** Counting readers fake only the host boundary, never the store. */
 function newStore(
   readings: Readings,
-  options: { now?: () => number; schedule?: (callback: () => void, delayMs: number) => () => void } = {},
+  options: {
+    now?: () => number;
+    schedule?: (callback: () => void, delayMs: number) => () => void;
+    cacheReadRate?: (provider: string, model: string) => number;
+  } = {},
 ) {
   let repaints = 0;
   const calls = { usage: 0, entries: 0 };
@@ -75,6 +81,7 @@ function newStore(
     readBranch: () => [],
     now: options.now ?? (() => 0),
     schedule: options.schedule ?? (() => () => {}),
+    cacheReadRate: options.cacheReadRate ?? (() => 0),
   });
   return { store, host, calls, repaints: () => repaints };
 }
@@ -144,6 +151,7 @@ function newNoticeStore(options: { branch?: SessionEntry[]; entries?: SessionEnt
     },
     now: timer.now,
     schedule: timer.schedule,
+    cacheReadRate: () => 0,
   });
   return { store, timer, calls, repaints: () => repaints };
 }
@@ -153,7 +161,7 @@ test("the seeded datums, every instant and the render's instant, in order, and n
   const sample = store.sample();
   assert.deepEqual(Object.keys(sample), [
     "provider", "model", "thinkingLevel", "cwd", "home", "branch", "sessionName", "statuses", "contextUsage",
-    "totals", "latestResponseUsage", "messageCounts", "instants", "sampledAt",
+    "totals", "latestResponseUsage", "messageCounts", "cacheRebilling", "instants", "sampledAt",
   ]);
   assert.equal(sample.sampledAt, 0, "the instant the store's clock read");
   assert.deepEqual(sample, seed);
@@ -426,6 +434,168 @@ test("one sample's message counts are the next sample's object, and a moved leaf
   assert.equal(store.sample().messageCounts?.total, 0, "a moved leaf re-derives them");
 });
 
+// The session's cache re-billing: every miss pi's rule counts, summed (spec "The store holds the
+// session's cache re-billing" and "A cache miss is the miss pi's own rule names"; design D2–D4).
+
+/** An assistant message carrying the counts and the per-category costs a worked price needs. */
+function pricedMessage(options: {
+  input?: number; cacheRead?: number; cacheWrite?: number;
+  costs?: readonly [number, number, number];
+  model?: string; stopReason?: AssistantMessage["stopReason"]; timestamp?: number; noUsage?: boolean;
+} = {}): AssistantMessage {
+  const [inputCost, cacheReadCost, cacheWriteCost] = options.costs ?? [0, 0, 0];
+  return {
+    role: "assistant", api: "anthropic", provider: "anthropic", model: options.model ?? "claude-opus-4",
+    content: [], stopReason: options.stopReason ?? "stop", timestamp: options.timestamp ?? 0,
+    ...(options.noUsage === true ? {} : {
+      usage: {
+        input: options.input ?? 0, output: 0, cacheRead: options.cacheRead ?? 0, cacheWrite: options.cacheWrite ?? 0,
+        totalTokens: 0,
+        cost: {
+          input: inputCost, output: 0, cacheRead: cacheReadCost, cacheWrite: cacheWriteCost,
+          total: inputCost + cacheReadCost + cacheWriteCost,
+        },
+      },
+    }),
+  } as AssistantMessage;
+}
+
+/** The entry the host persists a message as. */
+function entryOf(id: string, message: AssistantMessage): SessionEntry {
+  return { type: "message", id, parentId: null, timestamp: "2026-11-10T00:00:00.000Z", message } as SessionEntry;
+}
+
+/** The worked example's pair: a 50,000-token request, then a turn that reads 30,000 from cache. */
+const PARTLY_CACHED_COSTS = [0.006, 0.009, 0.0675] as const;
+function partlyCachedTurn(message: AssistantMessage): SessionEntry[] {
+  return [entryOf("previous", pricedMessage({ input: 50_000, timestamp: 0 })), entryOf("turn", message)];
+}
+
+test("a partly cached turn misses 20,000 tokens, priced at its paid rate less its cache-read rate", () => {
+  // $0.006 input, $0.009 cache-read and $0.0675 cache-write: $3, $0.30 and $3.75 per million, which
+  // pi 1.4.0's own rule prices at exactly $0.0675, so no tolerance is needed here.
+  const turn = pricedMessage({ input: 2_000, cacheRead: 30_000, cacheWrite: 18_000, costs: PARTLY_CACHED_COSTS, timestamp: 1_000 });
+  const { store, host } = newStore(seed);
+  host.entries = partlyCachedTurn(turn);
+  const rebilling = store.sample().cacheRebilling;
+  assert.ok(rebilling !== undefined, "the store holds the session's cache re-billing");
+  assert.equal(rebilling.tokens, 20_000, "the tokens the turn missed");
+  assert.equal(rebilling.misses, 1);
+  assert.equal(rebilling.cost, 0.0675, "20,000 tokens at its paid rate less its cache-read rate");
+});
+
+test("a past miss that read no cache is priced by its own model's rate, not the model selected now", () => {
+  // The reader answers a different rate per model, so a constant reader cannot prove this. The
+  // store's selected model is the seed's opus; the miss is the haiku turn's, so only its rate prices it.
+  const rates: Record<string, number> = { "anthropic/claude-opus-4": 0.0000015, "anthropic/claude-haiku": 0.0000001 };
+  const { store, host } = newStore(seed, { cacheReadRate: (provider, model) => rates[`${provider}/${model}`] ?? 0 });
+  host.entries = [
+    entryOf("previous", pricedMessage({ input: 20_000, cacheRead: 30_000, model: "claude-opus-4", timestamp: 0 })),
+    entryOf("turn", pricedMessage({ input: 50_000, model: "claude-haiku", costs: [0.1, 0, 0], timestamp: 1_000 })),
+  ];
+  const rebilling = store.sample().cacheRebilling;
+  assert.ok(rebilling !== undefined, "the store holds the session's cache re-billing");
+  assert.equal(rebilling.tokens, 50_000);
+  assert.ok(Math.abs(rebilling.cost - 0.095) < 1e-9,
+    `50,000 × ($2/M − $0.1/M) at the haiku rate, not the opus one, got ${rebilling.cost}`);
+});
+
+test("a miss under the display gate is in the figures, and the store holds no notice for it", () => {
+  // 5,000 missed tokens clears the noise floor of 1,024 and not the display gate of 20,000 or $0.10.
+  const previous = entryOf("previous", pricedMessage({ input: 1_000, cacheRead: 4_000, timestamp: 0 }));
+  const turn = pricedMessage({ input: 5_000, costs: [0.005, 0, 0], timestamp: 1_000 });
+  const { store, host } = newStore(seed);
+  host.entries = [previous];
+  store.messageEnded(turn);
+  assert.equal(store.sample().notice, undefined, "the store holds no notice for it");
+  host.entries = [previous, entryOf("turn", turn)];
+  host.leafId = "turn";
+  const rebilling = store.sample().cacheRebilling;
+  assert.ok(rebilling !== undefined, "the store holds the session's cache re-billing");
+  assert.equal(rebilling.tokens, 5_000, "and the figures count it");
+  assert.equal(rebilling.misses, 1);
+});
+
+test("a miss on an aborted response is in the figures", () => {
+  const turn = pricedMessage({
+    input: 2_000, cacheRead: 30_000, cacheWrite: 18_000, costs: PARTLY_CACHED_COSTS, stopReason: "aborted", timestamp: 1_000,
+  });
+  const { store, host } = newStore(seed);
+  host.entries = partlyCachedTurn(turn);
+  const rebilling = store.sample().cacheRebilling;
+  assert.ok(rebilling !== undefined, "the store holds the session's cache re-billing");
+  assert.equal(rebilling.misses, 1, "the rule counts it; only the notice skips the response");
+  assert.equal(rebilling.tokens, 20_000);
+});
+
+test("a session with no miss reads three zeros, and one sample's re-billing is the next sample's", () => {
+  const { store, host } = newStore(seed);
+  host.entries = [promptEntry("u")];
+  const first = store.sample();
+  assert.deepEqual(first.cacheRebilling, { cost: 0, tokens: 0, misses: 0 });
+  assert.equal(first.cacheRebilling, store.sample().cacheRebilling, "the re-billing is one object");
+});
+
+test("a price that changes with no append keeps the rate the last scan read until the leaf moves", () => {
+  let rate = 0.0000001;
+  const { store, host } = newStore(seed, { cacheReadRate: () => rate });
+  host.entries = [
+    entryOf("previous", pricedMessage({ input: 20_000, cacheRead: 30_000, timestamp: 0 })),
+    entryOf("turn", pricedMessage({ input: 50_000, costs: [0.1, 0, 0], timestamp: 1_000 })),
+  ];
+  const first = store.sample().cacheRebilling;
+  assert.ok(first !== undefined, "the store holds the session's cache re-billing");
+  assert.ok(Math.abs(first.cost - 0.095) < 1e-9, `50,000 × ($2/M − $0.1/M), got ${first.cost}`);
+  rate = 0.0000005;
+  assert.equal(store.sample().cacheRebilling?.cost, first.cost, "the registry moved and nothing was appended");
+  host.leafId = "appended";
+  assert.ok(Math.abs((store.sample().cacheRebilling?.cost ?? Number.NaN) - 0.075) < 1e-9,
+    "an append moves the leaf and the scan");
+});
+
+test("an assistant message carrying no usage counts no miss, and the turn keeps the previous request", () => {
+  const turn = pricedMessage({ input: 2_000, cacheRead: 30_000, cacheWrite: 18_000, costs: PARTLY_CACHED_COSTS, timestamp: 2_000 });
+  const { store, host } = newStore(seed);
+  host.entries = [
+    entryOf("previous", pricedMessage({ input: 50_000, timestamp: 0 })),
+    entryOf("usage-less", pricedMessage({ noUsage: true, timestamp: 1_000 })),
+    entryOf("turn", turn),
+  ];
+  const sample = store.sample();
+  const rebilling = sample.cacheRebilling;
+  assert.ok(rebilling !== undefined, "the store holds the session's cache re-billing");
+  assert.equal(rebilling.misses, 1, "the turn is measured against the request before the usage-less message");
+  assert.equal(rebilling.tokens, 20_000);
+  assert.equal(rebilling.cost, 0.0675, "at the same costs as a turn with no usage-less message before it");
+  assert.equal(sample.messageCounts?.assistant, 3, "and the usage-less message is still counted");
+});
+
+test("the three re-billing names are instant names", () => {
+  for (const name of ["rebilledCost", "rebilledTokens", "cacheMisses"]) {
+    assert.ok((INSTANT_NAMES as readonly string[]).includes(name), `${name} is an instant name`);
+  }
+});
+
+test("a miss priced at $0 moves the token and miss instants and leaves the dollars'", () => {
+  const timer = clock();
+  const { store, host } = newStore(seed, { now: timer.now, schedule: timer.schedule });
+  store.sample();
+  timer.move(1_000);
+  host.entries = [promptEntry("u1")];
+  host.leafId = "turn-1";
+  assert.equal(store.sample().instants.totalMessages, 1_000, "the count changed at the sample that saw it");
+
+  timer.move(1_000);
+  const turn = pricedMessage({ input: 2_000, cacheRead: 30_000, cacheWrite: 18_000, costs: [0, 0, 0], timestamp: 1_000 });
+  host.entries = partlyCachedTurn(turn);
+  host.leafId = "turn-2";
+  const after = store.sample();
+  assert.equal(after.cacheRebilling?.tokens, 20_000);
+  assert.equal(after.instants.rebilledTokens, 2_000, "the tokens changed at the sample that saw it");
+  assert.equal(after.instants.cacheMisses, 2_000, "and so did the count");
+  assert.equal(after.instants.rebilledCost, 0, "the dollars did not move, so their instant did not");
+});
+
 test("two samples under one session and leaf scan once and share both of the scan's results", () => {
   const { store, host, calls } = newStore(seed);
   host.entries = [assistantEntry("first", responseUsage)];
@@ -511,6 +681,20 @@ test("a turn boundary that alters only the latest response's usage repaints", ()
   host.leafId = "turn-2";
   store.turnEnded();
   assert.equal(repaints(), 1, "the response moved though the totals did not");
+});
+
+test("a turn boundary after a second failed prompt repaints, because the message counts moved", () => {
+  // A failed prompt's response reports all-zero usage, so the totals are what the store last read;
+  // the user and assistant counts differ, which is what this repaint is for (design D5).
+  const failed = (id: string): SessionEntry => assistantEntry(id, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+  const { store, host, repaints } = newStore(seed);
+  host.entries = [promptEntry("u1"), failed("a1")];
+  store.sample();
+  host.entries = [...host.entries, promptEntry("u2"), failed("a2")];
+  host.leafId = "turn-2";
+  store.turnEnded();
+  assert.equal(store.sample().totals?.input, 0, "the totals are what the store last read");
+  assert.equal(repaints(), 1, "the user and assistant counts moved, so the store asks for a repaint");
 });
 
 test("a turn boundary bringing the session's first response repaints, unknown to a value being a change", () => {
@@ -644,6 +828,7 @@ test("a disposed store reads all eleven datums unknown without calling throwing 
     readBranch: () => [],
     now: () => 0,
     schedule: () => () => {},
+    cacheReadRate: () => 0,
   });
   store.dispose();
   assert.deepEqual(store.sample(), unknown);
@@ -742,7 +927,7 @@ test("a branch push, a name push and a status reader after disposal leave the st
 
 test("a completed assistant message's notice is the store's notice datum", () => {
   const { store, repaints } = newNoticeStore({ entries: [previousEntry()] });
-  store.messageEnded(noticeMessage(), 0);
+  store.messageEnded(noticeMessage());
   const sample = store.sample();
   const notice: Notice | undefined = sample.notice;
   assert.deepEqual(notice, { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" } });
@@ -752,10 +937,10 @@ test("a completed assistant message's notice is the store's notice datum", () =>
 
 test("a user message, a non-message event and an aborted or errored message take no notice", () => {
   const { store } = newNoticeStore({ entries: [previousEntry()] });
-  store.messageEnded({ role: "user", content: [], timestamp: 0 } as MessageEndEvent["message"], 0);
+  store.messageEnded({ role: "user", content: [], timestamp: 0 } as MessageEndEvent["message"]);
   assert.equal(store.sample().notice, undefined, "a user message");
   for (const stopReason of ["aborted", "error"] as const) {
-    store.messageEnded(noticeMessage({ stopReason }), 0);
+    store.messageEnded(noticeMessage({ stopReason }));
     assert.equal(store.sample().notice, undefined, stopReason);
   }
 });
@@ -780,7 +965,7 @@ test("a notice's instant requests exactly one repaint, and the store keeps the n
   // The store holds the notice and never hides it; a render's commit is what arms its repaint
   // (design D11 points 1 and 3).
   const { store, timer, calls, repaints } = newNoticeStore({ entries: [previousEntry()] });
-  store.messageEnded(noticeMessage(), 0);
+  store.messageEnded(noticeMessage());
   assert.equal(repaints(), 1, "the arrival requests the first repaint");
   const held = { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" } };
   assert.deepEqual(store.sample().notice, held);
@@ -801,7 +986,7 @@ test("a notice's instant requests exactly one repaint, and the store keeps the n
 
 test("a read past the instant keeps the notice and its instant, and asks for nothing", () => {
   const { store, timer, repaints } = newNoticeStore({ entries: [previousEntry()] });
-  store.messageEnded(noticeMessage(), 0);
+  store.messageEnded(noticeMessage());
   store.expireAt(10_000);
   store.rendered();
   timer.move(10_000);
@@ -815,7 +1000,7 @@ test("a read past the instant keeps the notice and its instant, and asks for not
 
 test("a newer notice replaces the shown one and takes its whole visible time from its own arrival", () => {
   const { store, timer, repaints } = newNoticeStore({ entries: [previousEntry()] });
-  store.messageEnded(noticeMessage(), 0);
+  store.messageEnded(noticeMessage());
   store.expireAt(10_000);
   store.rendered();
 
@@ -841,7 +1026,7 @@ test("a newer notice replaces the shown one and takes its whole visible time fro
 
 test("one message carrying a thinking drop and a miss keeps the miss", () => {
   const { store } = newNoticeStore({ entries: [previousEntry()] });
-  store.messageEnded(noticeMessage({ dropped: 2 }), 0);
+  store.messageEnded(noticeMessage({ dropped: 2 }));
   assert.equal(store.sample().notice?.kind, "miss");
   assert.equal(store.sample().notice?.values.blocks, undefined, "the thinking notice is lost");
 });
@@ -853,7 +1038,7 @@ test("the thinking delta reads the branch, not the entries: a sibling's higher c
   // sibling dropped two blocks and the branch's previous message dropped none.
   const turn = noticeMessage({ dropped: 1, cacheRead: 0 });
   const { store } = newNoticeStore({ entries: [sibling], branch: [current] });
-  store.messageEnded(turn, 0);
+  store.messageEnded(turn);
   assert.deepEqual(store.sample().notice, { kind: "thinkingOne", values: { blocks: "1" } });
 });
 
@@ -864,7 +1049,7 @@ test("a usage-less entry before the ended message: the notice measures the reque
   const entries = [previousEntry(), assistantEntry("usage-less")];
   const { store } = newNoticeStore({ entries });
   const ended = noticeMessage();
-  assert.doesNotThrow(() => store.messageEnded(ended, 0), "the notice's walk does not throw on a message with no usage");
+  assert.doesNotThrow(() => store.messageEnded(ended), "the notice's walk does not throw on a message with no usage");
   const notice = store.sample().notice;
   assert.equal(notice?.kind, "miss", "the notice measured the request before the usage-less message");
   assert.equal(notice?.values.tokens, "20k");
@@ -872,13 +1057,13 @@ test("a usage-less entry before the ended message: the notice measures the reque
 
 test("the cache-warm entry is the previous request the miss rule measures", () => {
   const { store } = newNoticeStore({ entries: [cacheWarmEntry()] });
-  store.messageEnded(noticeMessage(), 0);
+  store.messageEnded(noticeMessage());
   assert.equal(store.sample().notice?.kind, "miss", "the warm measures the turn though no warm notice shows");
 });
 
 test("disposal clears the pending repaint, and a message after it takes no notice and repaints nothing", () => {
   const { store, timer, repaints } = newNoticeStore({ entries: [previousEntry()] });
-  store.messageEnded(noticeMessage(), 0);
+  store.messageEnded(noticeMessage());
   store.expireAt(10_000);
   store.rendered();
   assert.equal(timer.pending(), 1);
@@ -893,7 +1078,7 @@ test("disposal clears the pending repaint, and a message after it takes no notic
   store.expireAt(20_000);
   store.rendered();
   assert.equal(timer.pending(), 0, "a disposed store arms nothing");
-  store.messageEnded(noticeMessage(), 0);
+  store.messageEnded(noticeMessage());
   assert.equal(repaints(), 1, "a message after disposal takes no notice and repaints nothing");
 });
 
@@ -962,7 +1147,7 @@ test("S10c a model selection stamps the model's instant, and a repeat keeps it",
 
 test("S10d The instant passes", () => {
   const { store, timer } = newNoticeStore({ entries: [previousEntry()] });
-  store.messageEnded(noticeMessage(), 0);
+  store.messageEnded(noticeMessage());
   timer.move(60_000);
   const readings = store.sample();
   assert.notEqual(readings.notice, undefined, "the store never hides the notice");

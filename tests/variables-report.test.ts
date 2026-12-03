@@ -24,6 +24,7 @@ const live: Readings = {
   totals: { input: 1_200, output: 340, cacheRead: 20_400, cacheWrite: 3, cost: 0.042 },
   latestResponseUsage: { input: 4_000, output: 1_200, cacheRead: 22_000, cacheWrite: 800 },
   messageCounts: { total: 0, user: 0, assistant: 0, toolCalls: 0, toolResults: 0 },
+  cacheRebilling: { cost: 0, tokens: 0, misses: 0 },
   notice: { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" } },
   instants: zeroInstants,
   sampledAt: 0,

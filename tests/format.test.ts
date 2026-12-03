@@ -31,6 +31,7 @@ const seed: Readings = {
   totals: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
   latestResponseUsage: undefined,
   messageCounts: { total: 0, user: 0, assistant: 0, toolCalls: 0, toolResults: 0 },
+  cacheRebilling: { cost: 0, tokens: 0, misses: 0 },
   instants: zeroInstants,
   sampledAt: 0,
 };

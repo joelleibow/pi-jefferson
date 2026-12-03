@@ -21,6 +21,7 @@ const readings: Readings = {
   totals: { input: 3000, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
   latestResponseUsage: undefined,
   messageCounts: { total: 0, user: 0, assistant: 0, toolCalls: 0, toolResults: 0 },
+  cacheRebilling: { cost: 0, tokens: 0, misses: 0 },
   instants,
   sampledAt: 0,
 };

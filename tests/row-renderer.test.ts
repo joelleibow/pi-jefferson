@@ -44,7 +44,8 @@ const readings: Readings = {
   provider: undefined, model: undefined, thinkingLevel: undefined, cwd: undefined, home: undefined,
   branch: undefined, sessionName: undefined, statuses: undefined, contextUsage: undefined, totals: undefined,
   latestResponseUsage: undefined,
-  messageCounts: { total: 0, user: 0, assistant: 0, toolCalls: 0, toolResults: 0 },
+  messageCounts: undefined,
+  cacheRebilling: undefined,
   instants: zeroInstants, sampledAt: 0,
 };
 
@@ -556,6 +557,7 @@ test("a push between two renders shows up in the next render and not before", ()
     readBranch: () => [],
     now: () => 0,
     schedule: () => () => {},
+    cacheReadRate: () => 0,
   });
   const footer = createFooter(
     [{ distribution: "equal", cells: [{ holder: { current: capture }, align: "left" }, { holder: { current: capture }, align: "left" }] }],

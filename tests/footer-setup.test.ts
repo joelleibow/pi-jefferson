@@ -37,6 +37,7 @@ function installed(options: { document: unknown; contextUsage?: Readings["contex
     readBranch: () => [],
     now: timer.now,
     schedule: timer.schedule,
+    cacheReadRate: () => 0,
   });
 
   const dir = mkdtempSync(join(tmpdir(), "jefferson-footer-test-"));

@@ -45,6 +45,7 @@ const seed: Readings = {
   totals: { input: 1000, output: 2000, cacheRead: 0, cacheWrite: 0, cost: 0.123 },
   latestResponseUsage: undefined,
   messageCounts: { total: 0, user: 0, assistant: 0, toolCalls: 0, toolResults: 0 },
+  cacheRebilling: { cost: 0, tokens: 0, misses: 0 },
   instants: zeroInstants,
   sampledAt: 0,
 };
@@ -796,6 +797,7 @@ test("a shipped default label does not render over an unknown datum", () => {
     cwd: undefined, home: undefined, branch: undefined, sessionName: undefined, statuses: undefined,
     contextUsage: undefined, totals: undefined, latestResponseUsage: undefined,
     messageCounts: { total: 0, user: 0, assistant: 0, toolCalls: 0, toolResults: 0 },
+    cacheRebilling: undefined,
     instants: zeroInstants, sampledAt: undefined,
   };
   for (const name of ["path", "context", "tokens", "cost", "model"]) {

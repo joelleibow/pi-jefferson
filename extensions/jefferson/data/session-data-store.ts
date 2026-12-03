@@ -5,8 +5,11 @@
  * (`dist/core/agent-session.js`, `dist/core/usage-totals.js`) and extends them with the message
  * counts; drift in the user's global pi between pin bumps is invisible, re-check on every pin bump
  */
+import { isDeepStrictEqual } from "node:util";
+
 import type { ContextUsage, MessageEndEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 
+import { computeCacheWaste, type CacheReadRate, type CacheWaste } from "./cache-stats.ts";
 import { messageNotice, usageNotice, type Notice } from "./notice.ts";
 
 /** `undefined` is unknown — never an empty string, zero, or a stale value. */
@@ -45,6 +48,13 @@ export interface MessageCounts {
   readonly toolResults: number;
 }
 
+/** The session's cache re-billing, as pi's report shows it: the dollars, the tokens and a count. */
+export interface CacheRebilling {
+  readonly cost: number;
+  readonly tokens: number;
+  readonly misses: number;
+}
+
 /**
  * Every reading the store keeps a last-change instant for, in one list: the key set of
  * `Readings.instants`, and the one home of their names (design D11 point 1).
@@ -55,7 +65,7 @@ export const INSTANT_NAMES = [
   "totalMessages", "userMessages", "assistantMessages", "toolCalls", "toolResults",
   "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens",
   "turnInputTokens", "turnOutputTokens", "turnCacheReadTokens", "turnCacheWriteTokens",
-  "cost", "notice",
+  "cost", "rebilledCost", "rebilledTokens", "cacheMisses", "notice",
 ] as const;
 export type InstantName = (typeof INSTANT_NAMES)[number];
 
@@ -84,6 +94,11 @@ export interface Readings {
    * session with nothing counted reads five zeros.
    */
   readonly messageCounts: MessageCounts | undefined;
+  /**
+   * The session's cache re-billing, summed over every miss pi's rule counts; unknown only after
+   * disposal, because a session with no miss reads three zeros.
+   */
+  readonly cacheRebilling: CacheRebilling | undefined;
   /** The notice the extension shows; unknown while none is held, and any format may read it. */
   readonly notice?: Notice;
   /** Each reading's last-change instant, so a timed piece counts from the change it shows. */
@@ -105,7 +120,7 @@ export interface SessionDataStore {
   /** One footer render ended: commit what it collected, arming one repaint or cancelling the last. */
   rendered(): void;
   /** A completed message: its cache miss and its dropped thinking, the miss winning a collision. */
-  messageEnded(message: MessageEndEvent["message"], readCachePerToken: number | undefined): void;
+  messageEnded(message: MessageEndEvent["message"]): void;
   /** A compaction's billed usage, or nothing when it carries none. */
   compactionEnded(usage: UsageOf | undefined): void;
   /** A branch summary's billed usage, or nothing when it carries none. */
@@ -113,11 +128,24 @@ export interface SessionDataStore {
   dispose(): void;
 }
 
-/** What one walk over the host's persisted records yields, held together in the one scan cache. */
-interface Scan {
+/** What the store's own walk over the host's persisted records yields. */
+interface Walk {
   readonly totals: UsageTotals;
   readonly latestResponseUsage: ResponseUsage | undefined;
   readonly messageCounts: MessageCounts;
+}
+
+/** The datums the entry scan yields, from the store's walk and pi's rule over one read. */
+interface Scan extends Walk {
+  readonly cacheRebilling: CacheRebilling;
+}
+
+/**
+ * pi's waste becomes the store's re-billing here, at the store's boundary: `missedCost`, `missedTokens`
+ * and `missCount` under the names a format reads (design D2, D4).
+ */
+function rebillingOf(waste: CacheWaste): CacheRebilling {
+  return { cost: waste.missedCost, tokens: waste.missedTokens, misses: waste.missCount };
 }
 
 /**
@@ -127,7 +155,7 @@ interface Scan {
  * the session's five message counts. A latest response carrying no usage reads unknown rather than
  * keeping an earlier one's counts (design D1, D2, D5).
  */
-function scan(entries: SessionEntry[]): Scan {
+function scan(entries: SessionEntry[]): Walk {
   const totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
   let latestResponseUsage: ResponseUsage | undefined;
   let total = 0, user = 0, assistant = 0, toolCalls = 0, toolResults = 0;
@@ -177,6 +205,7 @@ export function createSessionDataStore(options: {
   readBranch: () => SessionEntry[];
   now: () => number;
   schedule: (callback: () => void, delayMs: number) => () => void;
+  cacheReadRate: CacheReadRate;
 }): SessionDataStore {
   let provider = options.seed.provider;
   let model = options.seed.model;
@@ -189,8 +218,11 @@ export function createSessionDataStore(options: {
   let readUsage: typeof options.readUsage | undefined = options.readUsage;
   let readEntries: typeof options.readEntries | undefined = options.readEntries;
   let readStatuses: (() => ReadonlyMap<string, string>) | undefined;
-  let scanCache: ({ sessionId: string; leafId: string | null } & Scan) | undefined;
+  // The scan's datums, held apart from the (sessionId, leafId) key they were read under: the key is
+  // a cache key, never a datum a reader sees, so the turn-end comparison compares only datums.
+  let scanCache: { readonly sessionId: string; readonly leafId: string | null; readonly datums: Scan } | undefined;
   let readBranch: (() => SessionEntry[]) | undefined = options.readBranch;
+  let cacheReadRate: CacheReadRate | undefined = options.cacheReadRate;
   let now: (() => number) | undefined = options.now;
   let schedule: ((callback: () => void, delayMs: number) => () => void) | undefined = options.schedule;
   // One notice at a time: the slot, whose last change the instants carry. The store never hides it,
@@ -208,8 +240,12 @@ export function createSessionDataStore(options: {
     totals: UsageTotals | undefined;
     responseUsage: ResponseUsage | undefined;
     counts: MessageCounts | undefined;
+    rebilling: CacheRebilling | undefined;
     statuses: ReadonlyArray<readonly [string, string]> | undefined;
-  } = { context: undefined, totals: undefined, responseUsage: undefined, counts: undefined, statuses: undefined };
+  } = {
+    context: undefined, totals: undefined, responseUsage: undefined,
+    counts: undefined, rebilling: undefined, statuses: undefined,
+  };
 
   // The one pending repaint: the earliest instant a render collected, and the callback it armed.
   // Collection belongs to the render in progress and the commit to its end (design D11 point 3).
@@ -243,12 +279,12 @@ export function createSessionDataStore(options: {
 
   return {
     sample() {
-      if (readUsage === undefined || readEntries === undefined) {
+      if (readUsage === undefined || readEntries === undefined || cacheReadRate === undefined) {
         const released = Object.fromEntries(INSTANT_NAMES.map(name => [name, 0])) as Record<InstantName, number>;
         return {
           provider: undefined, model: undefined, thinkingLevel: undefined, cwd: undefined, home: undefined,
           branch: undefined, sessionName: undefined, statuses: undefined, contextUsage: undefined, totals: undefined,
-          latestResponseUsage: undefined, messageCounts: undefined,
+          latestResponseUsage: undefined, messageCounts: undefined, cacheRebilling: undefined,
           instants: released,
           sampledAt: undefined,
         };
@@ -257,7 +293,13 @@ export function createSessionDataStore(options: {
       const sampledAt = now?.() ?? createdAt;
       const { contextUsage, sessionId, leafId } = readUsage();
       if (scanCache?.sessionId !== sessionId || scanCache?.leafId !== leafId) {
-        scanCache = { sessionId, leafId, ...scan(readEntries()) };
+        // One read of the host's entries serves both walks: the store's own, and pi's miss rule's.
+        const entries = readEntries();
+        scanCache = {
+          sessionId,
+          leafId,
+          datums: { ...scan(entries), cacheRebilling: rebillingOf(computeCacheWaste(entries, cacheReadRate)) },
+        };
       }
       const statuses = readStatuses?.();
       // A pulled reading is compared by value against the store's own copy, never against the host's
@@ -275,7 +317,7 @@ export function createSessionDataStore(options: {
       if (contextChanged("window")) instants.contextWindow = sampledAt;
       if (contextChanged("percent")) instants.contextPercent = sampledAt;
       pulled.context = context;
-      const { totals, latestResponseUsage } = scanCache;
+      const { totals, latestResponseUsage, messageCounts, cacheRebilling } = scanCache.datums;
       const previousTotals = pulled.totals;
       if (previousTotals === undefined || previousTotals.input !== totals.input) instants.inputTokens = sampledAt;
       if (previousTotals === undefined || previousTotals.output !== totals.output) instants.outputTokens = sampledAt;
@@ -285,7 +327,6 @@ export function createSessionDataStore(options: {
       pulled.totals = totals;
       // A count is stamped the way a total is: the first sample stamps all five, and then each one
       // by its own change alone (design D4; living "One number of a reading changes").
-      const { messageCounts } = scanCache;
       const previousCounts = pulled.counts;
       if (previousCounts === undefined || previousCounts.total !== messageCounts.total) instants.totalMessages = sampledAt;
       if (previousCounts === undefined || previousCounts.user !== messageCounts.user) instants.userMessages = sampledAt;
@@ -293,6 +334,13 @@ export function createSessionDataStore(options: {
       if (previousCounts === undefined || previousCounts.toolCalls !== messageCounts.toolCalls) instants.toolCalls = sampledAt;
       if (previousCounts === undefined || previousCounts.toolResults !== messageCounts.toolResults) instants.toolResults = sampledAt;
       pulled.counts = messageCounts;
+      // The re-billing's three figures are stamped the same way, so a miss priced at $0 moves the
+      // tokens' and the misses' instants and leaves the dollars' (design D4; ruling 11).
+      const previousRebilling = pulled.rebilling;
+      if (previousRebilling === undefined || previousRebilling.cost !== cacheRebilling.cost) instants.rebilledCost = sampledAt;
+      if (previousRebilling === undefined || previousRebilling.tokens !== cacheRebilling.tokens) instants.rebilledTokens = sampledAt;
+      if (previousRebilling === undefined || previousRebilling.misses !== cacheRebilling.misses) instants.cacheMisses = sampledAt;
+      pulled.rebilling = cacheRebilling;
       // Each turn count is stamped by its own change alone, so the three that stay keep their
       // instants; unknown differs from every value, so a change to or from it stamps all four.
       const previousResponse = pulled.responseUsage;
@@ -319,7 +367,7 @@ export function createSessionDataStore(options: {
         provider, model, thinkingLevel, cwd, home, branch, sessionName,
         // The host's map is held raw; a map with nothing in it means no extension set a status.
         statuses: statuses === undefined || statuses.size === 0 ? undefined : statuses,
-        contextUsage, totals, latestResponseUsage, messageCounts,
+        contextUsage, totals, latestResponseUsage, messageCounts, cacheRebilling,
         instants: { ...instants },
         sampledAt,
         ...(notice === undefined ? {} : { notice }),
@@ -375,11 +423,12 @@ export function createSessionDataStore(options: {
     readStatusesFrom(read) {
       readStatuses = read;
     },
-    messageEnded(message, readCachePerToken) {
+    messageEnded(message) {
       if (requestRender === undefined || readEntries === undefined || readBranch === undefined) return;
+      // A dropped reader is disposal: the notice measures against no price, so it reads nothing.
+      if (cacheReadRate === undefined) return;
       if (message.role !== "assistant") return;
-      // The rate the feed read for this message, held as a constant reader until the store holds one.
-      const next = messageNotice(message, readEntries(), readBranch(), () => readCachePerToken ?? 0);
+      const next = messageNotice(message, readEntries(), readBranch(), cacheReadRate);
       if (next !== undefined) showNotice(next);
     },
     compactionEnded(usage) {
@@ -394,23 +443,15 @@ export function createSessionDataStore(options: {
     },
     turnEnded() {
       if (requestRender === undefined) return;
-      // The cached result itself, captured before the sample: a field read through the holder would
-      // answer `undefined` both for "never sampled" and for a held unknown (design D6).
-      const previous = scanCache;
-      const current = this.sample();
-      if (previous === undefined || current.totals === undefined) return;
-      const before = previous.latestResponseUsage;
-      const after = current.latestResponseUsage;
-      // Unknown is a value too, so unknown to a value and a value to zeros are each a change.
-      const responseMoved = before === undefined || after === undefined
-        ? before !== after
-        : before.input !== after.input || before.output !== after.output
-          || before.cacheRead !== after.cacheRead || before.cacheWrite !== after.cacheWrite;
-      const held = previous.totals;
-      const read = current.totals;
-      if (responseMoved || held.input !== read.input || held.output !== read.output
-        || held.cacheRead !== read.cacheRead || held.cacheWrite !== read.cacheWrite
-        || held.cost !== read.cost) requestRender();
+      // The datums the last scan yielded, captured before the sample: a datum read through the
+      // holder would answer `undefined` both for "never sampled" and for a held unknown (design D6).
+      const previous = scanCache?.datums;
+      this.sample();
+      const current = scanCache?.datums;
+      if (previous === undefined || current === undefined) return;
+      // Every datum the scan yields, compared by value, so a datum added later is compared with no
+      // edit here and a collection is never compared by reference (design D5).
+      if (!isDeepStrictEqual(previous, current)) requestRender();
     },
     dispose() {
       // These callbacks capture the old session; the host disposes us before invalidating it.
@@ -421,6 +462,7 @@ export function createSessionDataStore(options: {
       readUsage = undefined;
       readEntries = undefined;
       readBranch = undefined;
+      cacheReadRate = undefined;
       now = undefined;
       schedule = undefined;
       readStatuses = undefined;

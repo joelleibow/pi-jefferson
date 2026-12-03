@@ -160,7 +160,7 @@ follows Joel's live check rather than preceding it (design, Migration Plan).
 
 ## 3. The store holds the session's cache re-billing, priced through one cache-read rate reader
 
-- [ ] 3.1 `extensions/jefferson/data/session-data-store.ts`: `Readings` gains
+- [x] 3.1 `extensions/jefferson/data/session-data-store.ts`: `Readings` gains
       `cacheRebilling: CacheRebilling | undefined`, required as `totals` is, with `CacheRebilling`
       (`cost`, `tokens`, `misses`) exported beside it. The released sample returns it undefined. The
       cached derivation calls `computeCacheWaste` inside the same derivation keyed on
@@ -207,7 +207,7 @@ follows Joel's live check rather than preceding it (design, Migration Plan).
       store no reader, so `pnpm typecheck` is red and a test that builds the store through the feed
       (`tests/session-data-feed.test.ts`, and the session harness
       `tests/jefferson.test.ts` drives) is not expected green; 3.5 proves both.
-- [ ] 3.2 `extensions/jefferson/data/session-data-feed.ts` builds the one reader D3 states. It hands
+- [x] 3.2 `extensions/jefferson/data/session-data-feed.ts` builds the one reader D3 states. It hands
       the reader to `createSessionDataStore`, uses the same one on the notice path in place of
       `openNotice`'s per-message lambda, and its `message_end` handler becomes
       `store.messageEnded(event.message)`.
@@ -220,7 +220,7 @@ follows Joel's live check rather than preceding it (design, Migration Plan).
       and a known one; the mutation table shows the
       `?? 0` dropped (`TypeError … reading 'cost'`) and the division missing or wrong (`… divided once …
       got 0`) each caught by B3 alone.
-- [ ] 3.3 The last three of the eight instants, one per new store figure: `rebilledCost`, `rebilledTokens` and
+- [x] 3.3 The last three of the eight instants, one per new store figure: `rebilledCost`, `rebilledTokens` and
       `cacheMisses` join `INSTANT_NAMES` immediately after `cost`, each named for the one variable that
       reads it and stamped per figure, so a miss priced at $0 moves the tokens' and the misses' instants
       and leaves the dollars' (D4, ruling 11). Failing tests first: [D2]'s three re-billing names join
@@ -228,7 +228,7 @@ follows Joel's live check rather than preceding it (design, Migration Plan).
       `87ca0b3` with `the count changed at the sample that saw it`, which the mutation "the dollars'
       instant stamped from the tokens' change" also catches. Boundary cases: a $0-priced miss, and a
       figure that does not move at all.
-- [ ] 3.4 The datums held apart from the key they were read under, and compared by value: the store
+- [x] 3.4 The datums held apart from the key they were read under, and compared by value: the store
       holds the scan's datums as one value in `{ sessionId, leafId, datums }`, and the turn-end
       comparison is `node:util`'s `isDeepStrictEqual` over `datums` before the sample and after it, so a
       datum the scan gains is compared with no edit here and the previous request and key never enter
