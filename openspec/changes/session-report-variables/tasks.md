@@ -258,7 +258,7 @@ follows Joel's live check rather than preceding it (design, Migration Plan).
 
 ## 4. The shared texts, the two datum-group files, and the eleven names
 
-- [ ] 4.1 Create `extensions/jefferson/components/variables/number-text.ts` with `dollarsText` and
+- [x] 4.1 Create `extensions/jefferson/components/variables/number-text.ts` with `dollarsText` and
       `percentText`, importing no file of this package; `cost.ts` calls the first for its dollars text
       and `context.ts` calls the second for a known percentage, keeping its `?` for a null estimate; both
       keep their behaviour, and the export-surface pin row gains `number-text.ts` with those two keys

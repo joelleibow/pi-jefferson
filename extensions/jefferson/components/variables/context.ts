@@ -1,5 +1,6 @@
 /** The context names: the window's usage, its size, and the percentage a bar may draw. */
 import { compactCount } from "./compact-count.ts";
+import { percentText } from "./number-text.ts";
 import type { InternalVariable } from "./variable.ts";
 
 export const contextVariables: Readonly<Record<string, InternalVariable>> = {
@@ -16,7 +17,9 @@ export const contextVariables: Readonly<Record<string, InternalVariable>> = {
     changedAt: readings => readings.instants.contextWindow,
   },
   contextPercent: {
-    text: ({ contextUsage: usage }) => usage === undefined ? undefined : usage.percent === null ? "?" : `${usage.percent.toFixed(1)}%`,
+    // A null estimate is a known usage with nothing to fill, so it writes `?`; that is this
+    // group's rule, not the shared percentage text's (design D7).
+    text: ({ contextUsage: usage }) => usage === undefined ? undefined : usage.percent === null ? "?" : percentText(usage.percent),
     number: ({ contextUsage: usage }) => usage?.percent,
     changedAt: readings => readings.instants.contextPercent,
   },

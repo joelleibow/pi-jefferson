@@ -1,11 +1,12 @@
 /** The cost name: what the session has spent so far, in dollars. */
 import type { InternalVariable } from "./variable.ts";
+import { dollarsText } from "./number-text.ts";
 
 export const costVariables: Readonly<Record<string, InternalVariable>> = {
   // The number is the cost in dollars and nothing else, so a bar of it draws its percentage
-  // (statusline, "One table lists the variables and which carry a number").
+  // (statusline, "The cost instrument").
   cost: {
-    text: ({ totals }) => totals === undefined ? undefined : `$${totals.cost.toFixed(3)}`,
+    text: ({ totals }) => totals === undefined ? undefined : dollarsText(totals.cost),
     number: ({ totals }) => totals?.cost,
     changedAt: readings => readings.instants.cost,
   },

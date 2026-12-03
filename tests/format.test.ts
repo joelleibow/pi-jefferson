@@ -1189,6 +1189,14 @@ function providerLookup(variables: Readonly<Record<string, InternalVariable>>): 
   return lookupWith({}, { taiknr: variables });
 }
 
+// ---- The texts more than one datum group writes (design D7) --------------------------------------
+
+test("F2 the shared number texts each write one rule", async () => {
+  const texts = await import("../extensions/jefferson/components/variables/number-text.ts");
+  assert.equal(texts.dollarsText(0.0512), "$0.051", "the dollars text $cost writes, to three decimals");
+  assert.equal(texts.percentText(43.2), "43.2%", "the one-decimal-and-% text $contextPercent writes");
+});
+
 test("B1 a number modifier formats the number, never the text", () => {
   assert.equal(rendered("tokens", "$totalTokens|group", { readings: counted, locale: "en-US" }), "117,986",
     "a count, formatted");

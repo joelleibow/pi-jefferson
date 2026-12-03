@@ -344,6 +344,7 @@ test("every shipped file's exported keys are pinned, and registration is the onl
       ["DEFAULT_CELL_TEXT", "FOUNDATIONAL_OPTIONS", "OFFERED_OPTIONS"]],
     ["../extensions/jefferson/components/variables/variable.ts", ["OWN_EXTENSION", "splitVariableKey", "variableKey"]],
     ["../extensions/jefferson/components/variables/compact-count.ts", ["compactCount"]],
+    ["../extensions/jefferson/components/variables/number-text.ts", ["dollarsText", "percentText"]],
     ["../extensions/jefferson/components/variables/model.ts", ["modelVariables"]],
     ["../extensions/jefferson/components/variables/thinking.ts", ["thinkingVariables"]],
     ["../extensions/jefferson/components/variables/context.ts", ["contextVariables"]],
@@ -404,20 +405,22 @@ function importSpecifiers(source: string): string[] {
   return [...source.matchAll(/(?:from\s+|import\s*\(\s*|import\s+)"([^"]+)"/g)].map(match => match[1]!);
 }
 
-test("A60 a visual, the threshold reader and the number formatter import nothing of this package", () => {
-  // The bar is a visual another file mixes in, the reader is the innermost rule in the change, and
-  // the number formatter is the leaf the format language calls: each must depend on the platform
-  // alone, so none can reach a row, a host or a settings path (ADR 0009; design DEC-1, DEC-3; the
-  // number-modifiers design, "Dependencies run one way"). The check reads the files rather than their
-  // exports, because a relative import is what would couple them.
+test("A60 a visual, the threshold reader, the number formatter and the shared number texts import nothing of this package", () => {
+  // The bar is a visual another file mixes in, the reader is the innermost rule in the change, the
+  // number formatter is the leaf the format language calls, and the shared number texts are the
+  // leaves more than one datum group shows: each must depend on the platform alone, so none can
+  // reach a row, a host or a settings path (ADR 0009; design DEC-1, DEC-3, D7; the number-modifiers
+  // design, "Dependencies run one way"). The check reads the files rather than their exports,
+  // because a relative import is what would couple them.
   const root = join(import.meta.dirname, "..", "extensions", "jefferson");
   const visuals = join(root, "components", "visuals");
   const files = [
     ...readdirSync(visuals).filter(name => name.endsWith(".ts")).map(name => join(visuals, name)),
     join(root, "thresholds.ts"),
     join(root, "number-format.ts"),
+    join(root, "components", "variables", "number-text.ts"),
   ];
-  assert.ok(files.length > 3, "the visuals, the reader and the number formatter are the files read");
+  assert.ok(files.length > 4, "the visuals, the reader, the number formatter and the shared texts are the files read");
   for (const path of files) {
     for (const specifier of importSpecifiers(readFileSync(path, "utf8"))) {
       assert.equal(specifier.startsWith("."), false, `${path} imports ${specifier}`);
