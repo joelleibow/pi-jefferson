@@ -1,7 +1,7 @@
 # 24. $bar(name) draws the variable it names, and one function decides its number
 
 Date: 2026-11-30
-Status: Accepted. Supersedes the sentence in [ADR 0022](0022-a-threshold-applies-at-its-own-percentage.md) that names the bar's source of reading, and the two absent values [ADR 0020](0020-only-a-variable-the-format-names-can-blank-an-instrument.md) gives `$bar`. Both records stay Accepted: a threshold still applies at its own percentage, the defaults are still the owner's, and only a variable the format names still blanks an instrument. The rulings are Joel's of 2026-11-30, in the `shared-variables` change's `owner-rulings.md`, and the decisions are that change's `design.md` (D6, D7, D13, D16).
+Status: Accepted. Supersedes the sentence in [ADR 0022](0022-a-threshold-applies-at-its-own-percentage.md) that names the bar's source of reading, and the two absent values [ADR 0020](0020-only-a-variable-the-format-names-can-blank-an-instrument.md) gives `$bar`. Both records stay Accepted: a threshold still applies at its own percentage, the defaults are still the owner's, and only a variable the format names still blanks an instrument. The rulings are Joel's of 2026-11-30, in the `shared-variables` change's `owner-rulings.md`, and the decisions are that change's `design.md` (D6, D7, D13, D16). The count of shared names in the Consequences below is removed, because it aged: each name's own requirement states whether it carries a number, for the reason [ADR 0032](0032-a-variables-own-requirement-holds-its-number.md) records.
 
 ## Context
 
@@ -32,7 +32,7 @@ Joel named the replacement himself: *"How awful would it be if I said that `$bar
 ## Consequences
 
 - Any datum can drive a bar, and a row can colour itself from a cost or a count as readily as from a percentage.
-- Nine of the shared names carry a number, and each is written in its own group's source; a datum gains a bar everywhere at once.
+- A name that carries a number writes it in its own group's source, and a datum gains a bar everywhere at once.
 - Two habits stop working: a bare `$bar`, written by hand or by a provider, and `thresholds` on an instrument whose formats draw no bar. Both are refused with a sentence that names what to write instead.
 - An extension's author declares a numeric reading where the number is known, and a bar of a named variable that carries none is an empty track rather than a registration fault.
 - Reversing this means giving a declaration its bar back and retiring the argument, with a record that says why a bar's name belongs to the instrument again.

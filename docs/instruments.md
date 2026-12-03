@@ -29,7 +29,7 @@ Each of these is registered as `jefferson.default.<name>`, and a bare name such 
 
 ## The shared variables
 
-A variable is shared: any instrument's format may name any of them, and no instrument owns one ([Formats](formats.md#variables) says how a name is written). Jefferson provides twenty-two.
+A variable is shared: any instrument's format may name any of them, and no instrument owns one ([Formats](formats.md#variables) says how a name is written). Jefferson provides these.
 
 | Variable | Shows | Carries a number |
 | --- | --- | --- |
@@ -39,7 +39,12 @@ A variable is shared: any instrument's format may name any of them, and no instr
 | `$contextTokens` | The tokens in the context window | Yes |
 | `$contextWindow` | The size of the context window | Yes |
 | `$contextPercent` | How full the context window is | Yes |
-| `$inputTokens` | The tokens sent | Yes |
+| `$totalMessages` | The messages the session holds, every role counted | Yes |
+| `$userMessages` | The user's messages | Yes |
+| `$assistantMessages` | The assistant's messages | Yes |
+| `$toolCalls` | The tool calls the assistant's messages asked for | Yes |
+| `$toolResults` | The tool results the session holds | Yes |
+| `$inputTokens` | The tokens sent, in the provider's input count alone | Yes |
 | `$outputTokens` | The tokens received | Yes |
 | `$cacheReadTokens` | The tokens read from cache | Yes |
 | `$cacheWriteTokens` | The tokens written to cache | Yes |
@@ -49,7 +54,13 @@ A variable is shared: any instrument's format may name any of them, and no instr
 | `$turnCacheReadTokens` | The latest response's tokens read from cache | Yes |
 | `$turnCacheWriteTokens` | The latest response's tokens written to cache | Yes |
 | `$turnTotalTokens` | The latest response's four counts added | Yes |
+| `$promptTokens` | pi's Input: every token the prompt carried, the cache's reads and writes included | Yes |
+| `$cachedPercent` | The share of pi's Input the cache served | Yes |
+| `$uncachedTokens` | pi's Uncached: the tokens sent and the cache written | Yes |
 | `$cost` | What the session has spent, in dollars | Yes |
+| `$rebilledCost` | What the session's cache misses re-billed, in dollars | Yes |
+| `$rebilledTokens` | The tokens those misses re-billed | Yes |
+| `$cacheMisses` | How many misses the re-billing counts | Yes |
 | `$sessionName` | The session's name | No |
 | `$path` | The working directory's own name, with forms `base`, `absolute` and `relative` | No |
 | `$branch` | The git branch | No |
@@ -58,9 +69,11 @@ A variable is shared: any instrument's format may name any of them, and no instr
 
 The five turn variables count the latest assistant response alone, never usage a tool reports, and they keep showing that response until a later one replaces it ([ADR 0031](adr/0031-what-a-turn-figure-counts.md)). The session totals count both, so on a turn that starts subagents they climb and the turn figure does not.
 
-Fourteen carry a number, and that number is what `$bar(name)` draws and what a [number modifier](formats.md#number-modifiers) formats; the other eight show text alone ([The bar](formats.md#the-bar)). `$thinking` and `$notice` own a foreground colour, `$path` has three forms, and `$notice` is composed. An extension provides its own variables under its name, `$taiknr.saved` for taiknr's `saved`, and its documentation lists them.
+A variable that carries a number is what `$bar(name)` draws and what a [number modifier](formats.md#number-modifiers) formats; the rest show text alone ([The bar](formats.md#the-bar)). `$thinking` and `$notice` own a foreground colour, `$path` has three forms, and `$notice` is composed. An extension provides its own variables under its name, `$taiknr.saved` for taiknr's `saved`, and its documentation lists them.
 
-`/jefferson` is the live list: every variable a format may name and the text each one shows now, the twenty-two above first, then one table for each extension that provides variables.
+`$inputTokens` and `$promptTokens` are two figures, not two spellings of one. `$inputTokens` is the provider's input count on its own, as it has always read. `$promptTokens` is pi's Input, which adds the tokens the cache read and the tokens it wrote. `$cachedPercent` has no value while `$promptTokens` is 0, so a format that names it alone renders nothing before the session's first response. The five message counts and the three re-billed figures are the numbers pi's `/session` report shows, by pi's own rules: `$cacheMisses` counts every miss pi counts, so it can exceed the cache-miss notices you saw, as pi's report and pi's transcript already differ that way.
+
+`/jefferson` is the live list: every variable a format may name and the text each one shows now, the table above first, then one table for each extension that provides variables.
 
 An earlier release gave these names to the instrument that showed them, and nine of them have new spellings. [Upgrading from an earlier release](formats.md#upgrading-from-an-earlier-release) has the table.
 

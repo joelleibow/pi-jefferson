@@ -8,7 +8,7 @@ The name is a nod to the lineage: Jefferson Airplane became Jefferson Starship b
 
 ## Status
 
-Pre-1.0. A configuration file written for an earlier version can be rejected, and [Upgrading](https://github.com/joelleibow/pi-jefferson/blob/main/docs/configuration.md#upgrading) says what to change. The current release renames nine variables and writes a bar as `$bar(name)`: [Formats](https://github.com/joelleibow/pi-jefferson/blob/main/docs/formats.md#upgrading-from-an-earlier-release) has the table. It also moves the `notice` instrument's visible time into its format, and a file can define instruments of its own ([Instruments](https://github.com/joelleibow/pi-jefferson/blob/main/docs/instruments.md#instruments-you-define)).
+Pre-1.0. A configuration file written for an earlier version can be rejected, and [Upgrading](https://github.com/joelleibow/pi-jefferson/blob/main/docs/configuration.md#upgrading) says what to change. Earlier releases renamed nine variables, moved a bar to `$bar(name)` and moved the `notice` instrument's visible time into its format: [Formats](https://github.com/joelleibow/pi-jefferson/blob/main/docs/formats.md#upgrading-from-an-earlier-release) has the rename table. A file can define instruments of its own ([Instruments](https://github.com/joelleibow/pi-jefferson/blob/main/docs/instruments.md#instruments-you-define)).
 
 ## Install
 
