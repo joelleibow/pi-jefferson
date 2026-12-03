@@ -29,3 +29,9 @@ Joel: "Every other one of these is perfectly named." On the Input choice: "Once 
 Decided: the eleven names as proposed, and option A. `$inputTokens` keeps its meaning.
 
 Joel asked: "`$cachedPercent` will be a formattable number?" Answered from the settled design: yes. Its number is unrounded on the 0–100 scale (number-modifiers R1, R8), so number modifiers and `$bar(cachedPercent)` read it as they read `$contextPercent`.
+
+## R5. The live check passes as watched
+
+2026-12-03. Joel ran the live check in `/tmp/srv-live.bZI5` and wrote "tests beautifully!!!". The run had no cache miss, so the re-billed figures read zero, and the model-switch notice and the aborted reply were not watched. Asked whether to run those steps first, Joel answered: "No. You can tick that box. Pipes are clean".
+
+Decided: task 5.2 is ticked, and the change goes on to the archive and the merge.

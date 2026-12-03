@@ -396,7 +396,7 @@ follows Joel's live check rather than preceding it (design, Migration Plan).
       is proved by A60 (4.1). The suite runs on both legs CI runs,
       Node 22 and Node 26; nothing this change adds depends on a locale, an ICU build or a `toFixed`
       string the two would write differently.
-- [ ] 5.2 Joel's live observation — his, and the writer and the coder never tick it; the conductor ticks
+- [x] 5.2 Joel's live observation — his, and the writer and the coder never tick it; the conductor ticks
       it with his own words once he has watched it. Setup: `design.md`, Migration Plan, "The order, on
       the change's branch before the merge", step 2 — a trusted project under `mktemp -d` with a
       `.pi/pi-jefferson.json` whose instruments' formats name all eleven, one row placing the shipped
@@ -410,3 +410,9 @@ follows Joel's live check rather than preceding it (design, Migration Plan).
       each model-switch turn the footer shows Jefferson's cache-miss notice in its model-switch kind,
       with the token count pi's transcript line shows, exactly when that line draws — and for the
       aborted reply neither pi's transcript nor the footer shows a notice.
+      Ticked 2026-12-03 on Joel's word. In `/tmp/srv-live.bZI5` on Claude Opus 5.5, he watched the
+      footer and wrote "tests beautifully!!!". The footer matched the session file: 9 messages, 1 user,
+      4 assistant, 3 tool calls and 3 results; Input 97,765, cached 71,291 (72.9%), uncached 26,474
+      (26,464 written); cost $0.160. No miss happened in that run, so the re-billed figures read
+      `$0.000`, 0 and 0, and steps (a)'s re-billing, (c) and the aborted reply were not watched live.
+      Told so, Joel ruled: "No. You can tick that box. Pipes are clean".
