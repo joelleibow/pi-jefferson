@@ -3121,23 +3121,28 @@ test("A8 startup posts Jefferson's payload, the shared set beside the declaratio
   const names = [
     "model", "provider", "thinking",
     "contextTokens", "contextWindow", "contextPercent",
+    "totalMessages", "userMessages", "assistantMessages", "toolCalls", "toolResults",
     "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "totalTokens",
     "turnInputTokens", "turnOutputTokens", "turnCacheReadTokens", "turnCacheWriteTokens", "turnTotalTokens",
-    "cost", "sessionName", "path", "branch", "status", "notice",
+    "promptTokens", "cachedPercent", "uncachedTokens",
+    "cost", "rebilledCost", "rebilledTokens", "cacheMisses",
+    "sessionName", "path", "branch", "status", "notice",
   ];
   assert.deepEqual(Object.keys(payload!.variables).sort(), [...names].sort(),
-    "the twenty-two names of the statusline table");
+    "every name a statusline requirement gives the shared set");
   assert.deepEqual(payload!.instruments.map(declaration => declaration.name), SHIPPED.instruments.map(one => one.name));
   const numbered = [
     "contextTokens", "contextWindow", "contextPercent",
+    "totalMessages", "userMessages", "assistantMessages", "toolCalls", "toolResults",
     "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "totalTokens",
     "turnInputTokens", "turnOutputTokens", "turnCacheReadTokens", "turnCacheWriteTokens", "turnTotalTokens",
-    "cost",
+    "promptTokens", "cachedPercent", "uncachedTokens",
+    "cost", "rebilledCost", "rebilledTokens", "cacheMisses",
   ];
   assert.deepEqual(
     Object.keys(payload!.variables).filter(name => typeof payload!.variables[name]?.number === "function").sort(),
     [...numbered].sort(),
-    "the fourteen names that carry a number, and no others",
+    "the names whose own requirement gives them a number, and no others",
   );
 });
 

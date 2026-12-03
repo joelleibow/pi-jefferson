@@ -156,7 +156,10 @@ follows Joel's live check rather than preceding it (design, Migration Plan).
       `30_000`/`40_000`/`50_000` stay as they are: `$path` reads only `cwd` and `home`, at 4,000 and
       5,000, and nothing is inserted before them (`redgreen-resolve.md`, redgreen-2). Boundary cases:
       none beyond the stale probe.
-- [ ] 2.3 Run `pnpm typecheck` and `pnpm test`: clean and green at the end of this group.
+- [x] 2.3 Run `pnpm typecheck` and `pnpm test`: clean and green at the end of this group.
+      Ticked late by the conductor's ruling: the suite stayed red in `tests/instrument.test.ts` "every
+      datum the store holds is one a variable uses" from 2.1 until 4.3 and 4.5 gave every datum a
+      reader, so this task's green is the one 4.5's group reached.
 
 ## 3. The store holds the session's cache re-billing, priced through one cache-read rate reader
 
@@ -254,7 +257,10 @@ follows Joel's live check rather than preceding it (design, Migration Plan).
       with "Two renders over one session's entries", "Store data does not survive a session replacement"
       and "A pushed change that alters displayed data results in a repaint" with its other scenarios —
       stay green with no assertion edited, and the new datums come with the same derivation.
-- [ ] 3.5 Run `pnpm typecheck` and `pnpm test`: clean and green at the end of this group.
+- [x] 3.5 Run `pnpm typecheck` and `pnpm test`: clean and green at the end of this group.
+      Ticked late by the conductor's ruling, for the same reason as 2.3: the datum-has-a-reader test
+      stayed red until 4.3 and 4.5 composed the variables that read `messageCounts` and
+      `cacheRebilling`.
 
 ## 4. The shared texts, the two datum-group files, and the eleven names
 
@@ -276,7 +282,7 @@ follows Joel's live check rather than preceding it (design, Migration Plan).
       `./compact-count.ts` added to `number-text.ts` fails A60, and only A60, because the variable-file
       import test allows `./`. Boundary cases: none beyond F2's two texts; the null estimate's `?` stays
       in `context.ts` and is not the shared rule.
-- [ ] 4.2 The shared set's lists and the report, written before the variables are wired, which is what
+- [x] 4.2 The shared set's lists and the report, written before the variables are wired, which is what
       ruling 19(b) asks for. `tests/registration.test.ts`'s `names` and `numbered` lists gain the
       eleven as the bare keys those lists hold (`totalMessages`, `userMessages`, `assistantMessages`,
       `toolCalls`, `toolResults`, `promptTokens`, `uncachedTokens`, `cachedPercent`, `rebilledCost`,
@@ -291,7 +297,7 @@ follows Joel's live check rather than preceding it (design, Migration Plan).
       `:3129`), not on the unknown-name refusal the E checks meet — and they stay red until 4.3 to 4.5
       land the composition. The group's end task is what proves them green. Boundary cases: each of
       the eleven's place in the report, and all eleven carrying a number ([E12], 4.5).
-- [ ] 4.3 The message counts become variables. Failing tests first, in `tests/format.test.ts`, written
+- [x] 4.3 The message counts become variables. Failing tests first, in `tests/format.test.ts`, written
       through that file's own `rendered(...)` helper at `:61` and its hand-built `Readings`, after the
       precedent at `:1007`: [E1] each count writes a whole number (`12345`), a format carries the noun
       (`Msgs: 12345`) and `|group` gives `12,345`, proving "A count past a thousand", "The noun outside
@@ -316,7 +322,7 @@ follows Joel's live check rather than preceding it (design, Migration Plan).
       the comment at `:1009-1010` names statusline "The tokens instrument" and "Five turn versions of the
       token totals" instead of the retired table. Boundary cases: E1's past a thousand, E2's nothing
       counted.
-- [ ] 4.4 `extensions/jefferson/components/variables/tokens.ts` gains `$promptTokens`, `$cachedPercent`
+- [x] 4.4 `extensions/jefferson/components/variables/tokens.ts` gains `$promptTokens`, `$cachedPercent`
       and `$uncachedTokens` as statusline "The report's Input, Uncached and cached figures are
       variables" defines them, each computed from `totals` as `$totalTokens` is and adding no store
       datum (D4), `$cachedPercent`'s text from `number-text.ts` (D7), and all three placed in D9's
@@ -343,7 +349,7 @@ follows Joel's live check rather than preceding it (design, Migration Plan).
       text is `""` rather than unknown at a zero prompt total, caught by E5's label (`Tokens: ` where the
       row renders nothing). Boundary cases: E5's zero prompt total, E6's zero cache-read total, E7's
       unchanged input and cache-write totals.
-- [ ] 4.5 The re-billing figures become variables. Create
+- [x] 4.5 The re-billing figures become variables. Create
       `extensions/jefferson/components/variables/rebilling.ts`, one datum group reading
       `Readings.cacheRebilling`: its three names in D9's order, each as statusline "The cache
       re-billing is variables" states, the dollars through `dollarsText` (D7); compose it in `shipped.ts`
@@ -364,16 +370,16 @@ follows Joel's live check rather than preceding it (design, Migration Plan).
       added to `$rebilledCost`, which already writes pi's three decimals (settled finding 6). Boundary
       cases: E8's zeros, a value below $0.0001, and a modifier applied to the number rather than the
       text.
-- [ ] 4.6 `tests/jefferson.test.ts` gains the case proving "No subscription for the counts": [A7] a
+- [x] 4.6 `tests/jefferson.test.ts` gains the case proving "No subscription for the counts": [A7] a
       real document whose only placed formats name message counts and re-billing figures is accepted,
       renders `0 0`, and the session takes exactly the four subscriptions with no `message_end` — red at
       `87ca0b3` with `the document is accepted, so its formats really name the new variables`. Boundary
       case: the exact subscription list.
-- [ ] 4.7 Run `pnpm typecheck` and `pnpm test`: clean and green at the end of this group.
+- [x] 4.7 Run `pnpm typecheck` and `pnpm test`: clean and green at the end of this group.
 
 ## 5. The finished change, proved
 
-- [ ] 5.1 Run `pnpm typecheck` and `pnpm test` on the finished tree: `tsc --noEmit` is clean and the
+- [x] 5.1 Run `pnpm typecheck` and `pnpm test` on the finished tree: `tsc --noEmit` is clean and the
       suite is green. Goal 5 holds where it binds. Across the rule's move, `tests/notice.test.ts` and the
       notice's tests in `tests/session-data-store.test.ts` keep every expected value, comparison and
       observed behaviour. Every other edit to an existing test is the one its task names (1.2, 2.1, 2.2,

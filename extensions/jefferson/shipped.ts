@@ -19,9 +19,11 @@ import { tokens } from "./components/instruments/tokens.ts";
 import { branchVariables } from "./components/variables/branch.ts";
 import { contextVariables } from "./components/variables/context.ts";
 import { costVariables } from "./components/variables/cost.ts";
+import { messagesVariables } from "./components/variables/messages.ts";
 import { modelVariables } from "./components/variables/model.ts";
 import { noticeVariables } from "./components/variables/notice.ts";
 import { pathVariables } from "./components/variables/path.ts";
+import { rebillingVariables } from "./components/variables/rebilling.ts";
 import { sessionVariables } from "./components/variables/session.ts";
 import { statusVariables } from "./components/variables/status.ts";
 import { thinkingVariables } from "./components/variables/thinking.ts";
@@ -29,15 +31,17 @@ import { tokensVariables } from "./components/variables/tokens.ts";
 import type { InternalVariable } from "./components/variables/variable.ts";
 
 /**
- * The twenty-two names Jefferson's own format may write, by bare name: the one set every instrument
- * resolves through, assembled from the ten datum files (design D2, D9).
+ * The names Jefferson's own format may write, by bare name: the one set every instrument resolves
+ * through, assembled from the datum files (design D2, D9).
  */
 const variables: Readonly<Record<string, InternalVariable>> = {
   ...modelVariables,
   ...thinkingVariables,
   ...contextVariables,
+  ...messagesVariables,
   ...tokensVariables,
   ...costVariables,
+  ...rebillingVariables,
   ...sessionVariables,
   ...pathVariables,
   ...branchVariables,

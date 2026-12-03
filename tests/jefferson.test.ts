@@ -344,6 +344,8 @@ test("every shipped file's exported keys are pinned, and registration is the onl
       ["DEFAULT_CELL_TEXT", "FOUNDATIONAL_OPTIONS", "OFFERED_OPTIONS"]],
     ["../extensions/jefferson/components/variables/variable.ts", ["OWN_EXTENSION", "splitVariableKey", "variableKey"]],
     ["../extensions/jefferson/components/variables/compact-count.ts", ["compactCount"]],
+    ["../extensions/jefferson/components/variables/messages.ts", ["messagesVariables"]],
+    ["../extensions/jefferson/components/variables/rebilling.ts", ["rebillingVariables"]],
     ["../extensions/jefferson/components/variables/number-text.ts", ["dollarsText", "percentText"]],
     ["../extensions/jefferson/components/variables/model.ts", ["modelVariables"]],
     ["../extensions/jefferson/components/variables/thinking.ts", ["thinkingVariables"]],
@@ -481,6 +483,22 @@ test("a session placing a notice cell takes the three notice subscriptions, and 
     "the notice reaches the footer's cell");
   // The expiry's real timer would hold the process; the shutdown's release clears it.
   pi.dispatch({ type: "session_shutdown", reason: "test" });
+});
+
+test("a document naming only the counts and the re-billing takes no message_end subscription", async (t) => {
+  // The counts and the re-billing come from the scan a render already runs, so a document naming
+  // only them opens no notice path and takes no message_end (design D10; ruling 15).
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: { counts: { label: "", format: "$totalMessages $cacheMisses" } },
+    rows: [[{ instrument: "counts" }]],
+  });
+  const session = await harness().start();
+  assert.equal(stripTerminalSequences(session.lines(80)[0] ?? "").trim(), "0 0",
+    "the document is accepted, so its formats really name the new variables");
+  assert.deepEqual(session.subscriptions.map((subscription) => subscription.event),
+    ["model_select", "thinking_level_select", "turn_end", "session_info_changed"],
+    "the counts and the re-billing take no subscription of their own");
 });
 
 test("A custom instrument names the notice", async (t) => {

@@ -170,7 +170,7 @@ function scan(entries: SessionEntry[]): Walk {
       if (role === "assistant") {
         assistant += 1;
         const content: unknown = entry.message.content;
-        if (Array.isArray(content)) toolCalls += content.filter(block => (block as { type?: unknown }).type === "toolCall").length;
+        if (Array.isArray(content)) toolCalls += content.filter((block: { type?: unknown }) => block.type === "toolCall").length;
       }
     }
     const usage = entry.type === "usage"
@@ -425,7 +425,7 @@ export function createSessionDataStore(options: {
     },
     messageEnded(message) {
       if (requestRender === undefined || readEntries === undefined || readBranch === undefined) return;
-      // A dropped reader is disposal: the notice measures against no price, so it reads nothing.
+      // A dropped reader is disposal: nothing measures a notice after it.
       if (cacheReadRate === undefined) return;
       if (message.role !== "assistant") return;
       const next = messageNotice(message, readEntries(), readBranch(), cacheReadRate);

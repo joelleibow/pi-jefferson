@@ -2256,13 +2256,21 @@ test("each of Jefferson's variables counts from the instant of the reading it sh
     ["provider", at("provider")], ["model", at("model")], ["thinking", at("thinkingLevel")],
     ["contextTokens", at("contextTokens")], ["contextWindow", at("contextWindow")],
     ["contextPercent", at("contextPercent")],
+    ["totalMessages", at("totalMessages")], ["userMessages", at("userMessages")],
+    ["assistantMessages", at("assistantMessages")], ["toolCalls", at("toolCalls")],
+    ["toolResults", at("toolResults")],
     ["inputTokens", at("inputTokens")], ["outputTokens", at("outputTokens")],
     ["cacheReadTokens", at("cacheReadTokens")], ["cacheWriteTokens", at("cacheWriteTokens")],
     ["totalTokens", at("cacheWriteTokens")],
     ["turnInputTokens", at("turnInputTokens")], ["turnOutputTokens", at("turnOutputTokens")],
     ["turnCacheReadTokens", at("turnCacheReadTokens")], ["turnCacheWriteTokens", at("turnCacheWriteTokens")],
     ["turnTotalTokens", at("turnCacheWriteTokens")],
+    ["promptTokens", Math.max(at("inputTokens"), at("cacheReadTokens"), at("cacheWriteTokens"))],
+    ["cachedPercent", Math.max(at("inputTokens"), at("cacheReadTokens"), at("cacheWriteTokens"))],
+    ["uncachedTokens", Math.max(at("inputTokens"), at("cacheWriteTokens"))],
     ["cost", at("cost")],
+    ["rebilledCost", at("rebilledCost")], ["rebilledTokens", at("rebilledTokens")],
+    ["cacheMisses", at("cacheMisses")],
     ["sessionName", at("sessionName")], ["path", Math.max(at("cwd"), at("home"))],
     ["branch", at("branch")], ["status", at("statuses")], ["notice", at("notice")],
   ];
@@ -2293,6 +2301,27 @@ test("each of Jefferson's variables counts from the instant of the reading it sh
     const variable = lookup("turnTotalTokens");
     assert.equal(variable.kind === "known" ? variable.variable.changedAt?.(later) : undefined, LATEST, key);
   }
+
+  // Each derived token figure answers the latest change among the totals its formula reads, so
+  // moving any one of them past every instant moves the figure.
+  for (const [name, keys] of [
+    ["promptTokens", ["inputTokens", "cacheReadTokens", "cacheWriteTokens"]],
+    ["cachedPercent", ["inputTokens", "cacheReadTokens", "cacheWriteTokens"]],
+    ["uncachedTokens", ["inputTokens", "cacheWriteTokens"]],
+  ] as const) {
+    for (const key of keys) {
+      const later = { ...readings, instants: { ...instants, [key]: LATEST } };
+      const variable = lookup(name);
+      assert.equal(variable.kind === "known" ? variable.variable.changedAt?.(later) : undefined, LATEST,
+        `${name} counts from ${key}`);
+    }
+  }
+  // A total a figure does not read leaves it where it was: the cache-read total is not one of
+  // `uncachedTokens`'.
+  const cacheReadLater = { ...readings, instants: { ...instants, cacheReadTokens: LATEST } };
+  const uncached = lookup("uncachedTokens");
+  assert.equal(uncached.kind === "known" ? uncached.variable.changedAt?.(cacheReadLater) : undefined,
+    Math.max(at("inputTokens"), at("cacheWriteTokens")), "cache-read leaves uncachedTokens at its own latest");
 
   // `path` is the later of its two directories, whichever of the two is the later.
   for (const [key, instant] of [["cwd", 30_000], ["home", 40_000], ["cwd", 50_000]] as const) {
