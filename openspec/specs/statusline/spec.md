@@ -420,7 +420,7 @@ The extension MUST implement a `tokens` instrument whose formats name the shared
 `$outputTokens`, `$cacheReadTokens`, `$cacheWriteTokens` and `$totalTokens`, summed from the
 session's usage-bearing entries, with the default label `Tokens:` and `$totalTokens` as its default
 format. `$totalTokens` MUST be the sum of the other four. The sum MUST cover the whole session, not
-one branch, and each variable MUST be a compact count.
+one branch, and each variable MUST be a compact count and carry the number it shows, unrounded.
 
 #### Scenario: A session's totals
 
@@ -455,7 +455,8 @@ one branch, and each variable MUST be a compact count.
 The extension MUST implement a `cost` instrument whose formats name the shared `$cost`, the
 session's total cost summed from the same entries `tokens` sums, with the default label `Cost:` and
 `$cost` as its default format. It MUST arrive already formatted as the host's own footer formats
-cost, and MUST NOT be summed a second way that could disagree with `tokens`.
+cost, carry the number it shows in dollars, unrounded, and MUST NOT be summed a second way that
+could disagree with `tokens`.
 
 #### Scenario: A session with cost
 
@@ -2868,10 +2869,10 @@ M18.
 
 ### Requirement: Jefferson's variables are the bare names
 
-Jefferson's own variables MUST be the bare names "One table lists the variables and which carry a
-number" lists. A name a format wrote before this change that is not one of them MUST be refused as
-unknown, because this change keeps no alias. Source: `owner-rulings.md`, 2026-11-30;
-`michael-council-rulings.md` M19.
+Jefferson's own variables MUST be the bare names given to the shared set as “A variable's own
+requirement says whether it carries a number” sets out. A name a format wrote before this change that
+is not one of them MUST be refused as unknown, because this change keeps no alias. Source:
+`owner-rulings.md`, 2026-11-30; `michael-council-rulings.md` M19.
 
 #### Scenario: A retired name
 
@@ -2903,14 +2904,12 @@ unknown, because this change keeps no alias. Source: `owner-rulings.md`, 2026-11
 - **THEN** the format shows the session's cost and the kind's text shows the notice's cost, as
   ADR 0012 allows for the two variable sets
 
-### Requirement: One table lists the variables and which carry a number
+### Requirement: A variable's own requirement says whether it carries a number
 
-The table MUST be the one home of both. Source: `michael-council-rulings.md` M19.
-
-| Name | Number |
-|---|---|
-| `$contextTokens`, `$contextWindow`, `$contextPercent`, `$inputTokens`, `$outputTokens`, `$cacheReadTokens`, `$cacheWriteTokens`, `$totalTokens`, `$turnInputTokens`, `$turnOutputTokens`, `$turnCacheReadTokens`, `$turnCacheWriteTokens`, `$turnTotalTokens`, `$cost` | yes, unrounded |
-| `$provider`, `$model`, `$thinking`, `$sessionName`, `$path`, `$branch`, `$status`, `$notice` | no |
+Each of Jefferson's variables MUST be given to the shared set by one requirement of this spec, and
+that requirement MUST be the one home of its name and of whether it carries a number. A variable
+whose requirement gives it no number MUST carry none. Source: `michael-council-rulings.md` M19;
+`michael-ruling-variable-table.md`.
 
 #### Scenario: A bar of a cost
 
@@ -2922,7 +2921,7 @@ The table MUST be the one home of both. Source: `michael-council-rulings.md` M19
 
 - **WHEN** `tokens` is configured with `label: ""` and the format `$turnTotalTokens|group`, the
   latest response's four counts sum to 117986, and the locale is en-US
-- **THEN** the row renders `117,986`, because the turn total is a name the table marks
+- **THEN** the row renders `117,986`, because the turn total's own requirement gives it a number
 
 ### Requirement: $bar names the variable it draws
 
@@ -3529,9 +3528,10 @@ show as nothing, and no footer MUST answer that none is installed. Source: `owne
 ### Requirement: A number modifier formats the number a variable hands out
 
 A number modifier MUST format the number the variable before it carries, never the text that variable
-hands out, and MUST NOT parse a number out of text. It MUST format exactly the names the number column
-of “One table lists the variables and which carry a number” marks, beside an extension's variable
-whose declaration gives it a number. Source: `owner-rulings.md`, R1, R2, R7.
+hands out, and MUST NOT parse a number out of text. It MUST format exactly Jefferson's variables whose
+own requirement gives them a number, as “A variable's own requirement says whether it carries a
+number” sets out, beside an extension's variable whose declaration gives it a number. Source:
+`owner-rulings.md`, R1, R2, R7.
 
 #### Scenario: A count, formatted
 
@@ -4996,3 +4996,113 @@ Jefferson MUST provide `$turnInputTokens`, `$turnOutputTokens`, `$turnCacheReadT
 - **THEN** the first shows the new total for five seconds from that change, because the sum counts
   from the latest change among the four counts it adds, and the second does not show again, because
   its own count did not change
+
+### Requirement: The message counts are variables
+
+The shared set MUST hold `$totalMessages`, `$userMessages`, `$assistantMessages`, `$toolCalls` and
+`$toolResults`, each showing the count “The store holds the session's message counts” names, and each
+handing out that count as an unrounded number with no word in it, and each MUST write it as a whole
+number, as pi's report does. With nothing counted a count hands out `0`. Source: `owner-rulings.md`
+R1, R3, R4.
+
+#### Scenario: A session with nothing counted
+
+- **WHEN** a session holds no message entry and a document configures `model` with `label: ""` and
+  the format `$totalMessages`
+- **THEN** the row renders `0`, because a count of nothing is zero and not unknown
+
+#### Scenario: The noun outside the value
+
+- **WHEN** a document configures `model` with the format `Msgs: $totalMessages` and the session
+  counted 7
+- **THEN** the row renders `Msgs: 7`, because the format carries the word and the variable the number
+
+#### Scenario: A count past a thousand
+
+- **WHEN** a document configures an instrument with `label: ""` and the format `$totalMessages`, and
+  the session counted 12345 messages
+- **THEN** the row renders `12345`, the whole count pi's report writes
+
+#### Scenario: A message count's number
+
+- **WHEN** a document configures an instrument with `label: ""` and the format `$totalMessages|group`,
+  the session counted 12345 messages, and the locale is en-US
+- **THEN** the row renders `12,345`, because each count carries the number it shows
+
+### Requirement: The report's Input, Uncached and cached figures are variables
+
+The shared set MUST hold `$promptTokens`, input plus cache-read plus cache-write; `$uncachedTokens`,
+input plus cache-write; and `$cachedPercent`, cache-read over the prompt total on a 0–100 scale, as
+pi derives them from the session's token totals, each carrying the number it shows, unrounded. The
+two totals MUST be compact counts. The percentage MUST be one decimal and `%`, and unknown while the
+prompt total is 0. Source: `owner-rulings.md` R4; `research-chidi.md` Q2.
+
+#### Scenario: pi's Input beside Jefferson's input count
+
+- **WHEN** the session's totals are 78 input, 1,194,559 cache-read and 87,412 cache-write
+- **THEN** `$promptTokens` renders `1.3M` and hands out 1282049, and `$inputTokens` renders `78`,
+  because pi's Input got the new name and the old name keeps its meaning
+
+#### Scenario: The percentage and its number
+
+- **WHEN** the cache-read total is 1,194,559 and the prompt total is 1,282,049
+- **THEN** `$cachedPercent` shows `93.2%` and hands out the same ratio unrounded
+
+#### Scenario: A bar of the hit rate
+
+- **WHEN** a document configures an instrument with the format `$bar(cachedPercent)`
+- **THEN** the bar fills with the cached percentage, because the number sits on the 0–100 scale
+
+#### Scenario: Before the first response
+
+- **WHEN** the prompt total is 0 and a row's format names `$cachedPercent` beside a label
+- **THEN** the row renders nothing, label included, because a ratio with nothing under it is unknown
+
+#### Scenario: A fresh session
+
+- **WHEN** a session holds no usage and a document configures an instrument with `label: ""` and the
+  format `$promptTokens $uncachedTokens`
+- **THEN** the row renders `0 0`, because a sum of nothing is zero and only the percentage is unknown
+
+#### Scenario: No cache activity
+
+- **WHEN** the prompt total is above 0 and the cache-read total is 0
+- **THEN** `$cachedPercent` renders `0.0%`, because a variable has no hidden state
+
+#### Scenario: A derived figure's instant
+
+- **WHEN** the cache-read total changes and the input and cache-write totals do not
+- **THEN** `$promptTokens` and `$cachedPercent` count from that change and `$uncachedTokens` keeps its
+  instant, because each counts from the latest of the totals it reads, as `$totalTokens` does
+
+### Requirement: The cache re-billing is variables
+
+The shared set MUST hold `$rebilledCost`, `$rebilledTokens` and `$cacheMisses`, the re-billing
+“The store holds the session's cache re-billing” names, each carrying the number it shows,
+unrounded. The dollars MUST write `$cost`'s text, the tokens a compact count and the misses a whole
+number. A variable has no hidden state, so a session with no miss shows `$0.000`, `0` and `0`.
+`$cacheMisses` MAY exceed the notices a user saw. Source: `owner-rulings.md` R1, R4;
+`research-chidi.md` Q4.
+
+#### Scenario: A session with no miss
+
+- **WHEN** no turn in the session missed and a document configures `cost` with `label: ""` and the
+  format `$rebilledCost $rebilledTokens $cacheMisses`
+- **THEN** the row renders `$0.000 0 0`
+
+#### Scenario: A figure pi's report would hide
+
+- **WHEN** the session's misses come to less than $0.0001 in dollars
+- **THEN** `$rebilledCost` renders `$0.000`, because pi hides the dollar part of its report there and
+  a variable has no hidden state
+
+#### Scenario: A miss the notice never showed
+
+- **WHEN** the session's misses cleared pi's noise floor but not the notice's display gate
+- **THEN** `$cacheMisses` counts them and no notice showed for them
+
+#### Scenario: A dollar figure formatted by a number modifier
+
+- **WHEN** a format writes `$rebilledCost|decimal` and the session's misses come to 0.0512 dollars
+- **THEN** the row renders `0.05`, because the modifier formats the number and not the text `$cost`
+  writes

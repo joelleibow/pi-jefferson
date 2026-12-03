@@ -332,7 +332,7 @@ one source file and one registration, and MUST NOT edit another instrument's fil
 `format.ts`, `shipped.ts`, `startup.ts`, `configuration.ts`, `footer-setup.ts` and the published
 contract MUST sit directly under `extensions/jefferson/`. The grouping directories MUST be
 `components/instruments/` (`instrument.ts`, `instrument-binding.ts`, one file per instrument),
-`components/variables/` (`variable.ts`, one file per datum group, `compact-count.ts`) and
+`components/variables/` (`variable.ts`, one file per datum group, shared formatters) and
 `components/row/` (`row.ts`, `width-plan.ts`, `row-renderer.ts`). A top-level `visuals/` MUST NOT
 exist. Source: `council.md`.
 
@@ -526,7 +526,7 @@ A grouping directory this change adds MUST hold one responsibility's files, impo
 directory, the types of `data/`, the published contract's types and host packages, and MUST NOT import
 the entry, `format.ts`, `shipped.ts` or another home's file. Its design MUST state its contents and
 imports. `components/variables/` MUST hold the variable model, one datum group's names per file, never
-an instrument, and the count formatter two of them share.
+an instrument, and the text formatters the datum groups share.
 
 #### Scenario: A new grouping directory
 
