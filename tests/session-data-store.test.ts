@@ -1061,6 +1061,17 @@ test("the cache-warm entry is the previous request the miss rule measures", () =
   assert.equal(store.sample().notice?.kind, "miss", "the warm measures the turn though no warm notice shows");
 });
 
+test("a previous request taken as the message ends: the notice reads the entries, not the last render's", () => {
+  // The last render read a request the turn does not miss against. A cache-warm entry lands with no
+  // render before the message ends, and the leaf is held, so the cached scan's key still matches.
+  const { store, host } = newStore(seed);
+  host.entries = [assistantEntry("previous", { input: 50_000, output: 0, cacheRead: 0, cacheWrite: 0 })];
+  store.sample();
+  host.entries = [...host.entries, cacheWarmEntry()];
+  store.messageEnded(noticeMessage());
+  assert.equal(store.sample().notice?.kind, "miss", "the warm entry the last render never read is the previous request");
+});
+
 test("disposal clears the pending repaint, and a message after it takes no notice and repaints nothing", () => {
   const { store, timer, repaints } = newNoticeStore({ entries: [previousEntry()] });
   store.messageEnded(noticeMessage());
