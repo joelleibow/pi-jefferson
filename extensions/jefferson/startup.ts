@@ -131,7 +131,7 @@ export function startUp(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("jefferson", {
-    description: "Show every variable, and what each one shows now, over the transcript",
+    description: "Show the footer's variables, instruments and rows, over the transcript",
     handler: async (_args, ctx) => {
       // The command's whole answer is the overlay, so no argument asks for anything else, and a
       // session whose store is released, or that never installed one, has none to draw

@@ -358,7 +358,7 @@ test("V8 the column header appears once, and the keys are offered", () => {
     assert.equal(visible(header).split(name).length - 1, 1, `${name} appears once`);
   }
   const hints = rendered.at(-2)!;
-  assert.equal(visible(hints).slice(2, -2).trimEnd(), "esc close · j k arrows move · enter copy · tab sources · v variables",
+  assert.equal(visible(hints).slice(2, -2).trimEnd(), "esc close · j k arrows move · enter copy · tab sources",
     "the hints row, literal");
 });
 
@@ -593,7 +593,7 @@ test("V21 the source list is read every frame, and a disappeared source falls ba
   order = ["jefferson"];
   const after = view.render(76);
   assert.equal(marked(after), "$a");
-  assert.ok(!visible(after.find(line => visible(line).includes("·")) ?? "").includes("taiknr"));
+  assert.ok(!visible(after.find(line => visible(line).includes("Jefferson ·")) ?? "").includes("taiknr"));
   view.handleInput("\t");
   assert.equal(marked(view.render(76)), "$a", "and the tab key has nowhere else to go");
 });
@@ -606,7 +606,7 @@ test("V22 a source registering while the overlay is open appears on the next fra
   assert.equal(marked(view.render(76)), "$a");
   order = ["jefferson", "taiknr"];
   const after = view.render(76);
-  assert.ok(visible(after.find(line => visible(line).includes("·")) ?? "").includes("taiknr"),
+  assert.ok(visible(after.find(line => visible(line).includes("Jefferson ·")) ?? "").includes("taiknr"),
     "its tab appears on the next frame");
   view.handleInput("\t");
   assert.equal(marked(view.render(76)), "$taiknr.saved", "and a key after that frame reaches it");
@@ -723,16 +723,47 @@ test("redgreen S2 Instruments' width table, measured row by row off the drawn he
   assert.ok(visible(row).includes("$provider/$model"), "a 15-column format shows whole in 34 columns");
 });
 
+test("redgreen S4 the menu bar reads the sections with their letters, the open one in the accent", () => {
+  // The header shows the sections like a menu bar, under the art and above the tab strip, and the mark
+  // follows the section in view (design D11; spec "The header shows the sections with their letters").
+  const theme = themeFor("truecolor");
+  const view = viewAt({
+    rows: 24,
+    content: (section) => section === "instruments" ? instrumentsContent(["model"]) : probeContent({ name: "$model" }),
+  });
+  const rendered = view.render(76);
+  const menuRow = rendered.find(line => visible(line).includes("i instruments"));
+  assert.ok(menuRow !== undefined, "the menu bar is drawn");
+  assert.equal(visible(menuRow).slice(2, -2).trimEnd(), "v variables · i instruments · r rows");
+  assert.ok(menuRow.includes(`${theme.getFgAnsi("accent")}v variables`), "the open section wears the accent");
+  assert.ok(menuRow.includes(`${theme.getFgAnsi("muted")}i instruments`), "and the rest are muted");
+  const artAt = rendered.findIndex(line => /[█▀▄]/.test(visible(line)));
+  const menuAt = rendered.indexOf(menuRow);
+  const tabsAt = rendered.findIndex(line => visible(line).includes("Jefferson"));
+  assert.equal(menuAt, artAt + 6, "the menu bar is the row under the art");
+  assert.equal(tabsAt, menuAt + 1, "and above the tab strip");
+  // The mark moves with the section in view.
+  view.handleInput("i");
+  const instruments = view.render(76).find(line => visible(line).includes("i instruments"));
+  assert.ok(instruments !== undefined);
+  assert.ok(instruments.includes(`${theme.getFgAnsi("accent")}i instruments`), "Instruments now wears it");
+  assert.ok(instruments.includes(`${theme.getFgAnsi("muted")}v variables`));
+  view.handleInput("r");
+  const rows = view.render(76).find(line => visible(line).includes("r rows"));
+  assert.ok(rows !== undefined);
+  assert.ok(rows.includes(`${theme.getFgAnsi("accent")}r rows`), "and then Rows");
+});
+
 test("redgreen S5 pressing i opens Instruments, i again changes nothing, and I does nothing", () => {
   const view = viewAt({ rows: 12, content: (section) => section === "instruments"
     ? instrumentsContent(["model"])
     : probeContent({ name: "$model" }) });
   view.render(76);
-  assert.equal(visible(view.render(76)[3]!).includes("Variable"), true, "the overlay opens on Variables");
+  assert.equal(visible(view.render(76)[4]!).includes("Variable"), true, "the overlay opens on Variables");
   view.handleInput("i");
   const instruments = view.render(76);
-  assert.equal(visible(instruments[3]!).includes("Instrument"), true, "the header is Instruments'");
-  assert.equal(visible(instruments[3]!).includes("Variable"), false);
+  assert.equal(visible(instruments[4]!).includes("Instrument"), true, "the header is Instruments'");
+  assert.equal(visible(instruments[4]!).includes("Variable"), false);
   view.handleInput("i");
   assert.deepEqual(view.render(76), instruments, "the letter of the section already open changes nothing");
   view.handleInput("I");
@@ -775,7 +806,7 @@ test("redgreen S7 each section remembers its tab and its line, and a switch does
   view.handleInput("i");
   const restored = view.render(76);
   assert.equal(marked(restored), "thinking", "Instruments is left on the line it was left on");
-  assert.ok(visible(restored.find(line => visible(line).includes(" · ")) ?? "").includes("taiknr"),
+  assert.ok(visible(restored.find(line => visible(line).includes("Jefferson ·")) ?? "").includes("taiknr"),
     "and on the tab it was left on: taiknr is the tab in view");
   // A switch does not carry the offset: with Variables scrolled deep, Instruments draws its own top.
   view.handleInput("v");
@@ -784,7 +815,7 @@ test("redgreen S7 each section remembers its tab and its line, and a switch does
   assert.equal(marked(view.render(76)), "$v6", "Variables scrolled with its highlight");
   view.handleInput("i");
   const instruments = view.render(76);
-  assert.equal(visible(instruments[4]!).includes("Model"), true,
+  assert.equal(visible(instruments[5]!).includes("Model"), true,
     "the body starts at Instruments' first row, not at the offset Variables was scrolled to");
   // A remembered identity that is gone falls back to the first selectable line.
   view.handleInput("v");
@@ -975,7 +1006,7 @@ test("redgreen S5 r opens Rows and r again changes nothing", () => {
   view.render(76);
   view.handleInput("r");
   const rows = view.render(76);
-  assert.equal(visible(rows[3]!).includes("Draws"), true, "the header is Rows'");
+  assert.equal(visible(rows[4]!).includes("Draws"), true, "the header is Rows'");
   view.handleInput("r");
   assert.deepEqual(view.render(76), rows, "the letter of the section already open changes nothing");
 });
@@ -1066,8 +1097,8 @@ test("redgreen S7 a first visit to Rows opens at its top, and Rows remembers its
   assert.equal(marked(view.render(76)), "$v6", "Variables scrolled");
   view.handleInput("r");
   const first = view.render(76);
-  assert.equal(visible(first[4]!).includes("Row 1"), true, "Row 1 is the body's first line");
-  assert.ok(visible(first[5]!).includes("→ "), "and its first instrument is highlighted");
+  assert.equal(visible(first[5]!).includes("Row 1"), true, "Row 1 is the body's first line");
+  assert.ok(visible(first[6]!).includes("→ "), "and its first instrument is highlighted");
   // Walk to the third line, leave, and come back: Rows remembers it.
   view.handleInput("j");
   view.handleInput("j");
@@ -1086,7 +1117,7 @@ function longTab(count: number): Entry[] {
   return [{ heading: "Model" }, ...Array.from({ length: count }, (_, at) => ({ line: `$v${at}` }))];
 }
 
-test("V25 D3's height table, from one usable row to twenty, and no height read as eight", () => {
+test("V25 D3's height table, from one usable row to twenty, and no height read as nine", () => {
   const content = frames({ jefferson: longTab(12) }, ["jefferson"]);
   const rendered = (usable: number | undefined): string[] => viewAt({ rows: usable, content }).render(76);
   /** What one drew line is: an edge, the art, furniture, or a body row. */
@@ -1099,13 +1130,14 @@ test("V25 D3's height table, from one usable row to twenty, and no height read a
     if (inside.includes("→ ")) return "line";
     if (inside.trimStart().startsWith("Variable")) return "header";
     if (inside.includes("esc close")) return "hints";
+    if (inside.includes("i instruments")) return "menu";
     if (inside.includes("Jefferson")) return "tabs";
     if (inside.trim() === "") return "blank";
     return "content";
   });
   // longTab(12) puts a heading first, then twelve lines; the first of those is highlighted.
   const bodyKinds = (rows: number): string[] => Array.from({ length: rows }, (_, at) => at === 1 ? "line" : "content");
-  const furniture = ["tabs", "blank", "header"];
+  const furniture = ["menu", "tabs", "blank", "header"];
   for (let usable = 1; usable <= 20; usable++) {
     const drawn = kinds(rendered(usable));
     assert.equal(drawn.length, usable, `${usable} usable rows draw ${usable} lines`);
@@ -1114,33 +1146,36 @@ test("V25 D3's height table, from one usable row to twenty, and no height read a
     if (usable === 2) assert.deepEqual(drawn, ["line", "hints"], "and the hints under it");
     if (usable === 3) assert.deepEqual(drawn, ["content", "line", "hints"], "two body rows and the hints");
     if (usable === 4) assert.deepEqual(drawn, ["top", "line", "hints", "bottom"], "the smallest framed height");
-    if (usable === 5) assert.deepEqual(drawn, ["top", ...furniture.slice(0, 1), "line", "hints", "bottom"], "plus the tab strip");
-    if (usable === 6) assert.deepEqual(drawn, ["top", ...furniture.slice(0, 2), "line", "hints", "bottom"], "plus the sentence row");
-    if (usable === 7) assert.deepEqual(drawn, ["top", ...furniture, "line", "hints", "bottom"], "plus the column header");
-    if (usable >= 8 && usable < 20) {
-      assert.deepEqual(drawn, ["top", ...furniture, ...bodyKinds(usable - 6), "hints", "bottom"],
-        `${usable}: the furniture and ${usable - 6} body rows`);
+    if (usable === 5) assert.deepEqual(drawn, ["top", ...furniture.slice(0, 1), "line", "hints", "bottom"], "plus the menu bar");
+    if (usable === 6) assert.deepEqual(drawn, ["top", ...furniture.slice(0, 2), "line", "hints", "bottom"], "plus the tab strip");
+    if (usable === 7) {
+      assert.deepEqual(drawn, ["top", ...furniture.slice(0, 3), "line", "hints", "bottom"], "plus the source statement");
+    }
+    if (usable === 8) assert.deepEqual(drawn, ["top", ...furniture, "line", "hints", "bottom"], "the furniture and one body row");
+    if (usable >= 9 && usable < 20) {
+      assert.deepEqual(drawn, ["top", ...furniture, ...bodyKinds(usable - 7), "hints", "bottom"],
+        `${usable}: the furniture and ${usable - 7} body rows`);
     }
     if (usable === 20) {
-      assert.deepEqual(drawn, ["top", ...Array.from({ length: 6 }, () => "art"), ...furniture,
-        ...bodyKinds(8), "hints", "bottom"], "the furniture, the art, and eight body rows");
+      assert.deepEqual(drawn, ["top", ...furniture, ...bodyKinds(13), "hints", "bottom"],
+        "below the art's threshold, so the rest are body rows");
     }
   }
   // A terminal reporting no height, or none at all, is read as the furniture and two body rows.
   for (const none of [undefined, 0]) {
     const drawn = kinds(rendered(none));
-    assert.equal(drawn.length, 8, `${none}: eight lines`);
+    assert.equal(drawn.length, 9, `${none}: nine lines`);
     assert.deepEqual(drawn, ["top", ...furniture, ...bodyKinds(2), "hints", "bottom"], `${none}: and no art on a guess`);
   }
 });
 
-test("V26 the art shows at 20 usable rows and not at 19", () => {
+test("V26 the art shows at 21 usable rows and not at 20", () => {
   const content = frames({ jefferson: longTab(12) }, ["jefferson"]);
   const artOf = (usable: number): number => viewAt({ rows: usable, content }).render(76)
     .filter(line => /[█▀▄]/.test(visible(line))).length;
-  assert.equal(artOf(20), 6, "the art is drawn whole at its threshold");
-  assert.equal(artOf(19), 0, "and left out whole one row below it");
-  assert.equal(artOf(24), 6, "a standard 24-row terminal keeps it");
+  assert.equal(artOf(21), 6, "the art is drawn whole at its threshold");
+  assert.equal(artOf(20), 0, "and left out whole one row below it");
+  assert.equal(artOf(23), 6, "a standard 24-row terminal keeps it");
 });
 
 test("V27 the body scrolls to keep the highlight, with the hints still above the bottom edge", () => {
@@ -1212,7 +1247,7 @@ test("V29 the confirmation lasts until the next key", async () => {
   await flushed();
   assert.match(hintRow(view.render(76)), /^copied \$path/);
   view.handleInput("j");
-  assert.equal(hintRow(view.render(76)).trimEnd(), "esc close · j k arrows move · enter copy · tab sources · v variables",
+  assert.equal(hintRow(view.render(76)).trimEnd(), "esc close · j k arrows move · enter copy · tab sources",
     "any key clears it");
   assert.equal(marked(view.render(76)), "$path|relative", "and is handled normally");
 });

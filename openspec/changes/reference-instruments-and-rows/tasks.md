@@ -1086,7 +1086,7 @@ anything that imports them.
 
 ### 9.1 The menu bar, D12's sources hints literal and the 7-row height budget
 
-- [ ] 9.1 Failing tests and stated changed expectations first, in `tests/reference-view.test.ts` and
+- [x] 9.1 Failing tests and stated changed expectations first, in `tests/reference-view.test.ts` and
   `tests/jefferson.test.ts`:
   - `redgreen S4`: the menu bar reads `v variables · i instruments · r rows`, the open section in
     `accent` and the rest in `muted`, sitting under the art and above the tab strip, and the mark
@@ -1113,12 +1113,12 @@ anything that imports them.
 
 ### 9.2 The command's description
 
-- [ ] 9.2 Failing test first: `redgreen S9` in `tests/jefferson.test.ts` — the `/jefferson`
+- [x] 9.2 Failing test first: `redgreen S9` in `tests/jefferson.test.ts` — the `/jefferson`
   command's description read through `harness().commands` is
   `Show the footer's variables, instruments and rows, over the transcript` (red at the base as an
   assertion on part 1's description text; design D15). Boundary: `none`. Then update the description in
   `extensions/jefferson/startup.ts`. Verify: `redgreen S9` green.
-- [ ] 9.3 Group gate: `pnpm typecheck` and `pnpm test` green.
+- [x] 9.3 Group gate: `pnpm typecheck` and `pnpm test` green.
 
 ## 10. The final gate
 

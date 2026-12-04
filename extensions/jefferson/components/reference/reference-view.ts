@@ -48,8 +48,11 @@ const GUTTER = 2;
 /** The marker the highlighted line carries, as pi's own select list marks its own (design D10). */
 const MARKER = "→ ";
 
-/** The key hints, literal: the close key first, so it survives every clip (design D10). */
-const HINTS = "esc close · j k arrows move · enter copy · tab sources · v variables";
+/**
+ * The key hints, literal: the close key first, so it survives every clip. No section's letter is
+ * among them, because the menu bar carries them (design D12).
+ */
+const HINTS = "esc close · j k arrows move · enter copy · tab sources";
 
 /** The hints a section with one page offers: no source key, because none does anything there (D12). */
 const HINTS_WITHOUT_SOURCES = "esc close · j k arrows move · enter copy";
@@ -74,8 +77,11 @@ const SIDE = "│";
 /** Edge, space, inner, space, edge: what the frame adds to a line. */
 const FRAME = 4;
 
-/** The fixed furniture's rows: top edge, tab strip, sentence, column header, hints, bottom edge. */
-const FURNITURE = 6;
+/**
+ * The fixed furniture's rows: top edge, menu bar, tab strip, source statement, column header, hints,
+ * bottom edge (design D11).
+ */
+const FURNITURE = 7;
 
 /** The rows the art draws, and the body's floor before the art may take its rows (design D3). */
 const ART_ROWS = 6;
@@ -97,6 +103,7 @@ const RESET = "\x1b[0m";
 interface Layout {
   readonly framed: boolean;
   readonly hints: boolean;
+  readonly menu: boolean;
   readonly tabs: boolean;
   readonly sentence: boolean;
   readonly header: boolean;
@@ -122,9 +129,10 @@ function layoutOf(reported: number | undefined): Layout {
   return {
     framed: usable >= 4,
     hints: usable >= 2,
-    tabs: usable >= 5,
-    sentence: usable >= 6,
-    header: usable >= 7,
+    menu: usable >= 5,
+    tabs: usable >= 6,
+    sentence: usable >= 7,
+    header: usable >= 8,
     art,
     body,
   };
@@ -398,6 +406,15 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
     };
 
     /**
+     * The menu bar: every section with its letter, the open one in the accent and the rest muted, as
+     * the tab strip draws its own. It reads the section record itself, so a new section appears here
+     * without a second list to keep in step (design D11).
+     */
+    const menuBar = (): string => wideRow((Object.keys(SECTIONS) as SectionKey[])
+      .map(key => theme.fg(key === open ? "accent" : "muted", `${SECTIONS[key].letter} ${SECTIONS[key].label}`))
+      .join(TAB_JOIN));
+
+    /**
      * The tab strip's row: the sources' labels with the tab in view in the accent and the rest muted,
      * or, in a section with no sources, its own `lead` in the default foreground (design D1, D13).
      */
@@ -410,6 +427,7 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
     const lines: string[] = [];
     if (layout.framed) lines.push(edgeRow(TOP_LEFT, TOP_RIGHT));
     if (layout.art) for (const row of WORDMARK_ROWS) lines.push(artRow(row));
+    if (layout.menu) lines.push(framed(menuBar()));
     if (layout.tabs) lines.push(framed(tabStrip()));
     if (layout.sentence) lines.push(framed(wideRow(content.tab.sentence ?? "")));
     if (layout.header) lines.push(framed(tableRow(spec.headers, false)));

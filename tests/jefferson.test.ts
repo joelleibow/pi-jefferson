@@ -153,6 +153,13 @@ test("redgreen readiness-R2-4 a provider's throw while Rows draws is contained e
   assert.equal(rowsColumnOf(lines, "model", "Format"), "$taiknr.saved", "and the top level's format");
 });
 
+test("redgreen S9 the command's description names the three sections it shows", () => {
+  // The description says what the overlay shows now, so it names the sections rather than one of them
+  // (design D15; `michael-orientation.md` trap 17).
+  assert.equal(harness().commands.get("jefferson")?.description,
+    "Show the footer's variables, instruments and rows, over the transcript");
+});
+
 test("E1 the jefferson command opens the reference overlay on Jefferson's tab", async (t) => {
   useTempAgentDir(t);
   const pi = harness();
@@ -314,7 +321,7 @@ test("E6 the overlay keeps every line on screen at every terminal height", async
   useTempAgentDir(t);
   const noArt = (rows: readonly string[]): boolean => rows.some(line => /[█▀▄]/.test(inside(line)));
   const cases: ReadonlyArray<[rows: number, lines: number, art: boolean]> = [
-    [24, 22, true], [22, 20, true], [21, 19, false], [6, 4, false], [4, 2, false], [3, 1, false], [2, 1, false],
+    [24, 22, true], [23, 21, true], [22, 20, false], [6, 4, false], [4, 2, false], [3, 1, false], [2, 1, false],
   ];
   for (const [height, count, art] of cases) {
     const session = await harness().start({
@@ -345,11 +352,11 @@ test("E6 the overlay keeps every line on screen at every terminal height", async
       assert.equal(lines.some(line => inside(line).includes("esc close")), false, `${height} rows: no hints`);
     }
   }
-  // A terminal reporting no height at all: the rows closure answers `undefined`, and eight lines.
+  // A terminal reporting no height at all: the rows closure answers `undefined`, and nine lines.
   const none = await harness().start({ model: { provider: "anthropic", id: "claude-opus-4" }, terminal: { rows: 0, columns: 120 } });
   await none.command();
   const lines = onlyOverlay(none).component!.render(76);
-  assert.equal(lines.length, 8, "eight lines, and no art on a guess");
+  assert.equal(lines.length, 9, "nine lines, and no art on a guess");
   assert.equal(noArt(lines), false);
 });
 
