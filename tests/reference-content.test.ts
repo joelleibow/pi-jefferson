@@ -6,28 +6,39 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { ReadingsView } from "../extensions/jefferson/data/field-value.ts";
+import { createEventBus } from "@earendil-works/pi-coding-agent";
+
 import {
   adaptProvidedVariables, containVariable,
 } from "../extensions/jefferson/components/instruments/instrument-binding.ts";
-import { createFaultLedger, type Fault } from "../extensions/jefferson/faults.ts";
-import type { InternalVariable } from "../extensions/jefferson/components/variables/variable.ts";
-import { HEADINGS } from "../extensions/jefferson/components/variables/headings.ts";
-import { modelVariables } from "../extensions/jefferson/components/variables/model.ts";
-import { thinkingVariables } from "../extensions/jefferson/components/variables/thinking.ts";
+import type { ReferenceContent, ReferenceLine } from "../extensions/jefferson/components/reference/reference-lines.ts";
+import { branchVariables } from "../extensions/jefferson/components/variables/branch.ts";
 import { contextVariables } from "../extensions/jefferson/components/variables/context.ts";
-import { messagesVariables } from "../extensions/jefferson/components/variables/messages.ts";
-import { tokensVariables } from "../extensions/jefferson/components/variables/tokens.ts";
 import { costVariables } from "../extensions/jefferson/components/variables/cost.ts";
+import { HEADINGS } from "../extensions/jefferson/components/variables/headings.ts";
+import { messagesVariables } from "../extensions/jefferson/components/variables/messages.ts";
+import { modelVariables } from "../extensions/jefferson/components/variables/model.ts";
+import { noticeVariables } from "../extensions/jefferson/components/variables/notice.ts";
+import { pathVariables } from "../extensions/jefferson/components/variables/path.ts";
 import { rebillingVariables } from "../extensions/jefferson/components/variables/rebilling.ts";
 import { sessionVariables } from "../extensions/jefferson/components/variables/session.ts";
-import { pathVariables } from "../extensions/jefferson/components/variables/path.ts";
-import { branchVariables } from "../extensions/jefferson/components/variables/branch.ts";
 import { statusVariables } from "../extensions/jefferson/components/variables/status.ts";
-import { noticeVariables } from "../extensions/jefferson/components/variables/notice.ts";
+import { thinkingVariables } from "../extensions/jefferson/components/variables/thinking.ts";
+import { tokensVariables } from "../extensions/jefferson/components/variables/tokens.ts";
+import {
+  OWN_EXTENSION, type InternalVariable,
+} from "../extensions/jefferson/components/variables/variable.ts";
+import type { ReadingsView } from "../extensions/jefferson/data/field-value.ts";
+import { createProviderFields } from "../extensions/jefferson/data/provider-fields.ts";
+import { INSTANT_NAMES, type Instants, type Readings } from "../extensions/jefferson/data/session-data-store.ts";
+import { createFaultLedger, type Fault } from "../extensions/jefferson/faults.ts";
 import { collapse, numberOf } from "../extensions/jefferson/format.ts";
-import type { Readings } from "../extensions/jefferson/data/session-data-store.ts";
 import type { VariableDeclaration } from "../extensions/jefferson/instrument-contract.ts";
+import { referenceContent } from "../extensions/jefferson/reference-content.ts";
+import { createRegistry, type Registry, type VariableSet } from "../extensions/jefferson/registration.ts";
+import { createRegistrationListener } from "../extensions/jefferson/registration-listener.ts";
+import { SHIPPED } from "../extensions/jefferson/shipped.ts";
+import { fakeTheme } from "./fake-theme.ts";
 
 /** An adapted provider set, as the listener adapts one at a registration (design D9). */
 function adapted(variables: Readonly<Record<string, VariableDeclaration>>) {
@@ -197,4 +208,427 @@ test("A4 two reads of one variable both answer, and a second variable keeps its 
   assert.equal(containVariable("taiknr", "saved", report, () => "2", ""), "2", "the same variable reads twice");
   assert.equal(containVariable("taiknr", "other", report, () => { throw new Error("x"); }, ""), "");
   assert.deepEqual(recorded.map(fault => fault.scope), ["variable:taiknr.other"]);
+});
+
+// ---- The content builder: sources, lines, headings (task 3.3) -----------------------------------
+
+/** Every instant a store created at 0 holds: these cases read values, not times. */
+const zeroInstants = Object.fromEntries(INSTANT_NAMES.map(name => [name, 0])) as Instants;
+
+/** A session with a value in every part of the shared set, so every line shows something. */
+const live: Readings = {
+  provider: "anthropic",
+  model: "claude-opus-4",
+  thinkingLevel: "high",
+  cwd: "/home/joel/projects/pi-jefferson",
+  home: "/home/joel",
+  branch: "reference-overlay",
+  sessionName: "demo",
+  statuses: new Map([["job", "running"]]),
+  contextUsage: { tokens: 86_400, contextWindow: 200_000, percent: 43.2 },
+  totals: { input: 1_200, output: 340, cacheRead: 20_400, cacheWrite: 3, cost: 0.042 },
+  latestResponseUsage: { input: 4_000, output: 1_200, cacheRead: 22_000, cacheWrite: 800 },
+  messageCounts: { total: 67, user: 7, assistant: 32, toolCalls: 5, toolResults: 27 },
+  cacheRebilling: { cost: 0.051, tokens: 10_697, misses: 3 },
+  notice: { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" } },
+  instants: zeroInstants,
+  sampledAt: 0,
+};
+
+/** Jefferson's own set, as its payload carries it. */
+const own = [{ extension: OWN_EXTENSION, variables: SHIPPED.variables }] as const;
+
+/** One registration through the bus, and the registry it left behind (design D9). */
+async function registered(...payloads: unknown[]): Promise<{ registry: Registry; told: string[] }> {
+  const events = createEventBus();
+  const registry = createRegistry();
+  const ledger = createFaultLedger();
+  const told: string[] = [];
+  ledger.open(message => void told.push(message));
+  createRegistrationListener({
+    events, registry, faults: ledger, fields: createProviderFields(() => {}), repaint: () => {}, own: SHIPPED,
+  }).receiveTheme(fakeTheme());
+  for (const payload of payloads) events.emit("jefferson:registration", payload);
+  await settled();
+  return { registry, told };
+}
+
+/** The lines of the tab a frame drew, or a failure naming what it answered instead. */
+function drawn(content: ReferenceContent): ReferenceLine[] {
+  return content.tab.lines.filter((line): line is ReferenceLine => line.kind === "line");
+}
+
+/** One line by the name it copies, which is its line name too. */
+function named(content: ReferenceContent, name: string): ReferenceLine {
+  const found = drawn(content).find(line => line.name === name);
+  assert.ok(found, `no line named ${name} in ${JSON.stringify(drawn(content).map(line => line.name))}`);
+  return found;
+}
+
+/** The headings a tab draws, in the order it draws them. */
+function headings(content: ReferenceContent): string[] {
+  return content.tab.lines.flatMap(line => line.kind === "heading" ? [line.text] : []);
+}
+
+test("B1 Jefferson's tab draws the eight headings once each, in R6's order", () => {
+  const content = referenceContent(live, own, undefined, () => {});
+  assert.deepEqual(headings(content), [
+    "Model", "Context", "Messages", "Tokens, this session", "Tokens, last turn", "Cost", "Workspace", "Status",
+  ]);
+  assert.equal(content.tab.source, OWN_EXTENSION);
+  assert.equal(content.tab.label, "Jefferson");
+  assert.equal(content.tab.sentence, undefined, "Jefferson's own tab needs no instruction");
+  assert.deepEqual(content.sources.map(source => source.label), ["Jefferson"]);
+});
+
+test("B3 the session's token counts gather under one heading, above the turn's", () => {
+  // `tokens.ts` registers the turn counts in the middle of the session counts, so gathering by
+  // heading is what draws "Tokens, this session" once, above the turn block (D6, R6).
+  const content = referenceContent(live, own, undefined, () => {});
+  const order = content.tab.lines.map(line => line.kind === "heading" ? `#${line.text}` : line.name);
+  const sessionHeading = order.indexOf("#Tokens, this session");
+  const turnHeading = order.indexOf("#Tokens, last turn");
+  assert.ok(sessionHeading !== -1 && sessionHeading < turnHeading, order.join(" "));
+  for (const name of ["$inputTokens", "$totalTokens", "$promptTokens", "$cachedPercent", "$uncachedTokens"]) {
+    const at = order.indexOf(name);
+    assert.ok(at > sessionHeading && at < turnHeading, `${name} is under the session's heading`);
+  }
+  for (const name of ["$turnInputTokens", "$turnTotalTokens"]) {
+    assert.ok(order.indexOf(name) > turnHeading, `${name} is under the turn's heading`);
+  }
+});
+
+test("B4 a text variable's heading and meaning arrive from a registration", async () => {
+  const { registry, told } = await registered({
+    extension: "taiknr",
+    variables: {
+      saved: { text: () => "$4.10", group: "Savings", meaning: "what this session has saved so far" },
+    },
+    instruments: [],
+  });
+  assert.deepEqual(told, []);
+  const content = referenceContent(live, registry.variableSets(), "taiknr", () => {});
+  assert.deepEqual(content.sources.map(source => source.label), ["Jefferson", "taiknr"]);
+  assert.deepEqual(headings(content), ["Savings"]);
+  const line = named(content, "$taiknr.saved");
+  assert.equal(line.variable, "$taiknr.saved");
+  assert.equal(line.shows, "$4.10");
+  assert.equal(line.meaning, "what this session has saved so far");
+  assert.equal(content.tab.sentence, 'Write them as $taiknr.<variable>, from your extension "taiknr".');
+});
+
+test("B5 a composed variable's heading, meaning and composed text arrive too", async () => {
+  const { registry } = await registered({
+    extension: "taiknr",
+    variables: {
+      state: {
+        composed: {
+          select: () => "busy",
+          values: { jobs: () => "3" },
+          formats: { busy: "Working: $jobs jobs" },
+        },
+        group: "Recall",
+        meaning: "whether a recall is running",
+      },
+    },
+    instruments: [{ name: "recall", defaultFormat: "$taiknr.state" }],
+  });
+  const content = referenceContent(live, registry.variableSets(), "taiknr", () => {});
+  assert.deepEqual(headings(content), ["Recall"]);
+  const line = named(content, "$taiknr.state");
+  assert.equal(line.shows, "Working: 3 jobs", "the selected kind's text, composed from its values");
+  assert.equal(line.meaning, "whether a recall is running");
+  assert.equal(line.number, "", "a composed variable carries no number");
+});
+
+test("B11 a partly grouped registration lists its ungrouped variables first", async () => {
+  const { registry } = await registered({
+    extension: "taiknr",
+    variables: {
+      alpha: { text: () => "1" },
+      beta: { text: () => "2", group: "Savings" },
+      gamma: { text: () => "3", group: "Savings" },
+      delta: { text: () => "4" },
+    },
+    instruments: [],
+  });
+  const content = referenceContent(live, registry.variableSets(), "taiknr", () => {});
+  assert.deepEqual(content.tab.lines.map(line => line.kind === "heading" ? `#${line.text}` : line.name), [
+    "$taiknr.alpha", "$taiknr.delta", "#Savings", "$taiknr.beta", "$taiknr.gamma",
+  ]);
+  // Each group appears once, in the order of its first member, and its members keep registration order.
+  const mixed = await registered({
+    extension: "taiknr",
+    variables: {
+      one: { text: () => "1", group: "Second" },
+      two: { text: () => "2", group: "First" },
+      three: { text: () => "3", group: "Second" },
+    },
+    instruments: [],
+  });
+  const tabs = referenceContent(live, mixed.registry.variableSets(), "taiknr", () => {});
+  assert.deepEqual(tabs.tab.lines.map(line => line.kind === "heading" ? `#${line.text}` : line.name), [
+    "#Second", "$taiknr.one", "$taiknr.three", "#First", "$taiknr.two",
+  ]);
+});
+
+test("B12 a registration that carried only instruments gets no tab", async () => {
+  const { registry } = await registered({
+    extension: "taiknr",
+    instruments: [{ name: "savings", defaultFormat: "Savings" }],
+  });
+  const content = referenceContent(live, registry.variableSets(), undefined, () => {});
+  assert.deepEqual(content.sources.map(source => source.name), [OWN_EXTENSION]);
+  assert.equal(content.tab.source, OWN_EXTENSION);
+});
+
+test("B13 a source that is gone answers Jefferson's tab", async () => {
+  const { registry } = await registered({
+    extension: "taiknr",
+    variables: { saved: { text: () => "$4.10" } },
+    instruments: [],
+  });
+  assert.deepEqual(referenceContent(live, registry.variableSets(), "taiknr", () => {}).sources.map(one => one.name),
+    [OWN_EXTENSION, "taiknr"]);
+  registry.clearProvided();
+  const content = referenceContent(live, registry.variableSets(), "taiknr", () => {});
+  assert.deepEqual(content.sources.map(one => one.name), [OWN_EXTENSION]);
+  assert.equal(content.tab.source, OWN_EXTENSION, "named by the extension it was built from");
+  assert.equal(content.tab.label, "Jefferson");
+  assert.equal(named(content, "$model").shows, "claude-opus-4", "Jefferson's tab, drawn");
+  // A source that was never in the list answers the same way.
+  assert.equal(referenceContent(live, registry.variableSets(), "never-registered", () => {}).tab.source, OWN_EXTENSION);
+});
+
+test("B15 a then getter that throws blanks one line and warns once", async () => {
+  // The adapter leaves a thenable whose `then` getter throws to the outer boundary; the reference is
+  // that boundary here, so one variable goes unknown, its sibling draws, and the ledger tells once
+  // (design D8; spec "A then getter that throws").
+  const escaping = { get then(): never { throw new Error("no then"); } };
+  const ledger = createFaultLedger();
+  const told: string[] = [];
+  ledger.open(message => void told.push(message));
+  const providerVariables = adaptProvidedVariables("taiknr", {
+    saved: { text: () => escaping as unknown as string },
+    other: { text: () => "fine" },
+  }, () => ({}) as ReadingsView, fault => ledger.record(fault), () => undefined);
+  const sets: VariableSet[] = [
+    { extension: OWN_EXTENSION, variables: SHIPPED.variables },
+    { extension: "taiknr", variables: providerVariables },
+  ];
+  for (const pass of [1, 2]) {
+    const content = referenceContent(live, sets, "taiknr", fault => ledger.record(fault));
+    assert.equal(named(content, "$taiknr.saved").shows, "", `the throwing variable is unknown, pass ${pass}`);
+    assert.equal(named(content, "$taiknr.saved").number, "");
+    assert.equal(named(content, "$taiknr.other").shows, "fine", "its sibling draws");
+  }
+  await settled();
+  assert.deepEqual(told, ["pi-jefferson: taiknr's variable saved threw"]);
+});
+
+test("B16 an extension that declared no group and no meaning lists its variables plainly", async () => {
+  const { registry } = await registered({
+    extension: "taiknr",
+    variables: { one: { text: () => "1" }, two: { text: () => "2" } },
+    instruments: [],
+  });
+  const content = referenceContent(live, registry.variableSets(), "taiknr", () => {});
+  assert.deepEqual(headings(content), [], "no heading, because none was declared");
+  assert.deepEqual(drawn(content).map(line => line.name), ["$taiknr.one", "$taiknr.two"], "registration order");
+  for (const line of drawn(content)) assert.equal(line.meaning, "", "a blank Meaning");
+});
+
+test("B1 no extension registered leaves Jefferson's tab alone", () => {
+  const content = referenceContent(live, own, undefined, () => {});
+  assert.deepEqual(content.sources, [{ name: OWN_EXTENSION, label: "Jefferson" }]);
+  // Jefferson's 33 variables, and the three forms `$path` declares under its own line (D8).
+  assert.equal(drawn(content).filter(line => !line.name.includes("|")).length, 33,
+    "every one of Jefferson's variables, and no other");
+});
+
+// ---- A form's line under its variable (task 3.4) -----------------------------------------------
+
+test("B6 $path's three forms sit under it in declaration order, and $model has none", () => {
+  const content = referenceContent(live, own, undefined, () => {});
+  const order = content.tab.lines.map(line => line.kind === "heading" ? `#${line.text}` : line.name);
+  const at = order.indexOf("$path");
+  assert.ok(at !== -1);
+  assert.deepEqual(order.slice(at, at + 4), ["$path", "$path|base", "$path|absolute", "$path|relative"]);
+  const base = named(content, "$path|base");
+  assert.equal(base.variable, "  $path|base", "the column's text carries the two-space indent");
+  assert.equal(base.shows, "pi-jefferson");
+  assert.equal(named(content, "$path|absolute").shows, "/home/joel/projects/pi-jefferson");
+  assert.equal(named(content, "$path|relative").shows, "~/projects/pi-jefferson");
+  for (const form of ["$path|base", "$path|absolute", "$path|relative"]) {
+    assert.equal(named(content, form).number, "", `${form} shows its variable's number, and path has none`);
+    assert.equal(named(content, form).meaning, "", `${form} has no meaning of its own`);
+  }
+  // A variable declaring no form has no line beneath it: `$model` follows straight on to `$thinking`.
+  assert.equal(order[order.indexOf("$model") + 1], "$thinking");
+});
+
+test("B7 a provider's form copies as $<ext>.<name>|<form>, and its throw blanks both lines", async () => {
+  const { registry, told } = await registered({
+    extension: "taiknr",
+    variables: {
+      saved: { text: () => "$4.10", forms: { short: () => "4.1", long: () => "$4.10 today" } },
+    },
+    instruments: [],
+  });
+  const content = referenceContent(live, registry.variableSets(), "taiknr", () => {});
+  const short = named(content, "$taiknr.saved|short");
+  assert.equal(short.variable, "  $taiknr.saved|short");
+  assert.equal(short.shows, "4.1");
+  assert.equal(named(content, "$taiknr.saved|long").shows, "$4.10 today");
+  assert.deepEqual(told, []);
+
+  // A form whose answer escapes: the variable's line and its form lines all go blank, and the fault
+  // is told once (design D8: the form reads join that variable's one containment).
+  const escaping = { get then(): never { throw new Error("no then"); } };
+  const ledger = createFaultLedger();
+  const notices: string[] = [];
+  ledger.open(message => void notices.push(message));
+  const providerVariables = adaptProvidedVariables("taiknr", {
+    saved: { text: () => "fine", forms: { short: () => escaping as unknown as string } },
+  }, () => ({}) as ReadingsView, fault => ledger.record(fault), () => undefined);
+  const escaped = referenceContent(live, [
+    { extension: OWN_EXTENSION, variables: SHIPPED.variables },
+    { extension: "taiknr", variables: providerVariables },
+  ], "taiknr", fault => ledger.record(fault));
+  assert.equal(named(escaped, "$taiknr.saved").shows, "", "the variable's line goes blank with its form's");
+  assert.equal(named(escaped, "$taiknr.saved|short").shows, "");
+  await settled();
+  assert.deepEqual(notices, ["pi-jefferson: taiknr's variable saved threw"]);
+});
+
+test("B6 a form whose reading is undefined draws a blank Shows, and a composed variable has no forms", async () => {
+  const { registry } = await registered({
+    extension: "taiknr",
+    variables: {
+      maybe: { text: () => "x", forms: { short: () => undefined } },
+      state: { composed: { select: () => "busy", values: {}, formats: { busy: "Busy" } } },
+    },
+    instruments: [],
+  });
+  const content = referenceContent(live, registry.variableSets(), "taiknr", () => {});
+  assert.equal(named(content, "$taiknr.maybe|short").shows, "");
+  const names = drawn(content).map(line => line.name);
+  assert.deepEqual(names, ["$taiknr.maybe", "$taiknr.maybe|short", "$taiknr.state"]);
+});
+
+// ---- The Number column's value (task 3.5) -------------------------------------------------------
+
+test("B8 the Number column shows what a number modifier reads, and nothing else", async () => {
+  const { registry } = await registered({
+    extension: "taiknr",
+    variables: {
+      tokens: { text: () => "117.9k", number: () => 117986, group: "Tokens" },
+      flag: { text: () => "deciding" },
+      state: { composed: { select: () => "busy", values: {}, formats: { busy: "Busy" } } },
+      plainText: { text: () => "no number" },
+      saved: { text: () => "$4.10", number: () => 4.1, forms: { short: () => "4.1" } },
+    },
+    instruments: [],
+  });
+  const content = referenceContent(live, registry.variableSets(), "taiknr", () => {});
+  assert.equal(named(content, "$taiknr.tokens").shows, "117.9k", "the text the variable hands out");
+  assert.equal(named(content, "$taiknr.tokens").number, "117986", "and the number a modifier receives");
+  assert.equal(named(content, "$taiknr.plainText").number, "");
+  assert.equal(named(content, "$taiknr.state").number, "", "a composed variable carries no number");
+  assert.equal(named(content, "$taiknr.saved|short").number, "4.1", "a form's line shows its variable's number");
+  // A flag is not a number, even when the provider also reports one (2026-12-01-number-modifiers R4).
+  const adaptedFlag = adaptProvidedVariables("taiknr", {
+    recallRunning: { text: () => "deciding", number: () => 1 },
+  }, () => ({ recallRunning: true }) as ReadingsView, () => {}, field => field === "recallRunning" ? "boolean" : undefined);
+  const flags = referenceContent(live, [
+    { extension: OWN_EXTENSION, variables: SHIPPED.variables },
+    { extension: "taiknr", variables: adaptedFlag },
+  ], "taiknr", () => {});
+  assert.equal(named(flags, "$taiknr.recallRunning").shows, "deciding");
+  assert.equal(named(flags, "$taiknr.recallRunning").number, "");
+});
+
+test("B9 a number is written without Intl, as D5's table states", () => {
+  // The nine cases are the design's own table, pinned through the builder's output: an integer stays
+  // exact, a float's tail never shows, and 10^21 and above keep `String`'s exponent (design D5).
+  const cases: ReadonlyArray<[number, string]> = [
+    [0.1 + 0.2, "0.3"],
+    [0.000012, "0.000012"],
+    [1312456.5, "1312456.5"],
+    [-0.5, "-0.5"],
+    [0.9999999, "1"],
+    [-0.0000001, "0"],
+    [1e21, "1e+21"],
+    [1.5e30, "1.5e+30"],
+    [123456789012345, "123456789012345"],
+  ];
+  const variables = Object.fromEntries(cases.map(([number], index) => [
+    `case${index}`, { text: () => `${number}` as string, number: () => number, group: "Numbers" } as InternalVariable,
+  ]));
+  const set: VariableSet = { extension: "taiknr", variables };
+  const content = referenceContent(live, [{ extension: OWN_EXTENSION, variables: SHIPPED.variables }, set],
+    "taiknr", () => {});
+  for (const [index, [, written]] of cases.entries()) {
+    assert.equal(named(content, `$taiknr.case${index}`).number, written, `case ${index}`);
+  }
+  assert.equal(named(content, "$taiknr.case0").shows, "0.30000000000000004", "the column never shows that tail");
+});
+
+// ---- Provider text at the trust edge (task 3.6) -------------------------------------------------
+
+test("B10 a group and a meaning are drawn as plain, single-line text", async () => {
+  const { registry } = await registered({
+    extension: "taiknr",
+    variables: {
+      multiline: { text: () => "1", meaning: "saved\n$99 left" },
+      escaped: { text: () => "2", group: "\u001b]52;c;Zm9v\u0007Savings", meaning: "\u0007now\u001b" },
+      blank: { text: () => "3", group: "" },
+      spaces: { text: () => "4", group: "   ", meaning: "  \t " },
+    },
+    instruments: [],
+  });
+  const content = referenceContent(live, registry.variableSets(), "taiknr", () => {});
+  assert.equal(named(content, "$taiknr.multiline").meaning, "saved $99 left", "the newline becomes one space");
+  assert.equal(named(content, "$taiknr.escaped").meaning, "now", "a bell and an escape leave nothing behind");
+  assert.deepEqual(headings(content).map(text => text), ["]52;c;Zm9v Savings"],
+    "the escape sequence's control characters are spaces, and the heading is one line");
+  for (const name of ["$taiknr.blank", "$taiknr.spaces"]) {
+    assert.equal(named(content, name).meaning, "", `${name}'s spaces-only meaning counts as absent`);
+  }
+  // The empty and spaces-only groups count as absent, so their variables sit under no heading.
+  const ungrouped = content.tab.lines.findIndex(line => line.kind === "line" && line.name === "$taiknr.blank");
+  assert.ok(ungrouped !== -1);
+  assert.equal(content.tab.lines.slice(0, 2).every(line => line.kind === "line"), true,
+    "the ungrouped variables come first, under no heading");
+});
+
+test("B14 a released sample reads nothing at all", () => {
+  // A released store reads no instant, so the builder reads no variable: every value is blank, no
+  // provider function runs, and nothing is recorded (design D8; spec "No live sample").
+  let calls = 0;
+  const variables: VariableSet = {
+    extension: "taiknr",
+    variables: { saved: { text: () => { calls++; return "$4.10"; }, number: () => { calls++; return 4.1; } } },
+  };
+  const recorded: Fault[] = [];
+  const released: Readings = { ...live, sampledAt: undefined };
+  const content = referenceContent(released, [{ extension: OWN_EXTENSION, variables: SHIPPED.variables }, variables],
+    "taiknr", fault => void recorded.push(fault));
+  assert.equal(calls, 0, "no provider function is called");
+  assert.deepEqual(recorded, [], "and nothing is recorded");
+  for (const line of drawn(content)) {
+    assert.equal(line.shows, "", `${line.name}'s Shows is blank`);
+    assert.equal(line.number, "", `${line.name}'s Number is blank`);
+  }
+  assert.equal(named(content, "$taiknr.saved").name, "$taiknr.saved", "the line is still drawn");
+  assert.equal(drawn(content).length, 1, "the provider's one variable, and no other");
+  // Jefferson's own values are blank too, and `$path`'s form lines keep their places.
+  const jefferson = referenceContent(released, own, undefined, () => {});
+  assert.equal(named(jefferson, "$model").shows, "");
+  assert.equal(named(jefferson, "$path|relative").shows, "");
+  assert.equal(drawn(jefferson).length, 36, "the same 36 lines the live sample draws");
+  // The same tab at a live sample shows the value, so the case is not passing on an empty table.
+  const alive = referenceContent(live, [{ extension: OWN_EXTENSION, variables: SHIPPED.variables }, variables],
+    "taiknr", () => {});
+  assert.equal(named(alive, "$taiknr.saved").shows, "$4.10");
 });

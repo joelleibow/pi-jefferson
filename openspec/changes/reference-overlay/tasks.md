@@ -202,7 +202,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
   warning names the extension and the variable once per session, and the frame continues with that
   line unknown rather than throwing out of the render (Michael's ruling, a provider's throw).
 
-- [ ] 3.3 **Build one frame's content: the source list and Jefferson's tab.**
+- [x] 3.3 **Build one frame's content: the source list and Jefferson's tab.**
   Failing tests first, in `tests/reference-content.test.ts`: **B1** the eight headings once each and
   in R6's order; **B3** the token counts gathered under `Tokens, this session` above
   `Tokens, last turn`; **B4** a text variable's heading and meaning end to end from a
@@ -242,7 +242,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
   Verify: those nine cases and L1 green; `pnpm typecheck` green, which is the only check that
   `reference-lines.ts`'s shape agrees with the view that 4.3 draws from it.
 
-- [ ] 3.4 **A form's line under its variable.**
+- [x] 3.4 **A form's line under its variable.**
   Failing tests first: **B6** `$path`'s three forms in declaration order, each with its own `Shows`,
   a blank `Number` and a blank `Meaning`, and `$model` with no form line beneath it; **B7** a
   provider's form copy text `$<ext>.<name>|<form>`; and a case of its own for containment: a provider
@@ -254,7 +254,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
   `containVariable`.
   Verify: all three cases green.
 
-- [ ] 3.5 **The `Number` column's value, written without `Intl`.**
+- [x] 3.5 **The `Number` column's value, written without `Intl`.**
   Failing tests first, in `tests/reference-content.test.ts`: **B8** the `Number` column for a number,
   a Boolean, a composed variable and a variable carrying none, and a provider variable carrying a
   number and a form `short`, whose form line's `Number` equals its variable's; **B9** D5's nine cases,
@@ -266,7 +266,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
   Verify: both cases green locally; CI runs them on Node 22 and on Node 26 (`AGENTS.md`), where D5's
   cases were measured identical.
 
-- [ ] 3.6 **The trust edge: plain text, and a released sample that reads nothing.**
+- [x] 3.6 **The trust edge: plain text, and a released sample that reads nothing.**
   Failing tests first: **B10** a provider's `group` and `meaning` collapsed to one line — a meaning
   holding a newline, a group holding an OSC 52 sequence and a bell, `""` and a spaces-only group; the
   first two read as one line with spaces where the control characters were, the last two count as
@@ -279,7 +279,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
   the containment's fallback (D8, D9).
   Verify: both cases green.
 
-- [ ] 3.7 Group close: `pnpm typecheck` and `pnpm test` green, with 3.1's and 3.2's cases and every
+- [x] 3.7 Group close: `pnpm typecheck` and `pnpm test` green, with 3.1's and 3.2's cases and every
   check this group names — B1 to B16, and L1 — green.
 
 ## 4. The art, the frame and the keys

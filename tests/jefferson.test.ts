@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -347,6 +347,8 @@ test("every shipped file's exported keys are pinned, and registration is the onl
       ["DEFAULT_CELL_TEXT", "FOUNDATIONAL_OPTIONS", "OFFERED_OPTIONS"]],
     ["../extensions/jefferson/components/variables/variable.ts", ["OWN_EXTENSION", "splitVariableKey", "variableKey"]],
     ["../extensions/jefferson/components/variables/headings.ts", ["HEADINGS"]],
+    ["../extensions/jefferson/components/reference/reference-lines.ts", []],
+    ["../extensions/jefferson/reference-content.ts", ["referenceContent"]],
     ["../extensions/jefferson/components/variables/compact-count.ts", ["compactCount"]],
     ["../extensions/jefferson/components/variables/messages.ts", ["messagesVariables"]],
     ["../extensions/jefferson/components/variables/rebilling.ts", ["rebillingVariables"]],
@@ -1114,6 +1116,32 @@ test("every instrument, row and variable file imports only what its home allows"
       assert.ok(ok, `${path} imports ${specifier}: a variable file names its own directory, data/, the contract or a host package`);
     }
   }
+});
+
+test("L1 the reference's drawing imports only its own directory, and the grouping directories are the ruled five", () => {
+  // The overlay's drawing is one home's own work: its files name their own directory, a type of
+  // `data/`, the contract's types or a host package, and nothing of Jefferson's outside it. The
+  // content builder sits beside them rather than inside, because it reads `format.ts` and the
+  // registry, which a grouping directory may not (ADR 0009; design "Module & File Placement").
+  const root = join(import.meta.dirname, "..", "extensions", "jefferson");
+  const reference = join(root, "components", "reference");
+  const files = sourceFiles(reference);
+  assert.ok(files.length >= 1, `the reference's files are read: ${files.length}`);
+  for (const path of files) {
+    for (const specifier of localImports(path)) {
+      const ok = specifier.startsWith("./")
+        || /^\.\.\/\.\.\/data\//.test(specifier)
+        || specifier === "../../instrument-contract.ts";
+      assert.ok(ok, `${path} imports ${specifier}`);
+    }
+  }
+  // The grouping directories are the five the layout spec rules, and no sixth groups one part's
+  // files; `visuals` belongs to the format language, never to the load root.
+  const grouping = readdirSync(join(root, "components"), { withFileTypes: true })
+    .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
+  assert.deepEqual(grouping, ["instruments", "reference", "row", "variables", "visuals"]);
+  assert.equal(existsSync(join(root, "visuals")), false, "no visuals directory at the load root");
+  assert.equal(existsSync(join(root, "reference-content.ts")), true, "the builder sits under extensions/jefferson/");
 });
 
 test("only shipped.ts imports an instrument's file", () => {
