@@ -960,7 +960,8 @@ builder fits. A second ADR would restate a rule the register already holds, whic
 ### D15. The two documentation questions, decided
 
 **Decision.** `docs/instruments.md`'s table keeps the columns an author needs — a variable's name,
-what it shows, an example format — and stops restating what each variable means; one line points at
+an example of the text it shows, and whether it carries a number — and stops restating what each
+variable means; one line points at
 `/jefferson`'s `Meaning` column as the reference. `handoff/wordmark.py` and `blocks.py` stay in the
 change and archive with it; nothing is copied into the repository.
 
