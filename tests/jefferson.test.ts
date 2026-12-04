@@ -554,7 +554,8 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/components/row/row-renderer.ts", ["createFooter"]],
     [
       "../extensions/jefferson/configuration.ts",
-      ["DEFAULT_CELLS", "MAX_CELLS", "acceptedWarning", "configurationPaths", "readConfiguration"],
+      ["DEFAULT_CELLS", "MAX_CELLS", "UNREADABLE", "acceptedWarning", "configurationPaths", "fileStateWarning",
+        "readConfiguration"],
     ],
     ["../extensions/jefferson/components/row/row.ts", ["ALIGNMENTS", "DISTRIBUTIONS"]],
     ["../extensions/jefferson/components/row/width-plan.ts", ["planRow"]],

@@ -411,7 +411,7 @@ test("a footer's bound cost and tokens read one identical totals object from one
   const { mkdtempSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
-  const { readConfiguration } = await import("../extensions/jefferson/configuration.ts");
+  const { fileStateWarning, readConfiguration } = await import("../extensions/jefferson/configuration.ts");
   const { configurationSource } = await import("./configuration-source.ts");
   const { createFooter } = await import("../extensions/jefferson/components/row/row-renderer.ts");
   const { createSessionDataStore } = await import("../extensions/jefferson/data/session-data-store.ts");
@@ -420,10 +420,11 @@ test("a footer's bound cost and tokens read one identical totals object from one
   const dir = mkdtempSync(join(tmpdir(), "jefferson-agreement-"));
   const agentPath = join(dir, "pi-jefferson.json");
   writeFileSync(agentPath, JSON.stringify({ rows: [[{ instrument: "cost" }, { instrument: "tokens" }]] }));
-  const { rows, warning } = readConfiguration(configurationSource({
+  const configuration = readConfiguration(configurationSource({
     agentPath, projectPath: join(dir, "missing.json"), projectTrusted: false, theme: fakeTheme(),
   }).source);
-  assert.equal(warning, undefined);
+  const { rows } = configuration;
+  assert.equal(fileStateWarning(configuration.path, configuration.file), undefined);
   let scans = 0;
   const store = createSessionDataStore({
     seed,

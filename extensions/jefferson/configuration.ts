@@ -101,6 +101,17 @@ export interface PendingNamespace {
   extension: string;
 }
 
+/**
+ * The file's own state, as the read found it: none at all, one it could not read or parse, one it
+ * rejected for a reason, or one it accepted — with whether that file places any row. It is the one
+ * home of why the default row may show, and each warning's words are composed from it (design D2).
+ */
+export type FileState =
+  | { readonly kind: "none" }
+  | { readonly kind: "unreadable" }
+  | { readonly kind: "rejected"; readonly reason: string }
+  | { readonly kind: "accepted"; readonly rows: boolean };
+
 export interface Configuration {
   rows: Row[];
   /** The empty lines the footer renders between each pair of rows. */
@@ -112,6 +123,8 @@ export interface Configuration {
   namesNotice: boolean;
   /** The document path this read chose, which is the one its warnings print. */
   path: string;
+  /** The file's state, which the reference states once and the warnings are composed from (D2). */
+  file: FileState;
   /**
    * Every name the document names that no instrument answered, as data: startup drops the ones the
    * registry answers by the time startup completes and composes the rest (design 12).
@@ -119,9 +132,13 @@ export interface Configuration {
   unknownNames: readonly UnknownName[];
   /** Every namespace a placed instrument names that had not registered when the document was read. */
   pendingNamespaces: readonly PendingNamespace[];
-  /** Set only when a present document could not be read or was rejected. */
-  warning: string | undefined;
 }
+
+/**
+ * The unreadable file's phrase, written once: `fileStateWarning` composes the warning from it and the
+ * reference states the same words in its source statement, so neither writes the phrase twice (D13).
+ */
+export const UNREADABLE = "could not be read or parsed";
 
 export const DEFAULT_CELLS = 10;
 export const MAX_CELLS = 10;
@@ -812,6 +829,8 @@ interface NormalizedDocument {
   rowGap: number;
   namesNotice: boolean;
   pendingNamespaces: readonly PendingNamespace[];
+  /** Whether the document itself places rows, which `FileState` records beside its kind (D2). */
+  rowsPlaced: boolean;
 }
 
 /** Normalize the document: a retired top-level key refuses it; otherwise its rows come from `rows`, or the default row when it declares none. */
@@ -945,7 +964,9 @@ function normalizeDocument(
       else source.watchExtension(key, release(key));
     }
   }
-  return { rows, rowGap, namesNotice, pendingNamespaces: reading.pendingNamespaces };
+  return {
+    rows, rowGap, namesNotice, pendingNamespaces: reading.pendingNamespaces, rowsPlaced: rawRows.length > 0,
+  };
 }
 
 /**
@@ -963,6 +984,20 @@ export function acceptedWarning(
     parts.push(`${JSON.stringify(pending.written)} names ${pending.extension}, which has not registered`);
   }
   return parts.length === 0 ? undefined : `pi-jefferson: ${path} ${parts.join("; ")}`;
+}
+
+/**
+ * What a file's own state has to say for itself, or `undefined` when it has nothing to say. The
+ * unreadable and rejected states speak here, in the words the read has always written; an accepted
+ * file's warning is `acceptedWarning`'s, so this answers nothing for it (design D2).
+ */
+export function fileStateWarning(path: string, file: FileState): string | undefined {
+  switch (file.kind) {
+    case "none":
+    case "accepted": return undefined;
+    case "unreadable": return `pi-jefferson: ${path} ${UNREADABLE}; rendering the default row`;
+    case "rejected": return `pi-jefferson: ${path} was rejected (${file.reason}); rendering the default row`;
+  }
 }
 
 /** The two documents the extension reads: the agent's own, and a trusted project's copy. */
@@ -992,9 +1027,9 @@ export function readConfiguration(source: ConfigurationSource): Configuration {
       rowGap: DEFAULT_ROW_GAP,
       namesNotice: false,
       path,
+      file: { kind: "none" },
       unknownNames: [],
       pendingNamespaces: [],
-      warning: undefined,
     };
   }
 
@@ -1007,9 +1042,9 @@ export function readConfiguration(source: ConfigurationSource): Configuration {
       rowGap: DEFAULT_ROW_GAP,
       namesNotice: false,
       path,
+      file: { kind: "unreadable" },
       unknownNames: [],
       pendingNamespaces: [],
-      warning: `pi-jefferson: ${path} could not be read or parsed; rendering the default row`,
     };
   }
 
@@ -1018,10 +1053,10 @@ export function readConfiguration(source: ConfigurationSource): Configuration {
       unknownNames: [], holders: new Map(), held: new Map(), waits: new Map(), writings: new Map(),
       definitions: new Map(), refused: new Set(), pendingNamespaces: [], faults: [],
     };
-    const { rows, rowGap, namesNotice, pendingNamespaces } = normalizeDocument(document, reading, source, check);
+    const { rows, rowGap, namesNotice, pendingNamespaces, rowsPlaced } = normalizeDocument(document, reading, source, check);
     return {
-      rows, rowGap, namesNotice, path,
-      unknownNames: reading.unknownNames, pendingNamespaces, warning: undefined,
+      rows, rowGap, namesNotice, path, file: { kind: "accepted", rows: rowsPlaced },
+      unknownNames: reading.unknownNames, pendingNamespaces,
     };
   } catch (error) {
     if (error instanceof RejectedConfiguration) {
@@ -1030,9 +1065,9 @@ export function readConfiguration(source: ConfigurationSource): Configuration {
         rowGap: DEFAULT_ROW_GAP,
         namesNotice: false,
         path,
+        file: { kind: "rejected", reason: error.message },
         unknownNames: [],
         pendingNamespaces: [],
-        warning: `pi-jefferson: ${path} was rejected (${error.message}); rendering the default row`,
       };
     }
     throw error;

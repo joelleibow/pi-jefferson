@@ -419,7 +419,7 @@ moving while a turn streams on his machine. Task 11.1.
 
 ### 3.1 The unreadable file's words, pinned before anything moves
 
-- [ ] 3.1 Failing test first, and green at once because it pins today's behaviour: the new pin
+- [x] 3.1 Failing test first, and green at once because it pins today's behaviour: the new pin
   design D2 requires, written rather than moved — through `readConfiguration` on a file holding `{`,
   the warning's words are the unreadable phrase `could not be read or parsed` and no parser message
   is kept.
@@ -429,7 +429,7 @@ moving while a turn streams on his machine. Task 11.1.
 
 ### 3.2 The read's result carries the file's state
 
-- [ ] 3.2 Failing test first: `redgreen Q5` in `tests/configuration.test.ts` — the five states are
+- [x] 3.2 Failing test first: `redgreen Q5` in `tests/configuration.test.ts` — the five states are
   `none`, `unreadable`, `rejected` with its reason verbatim, `accepted rows: true` and
   `accepted rows: false`, each read from `file`. Boundary: a malformed file; a file rejected for one
   instrument's settings; an accepted file that places no rows; a file that places rows. Then the
@@ -439,7 +439,7 @@ moving while a turn streams on his machine. Task 11.1.
 
 ### 3.3 One composer per warning, `warning` leaves the result, and every assertion moves
 
-- [ ] 3.3 Failing test first: `redgreen Q6` and `Q7` in `tests/configuration.test.ts`. Q6:
+- [x] 3.3 Failing test first: `redgreen Q6` and `Q7` in `tests/configuration.test.ts`. Q6:
   `fileStateWarning` (`fileStateWarning(path: string, file: FileState): string | undefined`, design
   D2) is byte-identical to the two warnings the read held for `unreadable` and `rejected`, answers
   `undefined` for `none` and `accepted`, and `UNREADABLE` is `could not be read or parsed`. Q7: a

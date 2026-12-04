@@ -25,7 +25,7 @@ import { createRegistrationListener } from "../extensions/jefferson/registration
 import {
   createRegistry, isProvidedName, normalizeName, sourceLabel,
 } from "../extensions/jefferson/registration.ts";
-import { readConfiguration } from "../extensions/jefferson/configuration.ts";
+import { fileStateWarning, readConfiguration } from "../extensions/jefferson/configuration.ts";
 import {
   DEFAULT_CELL_TEXT, type FOUNDATIONAL_OPTIONS, type OFFERED_OPTIONS,
 } from "../extensions/jefferson/components/instruments/instrument.ts";
@@ -861,7 +861,7 @@ test("A5 warning is undefined for an accepted document naming an unknown instrum
     theme: fakeTheme(),
   });
   const result = readConfiguration(source);
-  assert.equal(result.warning, undefined, "an accepted document's unknown names travel as data");
+  assert.equal(fileStateWarning(result.path, result.file), undefined, "an accepted document's unknown names travel as data");
   assert.deepEqual(result.unknownNames.map(unknown => unknown.written), ["nope"]);
 });
 

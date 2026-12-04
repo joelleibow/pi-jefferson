@@ -8,7 +8,9 @@ import { copyToClipboard, type ExtensionAPI } from "@earendil-works/pi-coding-ag
 import type { OverlayOptions } from "@earendil-works/pi-tui";
 
 import { createReferenceView } from "./components/reference/reference-view.ts";
-import { acceptedWarning, configurationPaths, readConfiguration, type Configuration } from "./configuration.ts";
+import {
+  acceptedWarning, configurationPaths, fileStateWarning, readConfiguration, type Configuration,
+} from "./configuration.ts";
 import { createProviderFields } from "./data/provider-fields.ts";
 import { feedSessionData } from "./data/session-data-feed.ts";
 import type { Readings } from "./data/session-data-store.ts";
@@ -189,7 +191,7 @@ export function startUp(pi: ExtensionAPI): void {
       report: fault => faults.record(fault),
     });
     latest = configuration;
-    const { rows, rowGap, warning, namesNotice } = configuration;
+    const { rows, rowGap, namesNotice } = configuration;
 
     const { store, release, attachFooterData, openNotice } = feedSessionData(
       pi, ctx, repaint, homedir, () => performance.now(), schedule, namesNotice,
@@ -203,7 +205,8 @@ export function startUp(pi: ExtensionAPI): void {
       registry.releaseWatches();
     };
 
-    if (warning !== undefined) ctx.ui.notify(warning, "warning");
+    const fileWarning = fileStateWarning(configuration.path, configuration.file);
+    if (fileWarning !== undefined) ctx.ui.notify(fileWarning, "warning");
 
     liveSample = () => store.sample();
     installFooter(ctx.ui, {
