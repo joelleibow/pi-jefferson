@@ -2,6 +2,7 @@
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 
 import type { Readings } from "../../data/session-data-store.ts";
+import { HEADINGS } from "./headings.ts";
 import type { InternalVariable } from "./variable.ts";
 
 /**
@@ -32,5 +33,7 @@ export const pathVariables: Readonly<Record<string, InternalVariable>> = {
     // The directory's own name changes when either directory does, so the piece counts from the
     // later of the two (design D11 point 1).
     changedAt: readings => Math.max(readings.instants.cwd, readings.instants.home),
+    group: HEADINGS.workspace,
+    meaning: "the working directory's own name",
   },
 };

@@ -4,6 +4,7 @@
  * gives every kind this extension ships, so no instrument holds a composed set (design D2, D18).
  */
 import type { NoticeKind } from "../../data/notice.ts";
+import { HEADINGS } from "./headings.ts";
 import type { InternalVariable } from "./variable.ts";
 
 /** pi's text for each kind, the values named where pi writes them. */
@@ -35,5 +36,7 @@ export const noticeVariables: Readonly<Record<string, InternalVariable>> = {
     // pi colours every kind this extension ships `warning`, and styling stays at the cell.
     foreground: () => "warning",
     changedAt: readings => readings.instants.notice,
+    group: HEADINGS.status,
+    meaning: "pi's latest notice, in its kind's own words",
   },
 };

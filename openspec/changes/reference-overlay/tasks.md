@@ -97,7 +97,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
 
 ## 1. The declaration's two new keys
 
-- [ ] 1.1 **Give a declared variable its `group` and its `meaning`.**
+- [x] 1.1 **Give a declared variable its `group` and its `meaning`.**
   Failing test first: `tests/registration.test.ts`'s "A member Jefferson cannot use" gains three
   rows, in that test's own wording, each asserting one warning that names the extension, the
   variable and the member, and that the registration is refused whole, so its instrument
@@ -125,7 +125,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
   a string, so `null` is refused rather than read as absent.
   Verify: `node --test tests/registration.test.ts` green, `pnpm typecheck` green.
 
-- [ ] 1.2 **Carry both keys through the adapter.**
+- [x] 1.2 **Carry both keys through the adapter.**
   Failing test first: a case in `tests/reference-content.test.ts` — a registration declaring `group`
   and `meaning` on a text variable and on a composed variable comes back from
   `adaptProvidedVariables` carrying both. `redgreen-derek.md` **A2**, red at the base with
@@ -135,12 +135,12 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
   (`instrument-binding.ts:265`, `:282`).
   Verify: `node --test tests/reference-content.test.ts` green on that case.
 
-- [ ] 1.3 Group close: `pnpm typecheck` and `pnpm test` green. Every test at `6fa834d` passes
+- [x] 1.3 Group close: `pnpm typecheck` and `pnpm test` green. Every test at `6fa834d` passes
   unedited, apart from "A member Jefferson cannot use", which 1.1 extends.
 
 ## 2. The eight headings, and Jefferson's groups and meanings
 
-- [ ] 2.1 **Gather Jefferson's variables under eight headings.** R6, R14.
+- [x] 2.1 **Gather Jefferson's variables under eight headings.** R6, R14.
   Failing test first: a case in `tests/reference-content.test.ts` — for each exported datum record
   (`modelVariables`, `tokensVariables` and the rest), every variable's `group` is the heading D6
   names for its file, with `tokens.ts` split on the `turn` prefix. The case reads the records and
@@ -154,7 +154,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
   `["…/components/variables/headings.ts", ["HEADINGS"]]` to the pin in `tests/jefferson.test.ts`.
   Verify: `node --test tests/reference-content.test.ts` green on that case, `pnpm typecheck` green.
 
-- [ ] 2.2 **Give each of Jefferson's variables its one-line meaning.** R14.
+- [x] 2.2 **Give each of Jefferson's variables its one-line meaning.** R14.
   Failing test first: a case beside 2.1's — every shipped variable's `meaning` is non-empty after
   trimming and equals `collapse(meaning).trim()`. Red: no shipped variable carries one.
   `redgreen-derek.md` **B2** (the meaning half). Boundary cases: a meaning holding a newline or a
@@ -164,7 +164,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
   with what you have").
   Verify: `node --test tests/reference-content.test.ts` green on both cases.
 
-- [ ] 2.3 Group close: `pnpm typecheck` and `pnpm test` green.
+- [x] 2.3 Group close: `pnpm typecheck` and `pnpm test` green.
 
 ## 3. The number rule, the containment and the content builder
 
