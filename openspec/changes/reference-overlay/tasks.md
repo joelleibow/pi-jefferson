@@ -380,7 +380,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
   Then: the budget D3 states (D3). Its failing tests cite D13's height cases.
   Verify: every row of D3's table asserted exactly, not a range.
 
-- [ ] 4.7 **Copying, the queue, and the lifetime after escape.** R9, R11.
+- [x] 4.7 **Copying, the queue, and the lifetime after escape.** R9, R11.
   Failing tests first: **V28** `enter` and `c` copying a variable and a form; **V29** the confirmation
   lasting until the next key; **V30** a refusal's own message and the fixed one for a rejection that
   is not an `Error`; **V31** three quick copies then escape (A and C reach the clipboard, B never
@@ -405,7 +405,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
   one, which `redgreen-derek.md` measured; and V38 is shown catching a mistake by drawing the
   confirmation in `warning` once: V38 goes red; revert.
 
-- [ ] 4.8 Group close: `pnpm typecheck` and `pnpm test` green, with V1 to V39 and W1 to W4 all green.
+- [x] 4.8 Group close: `pnpm typecheck` and `pnpm test` green, with V1 to V39 and W1 to W4 all green.
 
 ## 5. The command, the harness and the overlay's lifetime
 

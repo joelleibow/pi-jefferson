@@ -82,7 +82,7 @@ function tabOf(names: readonly string[], options: { label?: string; source?: str
 function viewAt(options: {
   rows?: number | undefined;
   mode?: "truecolor" | "256color";
-  content?: () => ReferenceContent;
+  content?: (source: string | undefined) => ReferenceContent;
   copy?: (text: string) => Promise<void>;
   requestRender?: () => void;
   close?: () => void;
@@ -618,4 +618,232 @@ test("V27 the body scrolls to keep the highlight, with the hints still above the
   assert.equal(visible(rendered.at(-2)!).trim() !== "", true, "the hints are the line above the bottom edge");
   assert.ok(visible(rendered.at(-2)!).includes("esc close"), "and they are the hints, not a body row");
   assert.ok(visible(rendered.at(-1)!).startsWith("╰"), "the bottom edge is the last line");
+});
+
+// ---- Copying, the queue, and the lifetime after escape (task 4.7) ------------------------------
+
+/** A clipboard whose promises a case settles itself, in the order the view asked. */
+function fakeCopy() {
+  const calls: string[] = [];
+  const pending: Array<{ resolve: () => void; reject: (error: unknown) => void }> = [];
+  return {
+    calls,
+    pending,
+    copy: (text: string): Promise<void> => new Promise<void>((resolve, reject) => {
+      calls.push(text);
+      pending.push({ resolve, reject });
+    }),
+  };
+}
+
+/** Let every queued microtask run, so a settled copy has reached the view. */
+async function flushed(): Promise<void> {
+  await new Promise(resolve => setImmediate(resolve));
+}
+
+/** The row the hints draw: the line above the bottom edge, without its frame. */
+function hintRow(rendered: readonly string[]): string {
+  const row = rendered.at(-2);
+  assert.ok(row !== undefined, "the hints row is drawn");
+  return visible(row).slice(2, -2);
+}
+
+/** A tab of one variable line and one form line, so a copy can be watched on either. */
+const copyTab: readonly Entry[] = [{ line: "$path" }, { line: "$path|relative" }];
+
+test("V28 enter and c copy a variable's name and a form's, as written", async () => {
+  const clipboard = fakeCopy();
+  const view = viewAt({ rows: 12, content: frames({ jefferson: copyTab }, ["jefferson"]), copy: clipboard.copy });
+  view.render(76);
+  view.handleInput("\r");
+  assert.deepEqual(clipboard.calls, ["$path"]);
+  clipboard.pending[0]!.resolve();
+  await flushed();
+  assert.equal(hintRow(view.render(76)).trimEnd(), "copied $path", "the confirmation names what it copied");
+  view.handleInput("j");
+  view.handleInput("c");
+  assert.deepEqual(clipboard.calls, ["$path", "$path|relative"], "a form copies with its `|`");
+  clipboard.pending[1]!.resolve();
+  await flushed();
+  assert.equal(hintRow(view.render(76)).trimEnd(), "copied $path|relative");
+});
+
+test("V29 the confirmation lasts until the next key", async () => {
+  const clipboard = fakeCopy();
+  const view = viewAt({ rows: 12, content: frames({ jefferson: copyTab }, ["jefferson"]), copy: clipboard.copy });
+  view.render(76);
+  view.handleInput("\r");
+  clipboard.pending[0]!.resolve();
+  await flushed();
+  assert.match(hintRow(view.render(76)), /^copied \$path/);
+  view.handleInput("j");
+  assert.equal(hintRow(view.render(76)).trimEnd(), "esc close · j k arrows move · enter copy · tab sources · v variables",
+    "any key clears it");
+  assert.equal(marked(view.render(76)), "$path|relative", "and is handled normally");
+});
+
+test("V30 a refusal shows the clipboard's message, and one fixed message otherwise", async () => {
+  const clipboard = fakeCopy();
+  const view = viewAt({ rows: 12, content: frames({ jefferson: copyTab }, ["jefferson"]), copy: clipboard.copy });
+  view.render(76);
+  view.handleInput("\r");
+  clipboard.pending[0]!.reject(new Error("Clipboard unavailable: no xclip or xsel"));
+  await flushed();
+  assert.equal(hintRow(view.render(76)).trimEnd(), "Clipboard unavailable: no xclip or xsel");
+  view.handleInput("j");
+  view.handleInput("\r");
+  clipboard.pending[1]!.reject("not an error");
+  await flushed();
+  assert.equal(hintRow(view.render(76)).trimEnd(), "copy failed", "one fixed message for a non-Error");
+  assert.equal(marked(view.render(76)), "$path|relative", "the overlay stays open and its table is unchanged");
+});
+
+test("V31 three quick copies then escape: the first and third reach the clipboard", async () => {
+  const clipboard = fakeCopy();
+  let repaints = 0;
+  const three: readonly Entry[] = [{ line: "$a" }, { line: "$b" }, { line: "$c" }];
+  const view = viewAt({
+    rows: 12, content: frames({ jefferson: three }, ["jefferson"]), copy: clipboard.copy,
+    requestRender: () => void (repaints += 1),
+  });
+  view.render(76);
+  view.handleInput("c");
+  view.handleInput("j");
+  view.handleInput("c");
+  view.handleInput("j");
+  view.handleInput("c");
+  assert.deepEqual(clipboard.calls, ["$a"], "one copy runs, and one waits behind it");
+  view.handleInput("\u001b");
+  assert.equal(repaints, 0, "no frame is requested by a key");
+  clipboard.pending[0]!.resolve();
+  await flushed();
+  assert.deepEqual(clipboard.calls, ["$a", "$c"], "the waiting copy starts, and it is the last key's");
+  clipboard.pending[1]!.resolve();
+  await flushed();
+  assert.equal(repaints, 0, "and nothing asks for a frame after escape");
+  assert.deepEqual(clipboard.calls, ["$a", "$c"], "the second name never reaches the clipboard");
+});
+
+test("V32 two quick copies leave the second name in the confirmation", async () => {
+  const clipboard = fakeCopy();
+  const view = viewAt({ rows: 12, content: frames({ jefferson: copyTab }, ["jefferson"]), copy: clipboard.copy });
+  view.render(76);
+  view.handleInput("c");
+  view.handleInput("j");
+  view.handleInput("c");
+  clipboard.pending[0]!.resolve();
+  await flushed();
+  assert.equal(hintRow(view.render(76)).trimEnd(), "copied $path", "the first copy's confirmation, until the next");
+  clipboard.pending[1]!.resolve();
+  await flushed();
+  assert.equal(hintRow(view.render(76)).trimEnd(), "copied $path|relative", "and then the second's");
+});
+
+test("V33 a refused copy still starts the one waiting behind it", async () => {
+  const clipboard = fakeCopy();
+  const view = viewAt({ rows: 12, content: frames({ jefferson: copyTab }, ["jefferson"]), copy: clipboard.copy });
+  view.render(76);
+  view.handleInput("c");
+  view.handleInput("j");
+  view.handleInput("c");
+  clipboard.pending[0]!.reject(new Error("no clipboard"));
+  await flushed();
+  assert.deepEqual(clipboard.calls, ["$path", "$path|relative"]);
+  assert.equal(hintRow(view.render(76)).trimEnd(), "no clipboard");
+});
+
+test("V34 a copy that settles after close requests nothing and throws nothing", async () => {
+  for (const refusal of [new Error("too late"), "too late"]) {
+    const clipboard = fakeCopy();
+    let repaints = 0;
+    let closes = 0;
+    const view = viewAt({
+      rows: 12, content: frames({ jefferson: copyTab }, ["jefferson"]), copy: clipboard.copy,
+      requestRender: () => void (repaints += 1), close: () => void (closes += 1),
+    });
+    view.render(76);
+    view.handleInput("\r");
+    view.handleInput("\u001b");
+    assert.equal(closes, 1, "escape closes the overlay");
+    clipboard.pending[0]!.reject(refusal);
+    await flushed();
+    assert.equal(repaints, 0, "and a refusal after close asks for no frame");
+    assert.equal(marked(view.render(76)), "$path", "and changes nothing it draws");
+  }
+});
+
+test("V35 dispose is idempotent, and escape closes once", () => {
+  let closes = 0;
+  const view = viewAt({ rows: 12, content: frames({ jefferson: copyTab }, ["jefferson"]), close: () => void (closes += 1) });
+  view.render(76);
+  view.handleInput("\u001b");
+  view.handleInput("\u001b");
+  assert.equal(closes, 1, "a second escape calls nothing");
+  view.dispose();
+  view.dispose();
+  view.handleInput("j");
+  assert.equal(closes, 1, "and a key after close is not handled");
+});
+
+test("V36 one content call per render, and none from a key", () => {
+  let calls = 0;
+  const inner = frames({ jefferson: copyTab }, ["jefferson"]);
+  const content = (source: string | undefined): ReferenceContent => {
+    calls += 1;
+    return inner(source);
+  };
+  const view = viewAt({ rows: 12, content });
+  view.render(76);
+  assert.equal(calls, 1);
+  view.handleInput("j");
+  view.handleInput("k");
+  view.handleInput("\t");
+  assert.equal(calls, 1, "a key never reads the store");
+  view.render(76);
+  assert.equal(calls, 2, "and the next frame reads it once");
+});
+
+test("V38 the hints are muted, a confirmation success and a refusal error", async () => {
+  const clipboard = fakeCopy();
+  const view = viewAt({ rows: 12, content: frames({ jefferson: copyTab }, ["jefferson"]), copy: clipboard.copy });
+  const theme = themeFor("truecolor");
+  const hints = view.render(76).at(-2)!;
+  assert.ok(hints.includes(theme.getFgAnsi("muted")), "the hints row is drawn in muted");
+  view.handleInput("\r");
+  clipboard.pending[0]!.resolve();
+  await flushed();
+  const confirmation = view.render(76).at(-2)!;
+  assert.ok(confirmation.includes(theme.getFgAnsi("success")), "a confirmation is drawn in success");
+  view.handleInput("j");
+  view.handleInput("\r");
+  clipboard.pending[1]!.reject(new Error("no clipboard"));
+  await flushed();
+  const refusal = view.render(76).at(-2)!;
+  assert.ok(refusal.includes(theme.getFgAnsi("error")), "a refusal is drawn in error");
+});
+
+test("V39 a copy that settles while open requests exactly one frame", async () => {
+  const clipboard = fakeCopy();
+  let repaints = 0;
+  const view = viewAt({
+    rows: 12, content: frames({ jefferson: copyTab }, ["jefferson"]), copy: clipboard.copy,
+    requestRender: () => void (repaints += 1),
+  });
+  view.render(76);
+  view.handleInput("\r");
+  assert.equal(repaints, 0, "the key itself asks for nothing");
+  clipboard.pending[0]!.resolve();
+  await flushed();
+  assert.equal(repaints, 1, "the settling copy asks for one frame");
+  // Rejecting with an Error, and with a string, asks for one frame each.
+  for (const refusal of [new Error("x"), "y", undefined]) {
+    view.handleInput("j");
+    view.handleInput("\r");
+    assert.equal(repaints, 1);
+    if (refusal === undefined) clipboard.pending.at(-1)!.resolve();
+    else clipboard.pending.at(-1)!.reject(refusal);
+    await flushed();
+    assert.equal(repaints, 2, "each settled copy asks for its own frame");
+    repaints = 1;
+  }
 });
