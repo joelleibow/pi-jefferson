@@ -348,6 +348,8 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/components/variables/variable.ts", ["OWN_EXTENSION", "splitVariableKey", "variableKey"]],
     ["../extensions/jefferson/components/variables/headings.ts", ["HEADINGS"]],
     ["../extensions/jefferson/components/reference/reference-lines.ts", []],
+    ["../extensions/jefferson/components/reference/reference-view.ts", ["createReferenceView"]],
+    ["../extensions/jefferson/components/reference/wordmark.ts", ["WORDMARK_COLUMNS", "WORDMARK_ROWS", "WORDMARK_STOPS"]],
     ["../extensions/jefferson/reference-content.ts", ["referenceContent"]],
     ["../extensions/jefferson/components/variables/compact-count.ts", ["compactCount"]],
     ["../extensions/jefferson/components/variables/messages.ts", ["messagesVariables"]],

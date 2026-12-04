@@ -284,7 +284,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
 
 ## 4. The art, the frame and the keys
 
-- [ ] 4.1 **A theme that renders in either colour mode.**
+- [x] 4.1 **A theme that renders in either colour mode.**
   Failing test first: `tests/fake-theme.ts` gains `themeFor(mode)`, returning pi's real `Theme` over
   two literal records, `FOREGROUNDS` as `as const satisfies Record<ThemeColor, string>` and
   `BACKGROUNDS` as `as const satisfies Record<ThemeBg, string>`, and one case in
@@ -298,7 +298,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
   this helper rather than `fakeTheme()`, which throws on a token it does not list and cannot draw the
   frame.
 
-- [ ] 4.2 **The approved art as a source file, and the fixture it is the expected value of.** R3.
+- [x] 4.2 **The approved art as a source file, and the fixture it is the expected value of.** R3.
   Failing test first: `tests/wordmark.test.ts`'s **W1** — the art file holds six rows, every row
   exactly 72 characters, 72 columns, and three stops. Red: the art's source file does not exist.
   `redgreen-derek.md` **W1**. Boundary cases: the handed-off rows are 28, 70, 72, 72, 72 and 5
@@ -310,7 +310,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
   `cmp openspec/changes/reference-overlay/handoff/wordmark-half.json tests/fixtures/wordmark-half.json`
   prints nothing and exits 0.
 
-- [ ] 4.3 **The frame, the clip inside it, and the art in the header.**
+- [x] 4.3 **The frame, the clip inside it, and the art in the header.**
   Failing tests first: **W2** the header compared character by character and colour by colour with
   `tests/fixtures/wordmark-half.json`; **W3** the three stops' exact codes, with the magenta stop at
   column 29; **W4** the art in 256 colours. In `tests/reference-view.test.ts`, beside them: **V1** the
