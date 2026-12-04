@@ -1,0 +1,14 @@
+schema: marbleization
+created: 2026-12-03
+x-marbleization:
+  working_dir_state: existing_project
+  base_commit: 6fa834d
+  branch: reference-overlay
+  runs:
+    chidi: 626b4a42-e67b-4a8e-b265-25ea63d54f17
+    eleanor: 01b92a37-1fd9-4de9-b74a-f97668428959
+    michael: 25e98235-d251-4462-b13e-d0b3b84df88b
+  gates:
+    council_owner: approved
+    design: approved
+    tasks: approved
