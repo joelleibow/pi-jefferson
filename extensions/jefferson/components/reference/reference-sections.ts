@@ -125,8 +125,7 @@ function rowsPlan(shared: number, facts: SectionFacts): readonly number[] {
   from = grow(from, FROM_MAX);
   draws = grow(draws, DRAWN_COLUMNS);
   format = grow(format, FORMAT_MAX);
-  from = grow(from, FROM_MAX);
-  return [instrument, from, draws, format];
+  return [instrument, from + spare, draws, format];
 }
 
 /** Every section the reference draws, by the key the view holds. */

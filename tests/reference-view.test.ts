@@ -1021,6 +1021,12 @@ test("redgreen S3 Rows' width table, twelve renders for a 17-column longest name
   assert.equal(narrow.format, 0);
 });
 
+test("redgreen validate-R1-1 past the three caps, Rows' spare goes back to From", () => {
+  // Design D6, step 3: once From, Draws and Format hold their caps, every further column is From's.
+  assert.deepEqual(rowsPlanAt(140), { instrument: 19, from: 59, draws: 32, format: 24 });
+  assert.deepEqual(rowsPlanAt(200), { instrument: 19, from: 119, draws: 32, format: 24 });
+});
+
 test("redgreen structural-S5R1-1 Rows' columns come from fixed facts, never from a value or a reason", () => {
   const short = rowsPlanAt(76, () => rowsContent({ draws: "D", from: "J" }));
   const long = rowsPlanAt(76, () => rowsContent({
