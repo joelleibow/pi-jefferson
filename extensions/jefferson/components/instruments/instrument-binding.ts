@@ -184,10 +184,10 @@ export function adaptProvidedVariables(
 ): Readonly<Record<string, InternalVariable>> {
   const adapted: Record<string, InternalVariable> = {};
   for (const [name, declaration] of Object.entries(variables)) {
-    const scope = `variable:${variableKey(extension, name)}`;
+    const scope = variableScope(extension, name);
     const member = declaration as unknown as Record<string, unknown>;
     /** The variable's subject, with the insert that names which member faulted. */
-    const subject = (insert = ""): string => `${extension}'s variable ${name}${insert}`;
+    const subject = (insert = ""): string => `${variableSubject(extension, name)}${insert}`;
 
     /**
      * What one provider call answered: the value, or the fault that answered instead of it. A throw
@@ -330,6 +330,48 @@ export function adaptProvidedVariables(
 }
 
 /**
+ * The one containment rule the outer boundary and the reference share: run what may reach provider
+ * code, and on a throw report it and answer the absent value (design D8).
+ */
+function contained<T>(run: () => T, absent: T, report: () => void): T {
+  try {
+    return run();
+  } catch {
+    report();
+    return absent;
+  }
+}
+
+/** A provider variable's fault scope, which the adapter's guard and the containment both use (D8). */
+function variableScope(extension: string, name: string): string {
+  return `variable:${variableKey(extension, name)}`;
+}
+
+/** The subject sentence a provider variable's fault names, written once for both boundaries (D8). */
+function variableSubject(extension: string, name: string): string {
+  return `${extension}'s variable ${name}`;
+}
+
+/**
+ * One provider variable, read inside the outer boundary: anything provider code throws answers
+ * `absent` and is recorded as that variable's own throw, so a frame keeps drawing its other lines
+ * and the ledger tells the user once (design D8).
+ */
+export function containVariable<T>(
+  extension: string,
+  name: string,
+  record: (fault: Fault) => void,
+  read: () => T,
+  absent: T,
+): T {
+  return contained(read, absent, () => record({
+    scope: variableScope(extension, name),
+    kind: "throw",
+    part: `${variableSubject(extension, name)} threw`,
+  }));
+}
+
+/**
  * The outer boundary around a provided instrument's bound render, for anything the adapter's own
  * guard cannot see. It is scoped to the extensions whose variables the instrument's formats name,
  * never to its own name, so a shipped instrument naming a provider's variable is wrapped too
@@ -347,20 +389,10 @@ export function containProvided(
     fills(readings) {
       // While `fills` runs, the only provider code reached is the number that chooses the state, and
       // the row plans before it renders, so this catch records the sentence the ledger keeps.
-      try {
-        return instrument.fills(readings);
-      } catch {
-        report();
-        return instrument.topLevelFills;
-      }
+      return contained(() => instrument.fills(readings), instrument.topLevelFills, report);
     },
     render(readings, width, theme) {
-      try {
-        return instrument.render(readings, width, theme);
-      } catch {
-        report();
-        return "";
-      }
+      return contained(() => instrument.render(readings, width, theme), "", report);
     },
   };
 }

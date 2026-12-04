@@ -610,6 +610,16 @@ export interface ResolvedFormat {
   readonly expiries: readonly number[];
 }
 
+/**
+ * The number a number modifier reads for one variable: a Boolean is no number, so its reading never
+ * runs, and an answer that is not a finite number is no number either. The one home of the rule, so
+ * `resolveFormat` and the reference's `Number` column cannot drift apart (design D4).
+ */
+export function numberOf(variable: InternalVariable, readings: Readings): number | undefined {
+  const reading = variable.isBoolean?.() === true ? undefined : variable.number?.(readings);
+  return reading === undefined || reading === null || !Number.isFinite(reading) ? undefined : reading;
+}
+
 export function resolveFormat(
   lookup: VariableLookup,
   segments: FormatSegment[],
@@ -670,19 +680,13 @@ export function resolveFormat(
   });
   /**
    * One variable's number, read the first time a piece whose chain writes a number modifier asks for
-   * it: a Boolean answers first and is no number, so its reading never runs, and an answer that is
-   * not a finite number is no number either (design D3, D4).
+   * it, through the one rule the reference's `Number` column also reads (design D3, D4).
    */
   const numbers = new Map<string, number | undefined>();
-  const numberOf = (name: string): number | undefined => {
+  const numberNamed = (name: string): number | undefined => {
     if (numbers.has(name)) return numbers.get(name);
     const answer = lookup(name);
-    let number: number | undefined;
-    if (answer.kind === "known") {
-      const variable = answer.variable;
-      const reading = variable.isBoolean?.() === true ? undefined : variable.number?.(readings);
-      number = reading === undefined || reading === null || !Number.isFinite(reading) ? undefined : reading;
-    }
+    const number = answer.kind === "known" ? numberOf(answer.variable, readings) : undefined;
     numbers.set(name, number);
     return number;
   };
@@ -695,7 +699,7 @@ export function resolveFormat(
     if (segment.kind === "bar" || hidden(index)) return "";
     const spec = numberSpec(segment.modifiers);
     // Literal text carries no number, so a number modifier on it changes nothing (owner-rulings R3).
-    const number = spec === undefined || segment.kind === "literal" ? undefined : numberOf(segment.name);
+    const number = spec === undefined || segment.kind === "literal" ? undefined : numberNamed(segment.name);
     const base = spec === undefined || number === undefined ? arrived[index]! : formatNumber(spec, number, options.locale);
     return segment.modifiers.reduce((piece, modifier) => "mutate" in modifier ? modifier.mutate(piece) : piece, base);
   });

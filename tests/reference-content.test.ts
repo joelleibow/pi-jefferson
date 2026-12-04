@@ -7,7 +7,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { ReadingsView } from "../extensions/jefferson/data/field-value.ts";
-import { adaptProvidedVariables } from "../extensions/jefferson/components/instruments/instrument-binding.ts";
+import {
+  adaptProvidedVariables, containVariable,
+} from "../extensions/jefferson/components/instruments/instrument-binding.ts";
+import { createFaultLedger, type Fault } from "../extensions/jefferson/faults.ts";
 import type { InternalVariable } from "../extensions/jefferson/components/variables/variable.ts";
 import { HEADINGS } from "../extensions/jefferson/components/variables/headings.ts";
 import { modelVariables } from "../extensions/jefferson/components/variables/model.ts";
@@ -22,7 +25,8 @@ import { pathVariables } from "../extensions/jefferson/components/variables/path
 import { branchVariables } from "../extensions/jefferson/components/variables/branch.ts";
 import { statusVariables } from "../extensions/jefferson/components/variables/status.ts";
 import { noticeVariables } from "../extensions/jefferson/components/variables/notice.ts";
-import { collapse } from "../extensions/jefferson/format.ts";
+import { collapse, numberOf } from "../extensions/jefferson/format.ts";
+import type { Readings } from "../extensions/jefferson/data/session-data-store.ts";
 import type { VariableDeclaration } from "../extensions/jefferson/instrument-contract.ts";
 
 /** An adapted provider set, as the listener adapts one at a registration (design D9). */
@@ -113,4 +117,84 @@ test("B2 every one of Jefferson's variables gives a one-line meaning", () => {
   }
   // A meaning with a newline in it would fail the equality, which is what keeps one line per variable.
   assert.notEqual("a\nb", collapse("a\nb").trim());
+});
+
+// ---- The number a number modifier reads: one rule, exported (task 3.1) --------------------------
+
+test("A3 numberOf is the number a number modifier reads, and a Boolean reads as none", () => {
+  // The reference's `Number` column must show the rule the format language applies, so `format.ts`
+  // exports it once and `resolveFormat` calls the same function (design D4; council ruling 7).
+  const readings = {} as Readings;
+  const variable = (number: () => number | null | undefined, isBoolean = false): InternalVariable =>
+    ({ text: () => "x", number, ...(isBoolean ? { isBoolean: () => true } : {}) });
+  assert.equal(numberOf(variable(() => 117986), readings), 117986, "a number is the number");
+  assert.equal(numberOf(variable(() => 0), readings), 0, "zero is a number");
+  assert.equal(numberOf(variable(() => null), readings), undefined, "a null is no number");
+  assert.equal(numberOf(variable(() => undefined), readings), undefined, "an absent reading is none");
+  assert.equal(numberOf(variable(() => Number.NaN), readings), undefined, "a NaN is no number");
+  assert.equal(numberOf(variable(() => Number.POSITIVE_INFINITY), readings), undefined);
+  assert.equal(numberOf(variable(() => Number.NEGATIVE_INFINITY), readings), undefined);
+  assert.equal(numberOf({ text: () => "x" }, readings), undefined, "a variable with no number");
+  // The gate comes before the reading, so a flag that also carries a number reads as none.
+  let read = 0;
+  assert.equal(numberOf(variable(() => { read++; return 5; }, true), readings), undefined);
+  assert.equal(read, 0, "a Boolean's reading never runs");
+  // A composed variable carries no number member at all.
+  const composed: InternalVariable = { composed: { select: () => "busy", values: {}, formats: { busy: "Busy" } } };
+  assert.equal(numberOf(composed, readings), undefined);
+});
+
+// ---- One containment per provider variable (task 3.2) -------------------------------------------
+
+/** Let every queued microtask run, so the ledger's delivery flush has happened. */
+async function settled(): Promise<void> {
+  await new Promise(resolve => setImmediate(resolve));
+}
+
+test("A4 containVariable answers the read, and a throw becomes that variable's own fault", () => {
+  // The reference reads provider variables with no instrument around them, so its own boundary
+  // answers a throw as the adapter's: that line unknown, its fault recorded once (design D8; spec
+  // "A provider's variable is contained inside the reference").
+  const recorded: Fault[] = [];
+  const report = (fault: Fault): void => void recorded.push(fault);
+  assert.equal(containVariable("taiknr", "saved", report, () => "$4.10", ""), "$4.10", "the answer comes back");
+  assert.deepEqual(recorded, [], "a read that answers records nothing");
+  assert.equal(containVariable("taiknr", "saved", report, () => { throw new Error("boom"); }, ""), "",
+    "a throw answers the absent value");
+  assert.deepEqual(recorded, [{
+    scope: "variable:taiknr.saved", kind: "throw", part: "taiknr's variable saved threw",
+  }], "one fault, under the adapter's own scope and sentence");
+  // An answer that is no text at all still comes back as it is: the containment classifies nothing.
+  const answer = { then: undefined };
+  assert.equal(containVariable("taiknr", "saved", report, () => answer, undefined), answer);
+  // A thenable whose `then` getter throws, read inside the read: that is the escape the boundary is
+  // for, and the containment answers absent rather than letting it leave the frame.
+  const escaping = { get then(): never { throw new Error("no then"); } };
+  const absent = { text: undefined };
+  const read = (): typeof absent => ({ text: escaping.then === undefined ? undefined : absent.text });
+  assert.equal(containVariable("taiknr", "saved", report, read, absent), absent);
+  assert.equal(recorded.length, 2, "each throw is one fault");
+});
+
+test("A4 two throws for one variable deliver exactly one notice", async () => {
+  // The ledger dedupes by scope and kind, so a frame that throws twice, or two frames that each
+  // throw, tell the user once (design D8; faults.ts).
+  const ledger = createFaultLedger();
+  const told: string[] = [];
+  ledger.open(message => void told.push(message));
+  for (const pass of [1, 2]) {
+    assert.equal(containVariable("taiknr", "saved", fault => ledger.record(fault),
+      () => { throw new Error(`pass ${pass}`); }, ""), "");
+  }
+  await settled();
+  assert.deepEqual(told, ["pi-jefferson: taiknr's variable saved threw"]);
+});
+
+test("A4 two reads of one variable both answer, and a second variable keeps its own scope", () => {
+  const recorded: Fault[] = [];
+  const report = (fault: Fault): void => void recorded.push(fault);
+  assert.equal(containVariable("taiknr", "saved", report, () => "1", ""), "1");
+  assert.equal(containVariable("taiknr", "saved", report, () => "2", ""), "2", "the same variable reads twice");
+  assert.equal(containVariable("taiknr", "other", report, () => { throw new Error("x"); }, ""), "");
+  assert.deepEqual(recorded.map(fault => fault.scope), ["variable:taiknr.other"]);
 });

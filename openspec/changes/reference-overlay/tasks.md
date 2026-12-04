@@ -168,7 +168,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
 
 ## 3. The number rule, the containment and the content builder
 
-- [ ] 3.1 **One exported rule for the number a number modifier reads.**
+- [x] 3.1 **One exported rule for the number a number modifier reads.**
   Failing test first: a case in `tests/reference-content.test.ts` asserting
   `numberOf(variable, readings)` on a readings object: a numeric variable's number; nothing for a
   Boolean, for `null`, for `undefined`, for `NaN`, for both infinities, and for a composed variable.
@@ -182,7 +182,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
   Verify: the new case green, the suite's existing number-modifier pins green unchanged — they are
   the proof that a user's format still resolves exactly as before.
 
-- [ ] 3.2 **One containment per provider variable, over the shared operation.**
+- [x] 3.2 **One containment per provider variable, over the shared operation.**
   Failing tests first, in `tests/reference-content.test.ts`, in two cases. With a spy as `record`:
   `containVariable` returns what the read answered, and on a throw it answers the absent value and
   records one fault per throw, with the scope `variable:<ext>.<name>`, the kind `throw`, and the

@@ -320,7 +320,10 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/components/row/width-plan.ts", ["planRow"]],
     [
       "../extensions/jefferson/components/instruments/instrument-binding.ts",
-      ["adaptProvidedDeclaration", "adaptProvidedVariables", "containProvided", "describeValue", "instrumentBindings"],
+      [
+        "adaptProvidedDeclaration", "adaptProvidedVariables", "containProvided", "containVariable", "describeValue",
+        "instrumentBindings",
+      ],
     ],
     ["../extensions/jefferson/data/cache-stats.ts", ["computeCacheWaste", "detectCacheMiss"]],
     ["../extensions/jefferson/data/field-value.ts", []],
@@ -331,8 +334,8 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/data/session-data-feed.ts", ["feedSessionData"]],
     ["../extensions/jefferson/data/session-data-store.ts", ["INSTANT_NAMES", "createSessionDataStore"]],
     ["../extensions/jefferson/format.ts",
-      ["collapse", "composeSelected", "foregroundCheck", "inspectFormats", "parseFormat", "parsePlain",
-        "providerNameFault", "resolveFormat", "resolvePlain", "stateFormats", "validateStyle"]],
+      ["collapse", "composeSelected", "foregroundCheck", "inspectFormats", "numberOf", "parseFormat",
+        "parsePlain", "providerNameFault", "resolveFormat", "resolvePlain", "stateFormats", "validateStyle"]],
     ["../extensions/jefferson/faults.ts", ["createFaultLedger"]],
     ["../extensions/jefferson/instrument-contract.ts", []],
     ["../extensions/jefferson/registration.ts", ["createRegistry", "isProvidedName", "normalizeName"]],
