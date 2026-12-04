@@ -160,6 +160,7 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
   let open: SectionKey = "variables";
   const remembered: Record<SectionKey, Remembered> = {
     variables: { source: undefined, highlight: undefined },
+    instruments: { source: undefined, highlight: undefined },
   };
   let scroll = 0;
   /** What the hints row draws instead of the hints: a copy's outcome, until the next key. */
@@ -234,6 +235,20 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
     confirmation = undefined;
     if (matchesKey(data, "escape")) {
       close();
+      return;
+    }
+    // Each section's own letter switches to it: the letter of the section already open changes
+    // nothing, and an uppercase letter matches no key at all (design D10).
+    for (const key of Object.keys(SECTIONS) as SectionKey[]) {
+      if (!matchesKey(data, SECTIONS[key].letter)) continue;
+      if (key === open) return;
+      // The section being left keeps what its record already holds, and the scroll offset resets to
+      // the top. The last frame's navigation lists are emptied, so a key pressed before the next
+      // frame draws the new section changes nothing (design D10).
+      open = key;
+      scroll = 0;
+      sourceNames = [];
+      lineIds = [];
       return;
     }
     if (matchesKey(data, "tab")) {

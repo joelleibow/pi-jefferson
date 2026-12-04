@@ -122,6 +122,10 @@ test("redgreen S1 the section record holds each section's letter, label, sources
   assert.equal(SECTIONS.variables.hasSources, true);
   assert.deepEqual(SECTIONS.variables.headers, ["Variable", "Shows", "Number", "Meaning"]);
   assert.equal(GAP, 2, "every plan counts its columns with one gap");
+  assert.equal(SECTIONS.instruments.letter, "i");
+  assert.equal(SECTIONS.instruments.label, "instruments");
+  assert.equal(SECTIONS.instruments.hasSources, true);
+  assert.deepEqual(SECTIONS.instruments.headers, ["Instrument", "Label", "Format"]);
 });
 
 // ---- The frame, the clip inside it, and the art in the header (task 4.3) ------------------------
@@ -650,6 +654,236 @@ test("redgreen S8 copying a name that carries a control character", async () => 
   const rendered = view.render(76);
   assert.equal(hintRow(rendered).trimEnd(), "copied pom doro", "the confirmation draws it collapsed");
   for (const line of rendered) assert.equal(visible(line).includes("\n"), false, "no line carries a newline");
+});
+
+
+// ---- Instruments in the view: its plan, its letter and what each section remembers (task 7.3) ----
+
+/** One hand-built Instruments tab, so a case reads the frame rather than the builder. */
+function instrumentsContent(names: readonly string[]): ReferenceContent {
+  return {
+    sources: [{ name: "jefferson", label: "Jefferson" }],
+    tab: {
+      source: "jefferson", label: "Jefferson", sentence: undefined, lead: undefined,
+      lines: names.map(name => ({
+        kind: "line" as const, id: name, name, shownName: name,
+        texts: [name, "Model:", "$provider/$model"],
+      })),
+    },
+  };
+}
+
+/** Jefferson's twelve bare names, whose longest is `thinking`: D8's table is drawn from them. */
+const shippedNames = ["blank", "spacer", "model", "thinking", "path", "context", "tokens", "cost", "branch",
+  "session", "status", "notice"] as const;
+
+/** The widths an Instruments render drew, measured from where its header's labels land. */
+function instrumentsPlanAt(width: number): { instrument: number; label: number; format: number } {
+  const content = (): ReferenceContent => instrumentsContent(shippedNames);
+  const view = viewAt({ rows: 12, content });
+  view.render(width);
+  view.handleInput("i");
+  const rendered = view.render(width);
+  const header = rendered.find(line => visible(line).includes("Instrument"));
+  assert.ok(header !== undefined, `${width}: the header row is drawn`);
+  const text = visible(header).slice(2, -2);
+  const inner = width - 4;
+  const instrument = text.indexOf("Instrument");
+  const label = text.indexOf("Label");
+  const format = text.indexOf("Format");
+  const next = label !== -1 ? label : format !== -1 ? format : inner;
+  return {
+    instrument: next - instrument,
+    label: label === -1 ? 0 : (format !== -1 ? format : inner) - label,
+    format: format === -1 ? 0 : inner - format,
+  };
+}
+
+test("redgreen S2 Instruments' width table, measured row by row off the drawn header", () => {
+  // D8's own arithmetic: the name gives way last, `Label` gives way first, and the label's gate is
+  // `a >= 28` — the width the design's table reproduces, not `a >= 44`.
+  assert.deepEqual(instrumentsPlanAt(120), { instrument: 12, label: 24, format: 78 });
+  assert.deepEqual(instrumentsPlanAt(76), { instrument: 12, label: 24, format: 34 });
+  assert.deepEqual(instrumentsPlanAt(46), { instrument: 12, label: 8, format: 20 });
+  assert.deepEqual(instrumentsPlanAt(45), { instrument: 12, label: 0, format: 27 });
+  assert.deepEqual(instrumentsPlanAt(38), { instrument: 12, label: 0, format: 20 });
+  const narrow = instrumentsPlanAt(37);
+  assert.equal(narrow.label, 0, "at 37 only the name shows");
+  assert.equal(narrow.format, 0);
+  // The name column holds the longest name whole, and a format wider than its column clips.
+  const view = viewAt({ rows: 12, content: () => instrumentsContent(["thinking"]) });
+  view.render(76);
+  view.handleInput("i");
+  const row = view.render(76).find(line => visible(line).includes("thinking"));
+  assert.ok(row !== undefined);
+  assert.ok(visible(row).includes("$provider/$model"), "a 15-column format shows whole in 34 columns");
+});
+
+test("redgreen S5 pressing i opens Instruments, i again changes nothing, and I does nothing", () => {
+  const view = viewAt({ rows: 12, content: (section) => section === "instruments"
+    ? instrumentsContent(["model"])
+    : probeContent({ name: "$model" }) });
+  view.render(76);
+  assert.equal(visible(view.render(76)[3]!).includes("Variable"), true, "the overlay opens on Variables");
+  view.handleInput("i");
+  const instruments = view.render(76);
+  assert.equal(visible(instruments[3]!).includes("Instrument"), true, "the header is Instruments'");
+  assert.equal(visible(instruments[3]!).includes("Variable"), false);
+  view.handleInput("i");
+  assert.deepEqual(view.render(76), instruments, "the letter of the section already open changes nothing");
+  view.handleInput("I");
+  assert.deepEqual(view.render(76), instruments, "an uppercase letter does nothing");
+});
+
+test("redgreen S7 each section remembers its tab and its line, and a switch does not carry the offset", () => {
+  // Two sections, each with its own sources, so switching can restore what it must and leave no
+  // scroll offset behind it (design D10).
+  const content = (section: SectionKey, source: string | undefined): ReferenceContent => {
+    if (section === "instruments") {
+      const chosen = source === "taiknr" ? "taiknr" : "jefferson";
+      return {
+        sources: [{ name: "jefferson", label: "Jefferson" }, { name: "taiknr", label: "taiknr" }],
+        tab: {
+          source: chosen, label: chosen, sentence: undefined, lead: undefined,
+          lines: [
+            { kind: "heading" as const, text: "Model" },
+            ...[chosen === "taiknr" ? "taiknr.savings" : "model", "thinking", "path"].map(name => ({
+              kind: "line" as const, id: name, name, shownName: name, texts: [name, "", ""],
+            })),
+          ],
+        },
+      };
+    }
+    return frames({ jefferson: longTab(20), taiknr: [{ line: "$taiknr.saved" }] }, ["jefferson", "taiknr"])(
+      section, source);
+  };
+  const view = viewAt({ rows: 10, content });
+  view.render(76);
+  // The first visit to Instruments opens on its first tab and its first selectable line.
+  view.handleInput("i");
+  assert.equal(marked(view.render(76)), "model");
+  // Move the tab and the line, then leave and come back: both are restored.
+  view.handleInput("\t");
+  view.handleInput("j");
+  assert.equal(marked(view.render(76)), "thinking");
+  view.handleInput("v");
+  view.render(76);
+  view.handleInput("i");
+  const restored = view.render(76);
+  assert.equal(marked(restored), "thinking", "Instruments is left on the line it was left on");
+  assert.ok(visible(restored.find(line => visible(line).includes(" · ")) ?? "").includes("taiknr"),
+    "and on the tab it was left on: taiknr is the tab in view");
+  // A switch does not carry the offset: with Variables scrolled deep, Instruments draws its own top.
+  view.handleInput("v");
+  view.render(76);
+  for (let step = 0; step < 6; step++) view.handleInput("j");
+  assert.equal(marked(view.render(76)), "$v6", "Variables scrolled with its highlight");
+  view.handleInput("i");
+  const instruments = view.render(76);
+  assert.equal(visible(instruments[4]!).includes("Model"), true,
+    "the body starts at Instruments' first row, not at the offset Variables was scrolled to");
+  // A remembered identity that is gone falls back to the first selectable line.
+  view.handleInput("v");
+  view.render(76);
+  assert.equal(marked(view.render(76)), "$v6", "the highlight is remembered");
+  view.handleInput("k");
+  view.handleInput("k");
+  assert.equal(marked(view.render(76)), "$v4");
+});
+
+test("redgreen readiness-R3-3 Instruments' tab strip is read live, and a tab steps to the new source", () => {
+  // A registration while Instruments is open appears on the next frame, as Variables' does (D10).
+  let order: string[] = ["jefferson"];
+  const content = (section: SectionKey, source: string | undefined): ReferenceContent =>
+    section === "instruments" ? frames({ jefferson: [{ line: "model" }], taiknr: [{ line: "taiknr.savings" }] }, order)(section, source)
+      : frames({ jefferson: [{ line: "$model" }] }, ["jefferson"])(section, source);
+  const view = viewAt({ rows: 12, content });
+  view.render(76);
+  view.handleInput("i");
+  const before = view.render(76);
+  const strip = (rendered: readonly string[]): string =>
+    visible(rendered.find(line => visible(line).includes("Jefferson")) ?? "").slice(2, -2).trimEnd();
+  assert.equal(strip(before), "Jefferson", "one tab, drawn in the strip");
+  order = ["jefferson", "taiknr"];
+  const after = view.render(76);
+  assert.equal(strip(after), "Jefferson · taiknr", "its tab appears on the next frame");
+  assert.ok(visible(after.find(line => visible(line).includes("Jefferson · taiknr"))!).includes("taiknr"),
+    "on the row that carries the Jefferson label");
+  view.handleInput("\t");
+  assert.equal(marked(view.render(76)), "taiknr.savings", "and a tab press reaches it");
+});
+
+test("redgreen readiness-R1-7 tab and shift+tab cycle Instruments' sources in order", () => {
+  const order = ["jefferson", "jefferson.custom", "taiknr", "other"];
+  const tabs = {
+    jefferson: [{ line: "model" }],
+    "jefferson.custom": [{ line: "pomodoro" }],
+    taiknr: [{ line: "taiknr.savings" }],
+    other: [{ line: "other.x" }],
+  };
+  const content = frames(tabs, order);
+  const view = viewAt({ rows: 12, content });
+  view.render(76);
+  view.handleInput("i");
+  const strip = (): string => {
+    const rendered = view.render(76);
+    const row = rendered.find(line => visible(line).includes("Jefferson ·"));
+    return visible(row ?? "").slice(2, -2).trimEnd();
+  };
+  assert.equal(marked(view.render(76)), "model");
+  view.handleInput("\t");
+  assert.equal(marked(view.render(76)), "pomodoro", "the file's own tab follows Jefferson's");
+  assert.ok(strip().includes("Configuration") || strip().includes("jefferson.custom"));
+  view.handleInput("\t");
+  assert.equal(marked(view.render(76)), "taiknr.savings");
+  view.handleInput("\t");
+  assert.equal(marked(view.render(76)), "other.x");
+  view.handleInput("\t");
+  assert.equal(marked(view.render(76)), "model", "tab wraps back to Jefferson");
+  view.handleInput("\u001b[Z");
+  assert.equal(marked(view.render(76)), "other.x", "and shift+tab walks back");
+});
+
+test("redgreen readiness-R5-2 a key pressed before the next frame cannot act on the last section's lists", () => {
+  // pi runs every key of one input chunk before it renders, so a `tab` in the same chunk as `i` must
+  // not step through the previous section's sources (design D10).
+  const content = (section: SectionKey, source: string | undefined): ReferenceContent => {
+    if (section === "instruments") {
+      const chosen = source === "taiknr" ? "taiknr" : "jefferson";
+      return {
+        sources: [{ name: "jefferson", label: "Jefferson" },
+          { name: "jefferson.custom", label: "Configuration" }, { name: "taiknr", label: "taiknr" }],
+        tab: {
+          source: chosen, label: chosen, sentence: undefined, lead: undefined,
+          lines: [chosen === "taiknr" ? "taiknr.savings" : "model", "thinking"].map(name => ({
+            kind: "line" as const, id: name, name, shownName: name, texts: [name, "", ""],
+          })),
+        },
+      };
+    }
+    return {
+      sources: [{ name: "jefferson", label: "Jefferson" }, { name: "taiknr", label: "taiknr" }],
+      tab: {
+        source: "jefferson", label: "Jefferson", sentence: undefined, lead: undefined,
+        lines: ["$a", "$b"].map(name => ({
+          kind: "line" as const, id: name, name, shownName: name, texts: [name, "", "", ""],
+        })),
+      },
+    };
+  };
+  const view = viewAt({ rows: 12, content });
+  view.render(76);
+  view.handleInput("i");
+  view.handleInput("\t");
+  view.handleInput("j");
+  const drawn = view.render(76);
+  assert.equal(marked(drawn), "model", "Instruments' first line, not taiknr's tab");
+  // The tab strip marks Jefferson as the tab in view, so neither key changed the source.
+  const strip = drawn.find(line => visible(line).includes("Jefferson ·"));
+  assert.ok(strip !== undefined);
+  const accent = themeFor("truecolor").getFgAnsi("accent");
+  assert.equal(strip.includes(`${accent}Jefferson`), true, "Jefferson wears the accent");
+  assert.equal(strip.includes(`${accent}taiknr`), false, "and taiknr does not");
 });
 
 // ---- The height budget (task 4.6) ---------------------------------------------------------------

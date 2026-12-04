@@ -30,12 +30,14 @@ import {
 } from "../extensions/jefferson/components/variables/variable.ts";
 import type { ReadingsView } from "../extensions/jefferson/data/field-value.ts";
 import { createProviderFields } from "../extensions/jefferson/data/provider-fields.ts";
+import { FOUNDATIONAL_OPTIONS } from "../extensions/jefferson/components/instruments/instrument.ts";
 import { INSTANT_NAMES, type Instants, type Readings } from "../extensions/jefferson/data/session-data-store.ts";
 import { createFaultLedger, type Fault } from "../extensions/jefferson/faults.ts";
 import { collapse, numberOf } from "../extensions/jefferson/format.ts";
 import type { VariableDeclaration } from "../extensions/jefferson/instrument-contract.ts";
+import type { Configuration } from "../extensions/jefferson/configuration.ts";
 import { referenceContent, type ReferenceInputs } from "../extensions/jefferson/reference-content.ts";
-import { createRegistry, type Registry, type VariableSet } from "../extensions/jefferson/registration.ts";
+import { createRegistry, writtenName, type Registry, type VariableSet } from "../extensions/jefferson/registration.ts";
 import { createRegistrationListener } from "../extensions/jefferson/registration-listener.ts";
 import { SHIPPED } from "../extensions/jefferson/shipped.ts";
 import { readThroughSource } from "./configuration-source.ts";
@@ -260,6 +262,18 @@ function registryOf(...sets: VariableSet[]): Registry {
  */
 function inputsOf(sample: Readings, registry: Registry, record: (fault: Fault) => void = () => {}): ReferenceInputs {
   return { sample, registry, configuration: readThroughSource(undefined).configuration, theme: fakeTheme(), record };
+}
+
+/**
+ * One frame's inputs from a file-backed read: the read's own registry and configuration, so a
+ * registration accepted after it reaches the read's joins (design D2, D12).
+ */
+function inputsFrom(
+  read: { configuration: Configuration; registry: Registry },
+  sample: Readings = live,
+  record: (fault: Fault) => void = () => {},
+): ReferenceInputs {
+  return { sample, registry: read.registry, configuration: read.configuration, theme: fakeTheme(), record };
 }
 
 /** One registration through the bus, and the registry it left behind (design D9). */
@@ -676,6 +690,144 @@ test("redgreen E11 the seam builds the section it is asked for", () => {
     "the asked-for source's own lines");
   // A source that names none of what the section holds falls back to its first.
   assert.equal(referenceContent(inputs, "variables", "vanished").tab.source, OWN_EXTENSION);
+});
+
+
+// ---- The Instruments section: one table per source (design D8, D14) ----------------------------
+
+/** One provider declaration for these cases: a name, the label it gives, and the format it draws. */
+function provided(name: string, extra: { label?: string; format?: string } = {}) {
+  return {
+    name,
+    defaultFormat: extra.format ?? "$contextPercent",
+    ...(extra.label === undefined ? {} : { defaultLabel: extra.label }),
+    options: FOUNDATIONAL_OPTIONS,
+  };
+}
+
+test("redgreen E1 Jefferson's Instruments tab lists each shipped instrument by the name a row writes", () => {
+  // The name is what the line copies and what a row writes: a shipped instrument's bare name, never
+  // its registered one, with the declaration's own label and format (design D8, D14).
+  const content = referenceContent(inputsOf(live, registryOf(...own)), "instruments", undefined);
+  assert.equal(content.tab.source, OWN_EXTENSION);
+  assert.equal(content.tab.label, "Jefferson");
+  assert.equal(content.tab.sentence, undefined, "Jefferson's tab needs no sentence");
+  assert.equal(content.tab.lead, undefined, "its tab strip's row draws the labels");
+  assert.deepEqual(content.sources.map(one => one.label), ["Jefferson"]);
+  const lines = drawn(content);
+  assert.deepEqual(lines.map(line => line.name), SHIPPED.instruments.map(one => writtenName(one.name)));
+  for (const [index, declaration] of SHIPPED.instruments.entries()) {
+    const line = lines[index]!;
+    assert.equal(line.texts[0], line.shownName, "the column and the copy confirmation draw one string");
+    assert.equal(line.texts[1], declaration.defaultLabel ?? "", `${line.name}'s label`);
+    assert.equal(line.texts[2], declaration.defaultFormat, `${line.name}'s format`);
+  }
+  assert.equal(lines[0]?.name, "blank", "a shipped instrument is listed by its bare name");
+});
+
+test("redgreen E2 the file's own tab is held by jefferson.custom, labelled Configuration", () => {
+  // The tab reads the read that installed the footer and never the registry, lists each definition's
+  // bare key, and leaves the label column blank because a definition carries no label (D14, D2).
+  const read = readThroughSource({ instruments: { pomodoro: { format: "  $contextPercent\t" } } });
+  const content = referenceContent(inputsFrom(read), "instruments", "jefferson.custom");
+  assert.equal(content.tab.source, "jefferson.custom");
+  assert.equal(content.tab.label, "Configuration");
+  assert.deepEqual(content.sources.map(one => one.name), [OWN_EXTENSION, "jefferson.custom"]);
+  const lines = drawn(content);
+  assert.deepEqual(lines.map(line => line.name), ["pomodoro"], "the bare key, which a row writes");
+  assert.equal(lines[0]?.texts[1], "", "a definition carries no label");
+  // The read keeps the text exactly as written; the line draws it through the one plain-text helper,
+  // which collapses and trims it, so the tab and the leading spaces do not reach the terminal (D9).
+  assert.equal(read.configuration.definitions[0]?.format, "  $contextPercent\t", "the read's own fact");
+  assert.equal(lines[0]?.texts[2], "$contextPercent", "and the drawn cell is the plain form of it");
+});
+
+test("redgreen E3 an extension's tab carries its registered name and lists <ext>.<name>", () => {
+  // Jefferson's, then the file's own, then each extension that registered an instrument, in the order
+  // the extensions first registered; an extension with no declaration gets no tab (design D14).
+  const read = readThroughSource({ instruments: { pomodoro: { format: "$contextPercent" } } }, {
+    before: registry => {
+      registry.accept("taiknr", { saved: { text: () => "$4.10" } }, [provided("taiknr.savings")]);
+      registry.accept("quiet", { other: { text: () => "x" } }, []);
+    },
+  });
+  const content = referenceContent(inputsFrom(read), "instruments", undefined);
+  assert.deepEqual(content.sources.map(one => one.label), ["Jefferson", "Configuration", "taiknr"]);
+  const extension = referenceContent(inputsFrom(read), "instruments", "taiknr");
+  assert.equal(extension.tab.label, "taiknr");
+  assert.deepEqual(drawn(extension).map(line => line.name), ["taiknr.savings"]);
+  assert.equal(extension.tab.sentence, undefined, "an extension's tab needs no sentence: the label names it");
+  // An extension that registered variables and no instrument has no tab.
+  assert.equal(content.sources.some(one => one.name === "quiet"), false);
+});
+
+test("redgreen E4 an extension spelled like the file tab's label is a tab of its own", () => {
+  // The file's tab is held by a key containing a dot, which no registration can take, so the label
+  // standing there changes nothing (design D14; spec "An extension named like the file tab's label").
+  const read = readThroughSource({ instruments: { pomodoro: { format: "$contextPercent" } } }, {
+    before: registry => registry.accept("Configuration", {}, [provided("Configuration.widget")]),
+  });
+  const extension = referenceContent(inputsFrom(read), "instruments", "Configuration");
+  assert.deepEqual(drawn(extension).map(line => line.name), ["Configuration.widget"]);
+  const file = referenceContent(inputsFrom(read), "instruments", "jefferson.custom");
+  assert.deepEqual(drawn(file).map(line => line.name), ["pomodoro"], "neither stands in for the other");
+  assert.deepEqual(extension.sources.map(one => one.name),
+    [OWN_EXTENSION, "jefferson.custom", "Configuration"], "both tabs are offered");
+});
+
+test("redgreen structural-S5R1-3 an OSC 52 sequence in a default label and format draws as spaces", () => {
+  // A provider's declaration is text at the trust edge: one line, its control characters collapsed,
+  // so nothing a terminal would interpret reaches the tab (design D8, D9; part 1's risk row).
+  const read = readThroughSource(undefined, {
+    before: registry => registry.accept("taiknr", {}, [{
+      name: "taiknr.evil",
+      defaultFormat: "\u001b]52;c;ZXZpbA==\u0007",
+      defaultLabel: "a\u0007b\u001b]52;c;ZXZpbA==\u0007",
+      options: FOUNDATIONAL_OPTIONS,
+    }]),
+  });
+  const line = drawn(referenceContent(inputsFrom(read), "instruments", "taiknr"))[0];
+  assert.ok(line, "the line is drawn");
+  for (const text of line.texts) assert.equal(/[\u0000-\u001f\u007f-\u009f]/.test(text), false, JSON.stringify(text));
+  assert.equal(line.texts[1], "a b ]52;c;ZXZpbA==", "a space where each control character was, trimmed at the edges");
+  assert.equal(line.texts[2], "]52;c;ZXZpbA==");
+});
+
+test("redgreen readiness-R1-7 Instruments on a rejected file lists no definition", () => {
+  // A rejected file installs the default row and no definition, so the file's own tab is not offered
+  // and every section still answers (design D2, D14).
+  const read = readThroughSource({ instruments: { pomodoro: { format: "$contextPercent" } }, rows: "not a list" });
+  assert.equal(read.configuration.file.kind, "rejected");
+  const instruments = referenceContent(inputsFrom(read), "instruments", undefined);
+  assert.equal(instruments.sources.some(one => one.name === "jefferson.custom"), false);
+  assert.equal(instruments.tab.source, OWN_EXTENSION, "Instruments opens on Jefferson's tab");
+  assert.ok(drawn(instruments).length > 0, "and lists what Jefferson ships");
+  assert.ok(drawn(referenceContent(inputsFrom(read), "variables", undefined)).length > 0,
+    "Variables still returns content");
+});
+
+test("redgreen readiness-R1-7 Instruments with no file opens on Jefferson's tab", () => {
+  const read = readThroughSource(undefined);
+  const content = referenceContent(inputsFrom(read), "instruments", undefined);
+  assert.equal(content.sources[0]?.name, OWN_EXTENSION);
+  assert.equal(content.sources.some(one => one.name === "jefferson.custom"), false, "the file's own tab is not offered");
+  assert.equal(content.tab.source, OWN_EXTENSION);
+});
+
+test("redgreen E11 two sections are each built by their own builder", () => {
+  // One content function, two sections: the seam looks the key up in the builders' record, so a
+  // section's content is its own and never another's (design D1).
+  const read = readThroughSource({ instruments: { pomodoro: { format: "$contextPercent" } } });
+  const inputs = inputsFrom(read);
+  const variables = referenceContent(inputs, "variables", undefined);
+  const instruments = referenceContent(inputs, "instruments", undefined);
+  assert.equal(variables.tab.source, OWN_EXTENSION);
+  assert.ok(variables.tab.lines.some(line => line.kind === "heading"), "Variables gathers its lines under headings");
+  assert.equal(instruments.tab.source, OWN_EXTENSION);
+  assert.equal(instruments.tab.lines.some(line => line.kind === "heading"), false, "Instruments draws no heading");
+  assert.deepEqual(instruments.tab.lines.filter(line => line.kind === "line").slice(0, 1).map(line => line.texts[0]),
+    ["blank"], "and lists the shipped names");
+  assert.deepEqual(instruments.sources.map(one => one.name), [OWN_EXTENSION, "jefferson.custom"]);
 });
 
 // ---- One spelling for a path under home (design D13) --------------------------------------------

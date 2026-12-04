@@ -791,7 +791,7 @@ anything that imports them.
 
 ### 7.1 `SectionKey` and `SECTIONS.instruments` with D8's rule
 
-- [ ] 7.1 Failing test first: `redgreen S1` (`instruments` entry) in `tests/reference-view.test.ts` —
+- [x] 7.1 Failing test first: `redgreen S1` (`instruments` entry) in `tests/reference-view.test.ts` —
   `letter: "i"`, `label: "instruments"`, `hasSources: true`, `headers: ["Instrument", "Label",
   "Format"]`. Boundary: `none`; D8's edges are `redgreen S2` in 7.3. Red inside this group: `SECTIONS.instruments` is `undefined`. Then add `"instruments"`
   to `SectionKey` in `extensions/jefferson/components/reference/reference-lines.ts`, and add the
@@ -804,7 +804,7 @@ anything that imports them.
 
 ### 7.2 `reference-instruments.ts` and the `"instruments"` builder-record entry
 
-- [ ] 7.2 Failing test first in `tests/reference-content.test.ts` and `tests/jefferson.test.ts`:
+- [x] 7.2 Failing test first in `tests/reference-content.test.ts` and `tests/jefferson.test.ts`:
   `redgreen E1`–`E4` (E1: Jefferson's tab lists bare shipped names, default label and default format,
   `texts[0] === shownName`, no `lead` and no `sentence`; E2: the file's own tab held by
   `jefferson.custom`, labelled `Configuration`, bare key with blank label and format as written; E3:
@@ -854,7 +854,7 @@ anything that imports them.
 
 ### 7.3 Instruments in the view: width table, `i` key, memory with offset reset and tab cycling
 
-- [ ] 7.3 Failing test first in `tests/reference-view.test.ts`:
+- [x] 7.3 Failing test first in `tests/reference-view.test.ts`:
   - `redgreen S2`: Instruments' width table measured row by row off the drawn header (120 →
     `[12,24,78]`, 76 → `[12,24,34]`, 46 → `[12,8,20]`, 45 → `[12,0,27]`, 38 → `[12,0,20]`, and at
     37 only the name; boundary gate `a ≥ 28` for `Label = min(24, a − 20)`, not `a ≥ 44`, where S2
@@ -899,7 +899,7 @@ anything that imports them.
   reset), `redgreen readiness-R3-3`,
   `redgreen readiness-R1-7 tab and shift+tab cycle Instruments' sources in order` and
   `redgreen readiness-R5-2` green.
-- [ ] 7.4 Group gate: `pnpm typecheck` and `pnpm test` green.
+- [x] 7.4 Group gate: `pnpm typecheck` and `pnpm test` green.
 
 ## 8. Rows
 

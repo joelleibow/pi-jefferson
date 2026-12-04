@@ -16,6 +16,7 @@ import type { Configuration } from "./configuration.ts";
 import type { Readings } from "./data/session-data-store.ts";
 import type { Fault } from "./faults.ts";
 import type { Registry } from "./registration.ts";
+import { instrumentsTab } from "./reference-instruments.ts";
 import { variablesTab } from "./reference-variables.ts";
 
 /**
@@ -37,6 +38,7 @@ export type SectionBuilder = (inputs: ReferenceInputs, source: string | undefine
 /** One builder per section, in a record the compiler keeps in step with `SectionKey` (design D1). */
 const BUILDERS: Readonly<Record<SectionKey, SectionBuilder>> = {
   variables: variablesTab,
+  instruments: instrumentsTab,
 };
 
 /** The reference's content for one frame: the section asked for, built by that section's builder. */
