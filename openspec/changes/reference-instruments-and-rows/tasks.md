@@ -479,7 +479,7 @@ moving while a turn streams on his machine. Task 11.1.
   rows of six (nothing marked not drawn); for no file, a file holding `{`, a rejected file and an
   accepted file placing no `rows`, each of the ten placements' `holder` is `assert.equal` to
   `rows[0].cells[n].holder`, the object and not its `current`, as Q1 asserts for the document path.
-  Then declare `Placement` with `{ row, position, written, full, align, holder }`, with
+  Then declare `Placement` with `{ row, position, written, full, holder }`, with
   `holder: { readonly current: DrawnInstrument } | undefined`, required and `undefined` past a
   row's tenth (design D2, D4); `placements: readonly Placement[]` in row order and then the row's
   order, entries past each row's tenth included with no holder; the default row's ten written
@@ -554,7 +554,7 @@ moving while a turn streams on his machine. Task 11.1.
 ### 4.1 The rule, its two sentences and its two completion predicates
 
 - [x] 4.1 First add to `tests/configuration-source.ts`: `export function readThroughSource(written:
-  unknown, options: { before?: (registry: Registry) => void; directory?: string; theme?: Theme } =
+  unknown, options: { before?: (registry: Registry) => void; directory?: string } =
   {}): { configuration: Configuration; registry: Registry; reported: Fault[]; expired: number[]; path:
   string }`. It:
   - writes `pi-jefferson.json` in a fresh `mkdtempSync` directory, inside the `directory`
@@ -562,7 +562,7 @@ moving while a turn streams on his machine. Task 11.1.
   - writes the file raw when `written` is a string, as `JSON.stringify(written)` otherwise, and not
     at all when `undefined`;
   - builds `configurationSource({ agentPath, projectPath: <missing>, projectTrusted: false, theme:
-    options.theme ?? fakeTheme() })`;
+    fakeTheme() })`;
   - runs `before` against that bundle's registry, then reads with `readConfiguration(bundle.source)`;
   - returns the read beside that registry, `reported` and `expired`.
   A registration accepted into the returned registry after the read reaches the read's joins,

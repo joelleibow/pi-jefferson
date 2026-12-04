@@ -262,7 +262,7 @@ extensions/jefferson/"), keeping where builders sit and naming the configuration
   `contextTokens`; the overlay opens, `r` is pressed, the frame renders, and `jefferson:update` carries
   a new value; and one repaint is requested while the next render's `model` line draws the new value
   with no key pressed), `tests/configuration-source.ts` (exports `readThroughSource(written, { before,
-  directory, theme })`, which writes `pi-jefferson.json` in a fresh temporary directory, runs `before`
+  directory })`, which writes `pi-jefferson.json` in a fresh temporary directory, runs `before`
   on `configurationSource`'s registry, and returns the read beside that registry with `reported`,
   `expired` and `path`; it is the fixture for `tests/placement.test.ts` and for every file-backed
   Instruments and Rows case), `tests/wordmark.test.ts` (its `header()` tab literal gains `lead:
@@ -388,11 +388,11 @@ it.
 **Decision.** `Configuration` gains four fields and keeps the rest:
 
 - `placements: readonly Placement[]`, one per instrument a row writes, in row order and then in the
-  row's order, the entries past each row's tenth included: `{ row, position, written, full, align,
-  holder }`. `row` and `position` count from 1 as the warning counts them; `written` is the name as the
-  row wrote it; `full` is the name the registry and the definitions are keyed by; `align` is where the
-  row put it; `holder` is a required member typed `{ readonly current: DrawnInstrument } | undefined`,
-  holding the very holder object its cell holds — a reference to that same object, so the join's write
+  row's order, the entries past each row's tenth included: `{ row, position, written, full, holder }`.
+  `row` and `position` count from 1 as the warning counts them; `written` is the name as the row
+  wrote it; `full` is the name the registry and the definitions are keyed by; `holder` is a required
+  member typed `{ readonly current: DrawnInstrument } | undefined`, holding the very holder object its
+  cell holds — a reference to that same object, so the join's write
   through the read's `holders` map reaches it, and Rows only reads it (D4). A placement is past the tenth
   when it comes after its own row's tenth instrument: `MAX_CELLS` is counted per row, as `normalizeRow`
   counts that row's cells (`configuration.ts:769`), so the member holds a holder for each of a row's first

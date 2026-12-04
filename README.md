@@ -16,7 +16,13 @@ Pre-1.0. A configuration file written for an earlier version can be rejected, an
 pi install npm:pi-jefferson
 ```
 
-Then run `/jefferson`. It opens a reference over the transcript: Jefferson's own variables first, gathered under headings, each with the text it shows now, the number behind it and a one-line meaning, and then one tab for each extension that provides variables. `j`, `k` and the arrows move, `enter` or `c` copies the name you are on, `tab` and `shift+tab` switch source, and `esc` closes. With no footer installed, it says that instead.
+Then run `/jefferson`. It opens a reference overlay over the transcript with a menu bar for three sections:
+
+- **Variables (`v`)** — opens first: Jefferson's own variables gathered under headings, then one tab for each extension that provides variables, showing each name, its live text, its number and a one-line meaning.
+- **Instruments (`i`)** — one tab for Jefferson's shipped instruments, one (`Configuration`) for instruments your configuration file defines, and one for each extension that provides instruments, showing the name you write in a row, its default label and its default format.
+- **Rows (`r`)** — one page showing which configuration file (or default row) feeds the footer, then each row (`Row 1`, `Row 2`, …) and every instrument it places: the name as written, where it comes from (or why it renders `blank`), what it draws now (or `not drawn` past a row's tenth instrument), and the format in force.
+
+`v`, `i` and `r` switch section (each remembers its tab and highlight), `j`, `k` and the arrows move, `enter` or `c` copies the highlighted name, `tab` and `shift+tab` switch source in Variables and Instruments, and `esc` closes. With no footer installed, `/jefferson` says that instead.
 
 ## Configure
 
