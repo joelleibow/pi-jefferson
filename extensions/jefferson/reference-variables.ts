@@ -8,7 +8,7 @@
  */
 import { containVariable } from "./components/instruments/instrument-binding.ts";
 import type {
-  ReferenceContent, ReferenceHeading, ReferenceLine, ReferenceSource, ReferenceTab,
+  ReferenceHeading, ReferenceLine, ReferenceSource, ReferenceTab,
 } from "./components/reference/reference-lines.ts";
 import { OWN_EXTENSION, variableKey, type InternalVariable } from "./components/variables/variable.ts";
 import type { Readings } from "./data/session-data-store.ts";
@@ -16,7 +16,7 @@ import type { Fault } from "./faults.ts";
 import { composeSelected, numberOf, parsePlain, plainText, type FormatSegment } from "./format.ts";
 import type { ComposedSet } from "./instrument-contract.ts";
 import { sourceLabel, type VariableSet } from "./registration.ts";
-import type { ReferenceInputs, SectionBuilder } from "./reference-content.ts";
+import type { SectionBuilder } from "./reference-content.ts";
 
 /** What the view writes where a value is unknown: nothing at all, never a placeholder. */
 const NOTHING = "";

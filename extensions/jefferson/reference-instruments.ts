@@ -14,7 +14,7 @@ import { OWN_EXTENSION } from "./components/variables/variable.ts";
 import type { Definition } from "./configuration.ts";
 import { plainText } from "./format.ts";
 import { sourceLabel, type InstrumentSet } from "./registration.ts";
-import type { ReferenceInputs, SectionBuilder } from "./reference-content.ts";
+import type { SectionBuilder } from "./reference-content.ts";
 
 /** The key the file's own tab is held by: it contains a dot, so no registration can take it (D14). */
 const FILE_SOURCE = "jefferson.custom";
