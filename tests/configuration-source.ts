@@ -63,7 +63,6 @@ export function readThroughSource(written: unknown, options: {
   before?: (registry: Registry) => void;
   /** A subdirectory to write the file into, inside the fresh temporary directory. */
   directory?: string;
-  theme?: Theme;
 } = {}): {
   configuration: Configuration;
   registry: Registry;
@@ -82,7 +81,7 @@ export function readThroughSource(written: unknown, options: {
     agentPath,
     projectPath: join(root, "missing-project.json"),
     projectTrusted: false,
-    theme: options.theme ?? fakeTheme(),
+    theme: fakeTheme(),
   });
   options.before?.(bundle.registry);
   const configuration = readConfiguration(bundle.source);

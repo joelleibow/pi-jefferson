@@ -973,6 +973,18 @@ test("redgreen E9 Rows states where the footer comes from, in five states and tw
   assert.equal(shortened.tab.lead, "no configuration file · ~/.pi/agent/pi-jefferson.json");
 });
 
+test("redgreen implement-R1-2 Rows' statement prints a sibling of home, and a released sample's path, as given", () => {
+  // The statement spells the path by the sample's own home: a sibling sharing home's prefix is not
+  // under it, and a released sample carries no home, so both print the path as it is (design D13).
+  const absent = readThroughSource(undefined);
+  const leadAt = (path: string, sample: Readings): string | undefined => referenceContent(
+    inputsFrom({ ...absent, configuration: { ...absent.configuration, path } }, sample), "rows", undefined,
+  ).tab.lead;
+  assert.equal(leadAt("/a2/x.json", { ...live, home: "/a" }), "no configuration file · /a2/x.json");
+  assert.equal(leadAt("/home/joel/x.json", { ...live, home: undefined, sampledAt: undefined }),
+    "no configuration file · /home/joel/x.json");
+});
+
 test("redgreen E10 a Rows value whose provider throws is contained", () => {
   // The draw runs inside the boundary the footer's render is wrapped in: one warning in the ledger's
   // own words, no value, the top level's format, and no fault the builder adds (design D4, D7).

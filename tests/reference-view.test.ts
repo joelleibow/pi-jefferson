@@ -1119,9 +1119,10 @@ test("redgreen S6 Rows offers no source key, and its two statement rows draw pla
 test("redgreen S7 a first visit to Rows opens at its top, and Rows remembers its line", () => {
   // Variables scrolled and `r` pressed for the first time: `Row 1` is the body's first line, with its
   // first instrument highlighted (design D10).
-  const content = (section: SectionKey): ReferenceContent => section === "rows"
+  const variables = frames({ jefferson: longTab(20) }, ["jefferson"]);
+  const content = (section: SectionKey, source: string | undefined): ReferenceContent => section === "rows"
     ? rowsContent({ names: ["spacer", "spacer", "context"] })
-    : frames({ jefferson: longTab(20) }, ["jefferson"])(section, undefined === section ? undefined : undefined);
+    : variables(section, source);
   const view = viewAt({ rows: 10, content });
   view.render(76);
   for (let step = 0; step < 6; step++) view.handleInput("j");

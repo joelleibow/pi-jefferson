@@ -129,7 +129,6 @@ export interface Placement {
   readonly position: number;
   readonly written: string;
   readonly full: string;
-  readonly align: CellAlign;
   readonly holder: { readonly current: DrawnInstrument } | undefined;
 }
 
@@ -767,14 +766,14 @@ function readInstruments(
  * The row a read shows when the file places none: ten `blank` placements whose spelling comes from the
  * one rule that reverses `normalizeName`, so no literal `blank` is written here (design D2, D14).
  */
-function defaultRow(bind: BindInstrument, fallback: InstrumentDeclaration, source: ConfigurationSource): PlacedRow {
+function defaultRow(bind: BindInstrument, source: ConfigurationSource): PlacedRow {
   const written = writtenName(source.fallback.name);
   const cells: Cell[] = [];
   const placements: Placement[] = [];
   for (let position = 1; position <= DEFAULT_CELLS; position++) {
     const holder: { current: DrawnInstrument } = { current: bind(source.fallback) };
     cells.push({ holder, align: ALIGNMENTS[0] });
-    placements.push({ row: 1, position, written, full: source.fallback.name, align: ALIGNMENTS[0], holder });
+    placements.push({ row: 1, position, written, full: source.fallback.name, holder });
   }
   return { row: { distribution: DISTRIBUTIONS[0], cells }, placements };
 }
@@ -873,7 +872,7 @@ function normalizeRow(
       }
     }
     placements.push({
-      row: index + 1, position: position + 1, written: instrumentValue, full: normalized, align, holder,
+      row: index + 1, position: position + 1, written: instrumentValue, full: normalized, holder,
     });
   }
   return { row: { distribution: DISTRIBUTIONS[0], cells }, placements };
@@ -976,7 +975,7 @@ function normalizeDocument(
       : containProvided(bound, bound.namespaces, fault => source.report(fault));
   };
   const placed = rawRows.length === 0
-    ? [defaultRow(bind, source.fallback, source)]
+    ? [defaultRow(bind, source)]
     : rawRows.map((raw, index) => normalizeRow(raw, index, reading, bind, source));
   // The placed formats decide it, the default row's included, and a held instrument counts only
   // when the join binds it: an instrument no row places never opens the notice path (design D10).
@@ -1103,7 +1102,7 @@ export function readConfiguration(source: ConfigurationSource): Configuration {
     source.projectTrusted && existsSync(source.projectPath) ? source.projectPath : source.agentPath;
   if (!existsSync(path)) {
     return {
-      ...assembled([defaultRow(bind, source.fallback, source)]),
+      ...assembled([defaultRow(bind, source)]),
       refusals: new Map(),
       definitions: [],
       rowGap: DEFAULT_ROW_GAP,
@@ -1120,7 +1119,7 @@ export function readConfiguration(source: ConfigurationSource): Configuration {
     document = JSON.parse(readFileSync(path, "utf8"));
   } catch {
     return {
-      ...assembled([defaultRow(bind, source.fallback, source)]),
+      ...assembled([defaultRow(bind, source)]),
       refusals: new Map(),
       definitions: [],
       rowGap: DEFAULT_ROW_GAP,
@@ -1154,7 +1153,7 @@ export function readConfiguration(source: ConfigurationSource): Configuration {
   } catch (error) {
     if (error instanceof RejectedConfiguration) {
       return {
-        ...assembled([defaultRow(bind, source.fallback, source)]),
+        ...assembled([defaultRow(bind, source)]),
         refusals: new Map(),
         definitions: [],
         rowGap: DEFAULT_ROW_GAP,

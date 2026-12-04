@@ -72,22 +72,33 @@ export const instrumentsTab: SectionBuilder = (inputs, source) => {
   const sets = inputs.registry.instrumentSets();
   const jefferson = sets.find(set => set.extension === OWN_EXTENSION);
   const definitions = inputs.configuration.definitions;
-  const sources: ReferenceSource[] = [];
-  if (jefferson !== undefined) sources.push({ name: OWN_EXTENSION, label: sourceLabel(OWN_EXTENSION) });
-  if (definitions.length > 0) sources.push({ name: FILE_SOURCE, label: FILE_LABEL });
+  // Each source carries its own lines, so the chosen tab reads the lines it was built with rather
+  // than finding its source again (design D8, D14).
+  const tabs: { readonly source: ReferenceSource; readonly lines: () => readonly ReferenceLine[] }[] = [];
+  if (jefferson !== undefined) {
+    tabs.push({
+      source: { name: OWN_EXTENSION, label: sourceLabel(OWN_EXTENSION) },
+      lines: () => linesOfSet(jefferson),
+    });
+  }
+  if (definitions.length > 0) {
+    tabs.push({ source: { name: FILE_SOURCE, label: FILE_LABEL }, lines: () => definitionLines(definitions) });
+  }
   for (const set of sets) {
     if (set.extension === OWN_EXTENSION) continue;
-    sources.push({ name: set.extension, label: sourceLabel(set.extension) });
+    tabs.push({ source: { name: set.extension, label: sourceLabel(set.extension) }, lines: () => linesOfSet(set) });
   }
-  const wanted = sources.find(one => one.name === source) ?? sources.find(one => one.name === OWN_EXTENSION);
+  const sources = tabs.map(tab => tab.source);
+  const wanted = tabs.find(tab => tab.source.name === source)
+    ?? tabs.find(tab => tab.source.name === OWN_EXTENSION);
   if (wanted === undefined) return { sources, tab: emptyTab() };
-  const lines = wanted.name === OWN_EXTENSION && jefferson !== undefined ? linesOfSet(jefferson)
-    : wanted.name === FILE_SOURCE ? definitionLines(definitions)
-    : linesOfSet(sets.find(set => set.extension === wanted.name)!);
   // Neither `lead` nor `sentence` is set on any Instruments tab: the tab strip's row draws the
   // sources' labels, and the label already names the source the table came from (design D14).
   return {
     sources,
-    tab: { source: wanted.name, label: wanted.label, sentence: undefined, lead: undefined, lines },
+    tab: {
+      source: wanted.source.name, label: wanted.source.label, sentence: undefined, lead: undefined,
+      lines: wanted.lines(),
+    },
   };
 };
