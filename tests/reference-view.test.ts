@@ -349,3 +349,273 @@ test("V13 a number wider than its column clips with an ellipsis", () => {
   const labels = visible(header).slice(2, -2);
   assert.equal(labels.indexOf("Meaning") - labels.indexOf("Number"), 12, "and the column keeps its width");
 });
+
+// ---- The highlight, the tabs, and the keys that move them (task 4.5) ---------------------------
+
+/** One line of a hand-built tab: a heading, or a variable's line. */
+type Entry = { heading: string } | { line: string };
+
+/** The label a source is drawn under, as the builder labels it. */
+function labelOf(name: string): string {
+  return name === "jefferson" ? "Jefferson" : name;
+}
+
+/** A content function over fixed tabs, answering one source's tab and Jefferson's for no source. */
+function frames(tabs: Readonly<Record<string, readonly Entry[]>>, order: readonly string[]) {
+  return (source: string | undefined): ReferenceContent => {
+    const chosen = source !== undefined && order.includes(source) && Object.hasOwn(tabs, source) ? source : "jefferson";
+    return {
+      sources: order.map(name => ({ name, label: labelOf(name) })),
+      tab: {
+        source: chosen,
+        label: labelOf(chosen),
+        sentence: undefined,
+        lines: tabs[chosen]!.map(entry => "heading" in entry
+          ? { kind: "heading" as const, text: entry.heading }
+          : { kind: "line" as const, name: entry.line, variable: entry.line, shows: "", number: "", meaning: "" }),
+      },
+    };
+  };
+}
+
+/** The name of the line a frame marks, or nothing when no line is highlighted. */
+function marked(rendered: readonly string[]): string | undefined {
+  const row = rendered.find(line => visible(line).includes("→ "));
+  if (row === undefined) return undefined;
+  const text = visible(row).slice(2, -2).trimStart();
+  return text.slice(2).trim().split(/\s+/)[0];
+}
+
+/** Two headings and three lines, so a case can watch the highlight skip a heading. */
+const skipTab: readonly Entry[] = [
+  { heading: "Model" }, { line: "$a" }, { line: "$b" },
+  { heading: "Other" }, { line: "$c" },
+];
+
+test("V14 j, k and the arrows move the highlight, skipping headings and wrapping", () => {
+  const content = frames({ jefferson: skipTab }, ["jefferson"]);
+  const view = viewAt({ rows: 12, content });
+  const step = (key: string): string | undefined => {
+    view.handleInput(key);
+    return marked(view.render(76));
+  };
+  assert.equal(marked(view.render(76)), "$a", "it opens on the first selectable line");
+  assert.equal(step("j"), "$b");
+  assert.equal(step("j"), "$c", "the heading between them is skipped");
+  assert.equal(step("j"), "$a", "and j on the last line wraps");
+  assert.equal(step("k"), "$c", "k on the first line wraps back");
+  assert.equal(step("k"), "$b", "and moving back returns to the line it came from");
+  assert.equal(step("\u001b[A"), "$a", "the up arrow moves as k does");
+  assert.equal(step("\u001b[B"), "$b", "and the down arrow as j does");
+});
+
+test("V15 an uppercase letter, and a letter no section takes, change nothing", () => {
+  let copies = 0;
+  const content = frames({ jefferson: skipTab }, ["jefferson"]);
+  const view = viewAt({ rows: 12, content, copy: async () => void (copies += 1) });
+  const before = view.render(76);
+  for (const key of ["J", "V", "C", "x"]) {
+    view.handleInput(key);
+    assert.deepEqual(view.render(76), before, `${JSON.stringify(key)} changes nothing`);
+  }
+  assert.equal(copies, 0, "and copies nothing");
+});
+
+test("V16 a tab change moves the highlight to the new tab's first line", () => {
+  const content = frames({
+    jefferson: skipTab, taiknr: [{ heading: "Savings" }, { line: "$taiknr.saved" }],
+  }, ["jefferson", "taiknr"]);
+  const view = viewAt({ rows: 12, content });
+  view.render(76);
+  view.handleInput("\t");
+  assert.equal(marked(view.render(76)), "$taiknr.saved");
+});
+
+test("V17 a highlight whose line disappears falls back to the first", () => {
+  let lines: readonly Entry[] = skipTab;
+  const content = (source: string | undefined): ReferenceContent => frames({ jefferson: lines }, ["jefferson"])(source);
+  const view = viewAt({ rows: 12, content });
+  view.render(76);
+  view.handleInput("j");
+  view.handleInput("j");
+  assert.equal(marked(view.render(76)), "$c");
+  lines = [{ heading: "Model" }, { line: "$a" }];
+  assert.equal(marked(view.render(76)), "$a", "the first line of what is drawn");
+});
+
+test("V18 the highlighted line carries the marker and the theme's selection style", () => {
+  const view = viewAt({ rows: 12, content: frames({ jefferson: skipTab }, ["jefferson"]) });
+  const rendered = view.render(76);
+  const row = rendered.find(line => visible(line).includes("→ "));
+  assert.ok(row !== undefined);
+  assert.match(row, /→ \$a/, "the marker, as pi's select list draws its own");
+  assert.ok(row.includes(themeFor("truecolor").getBgAnsi("selectedBg")), "on the theme's selection background");
+  assert.ok(row.includes(themeFor("truecolor").getFgAnsi("text")), "with the theme's text colour");
+  // The marker is what any colour mode shows; only its colours change.
+  const indexed = viewAt({ rows: 12, mode: "256color", content: frames({ jefferson: skipTab }, ["jefferson"]) })
+    .render(76);
+  assert.ok(indexed.some(line => visible(line).includes("→ $a")));
+});
+
+test("V19 tab and shift+tab cycle the sources and wrap", () => {
+  const order = ["jefferson", "taiknr", "other"];
+  const content = frames({ jefferson: [{ line: "$a" }], taiknr: [{ line: "$taiknr.saved" }], other: [{ line: "$other.x" }] }, order);
+  const view = viewAt({ rows: 12, content });
+  const strip = (): string => {
+    const rendered = view.render(76);
+    const row = rendered.find(line => visible(line).includes("Jefferson ·"));
+    return visible(row ?? "").slice(2, -2).trimEnd();
+  };
+  const says = (label: string): boolean => strip().includes(label);
+  view.render(76);
+  assert.equal(marked(view.render(76)), "$a");
+  view.handleInput("\t");
+  assert.equal(marked(view.render(76)), "$taiknr.saved", "the next source in registration order");
+  assert.ok(says("taiknr"));
+  view.handleInput("\t");
+  assert.equal(marked(view.render(76)), "$other.x");
+  view.handleInput("\t");
+  assert.equal(marked(view.render(76)), "$a", "tab wraps to Jefferson");
+  view.handleInput("\u001b[Z");
+  assert.equal(marked(view.render(76)), "$other.x", "and shift+tab wraps back to the last");
+});
+
+test("V20 with one source, tab leaves it in view", () => {
+  const view = viewAt({ rows: 12, content: frames({ jefferson: [{ line: "$a" }] }, ["jefferson"]) });
+  view.render(76);
+  view.handleInput("\t");
+  assert.equal(marked(view.render(76)), "$a");
+  view.handleInput("\u001b[Z");
+  assert.equal(marked(view.render(76)), "$a");
+});
+
+test("V21 the source list is read every frame, and a disappeared source falls back", () => {
+  let order: string[] = ["jefferson", "taiknr"];
+  const tabs = { jefferson: [{ line: "$a" }], taiknr: [{ line: "$taiknr.saved" }] };
+  const content = (source: string | undefined): ReferenceContent => frames(tabs, order)(source);
+  const view = viewAt({ rows: 12, content });
+  view.render(76);
+  view.handleInput("\t");
+  assert.equal(marked(view.render(76)), "$taiknr.saved");
+  // The extension disappears: the builder answers Jefferson's tab, and the view follows it.
+  order = ["jefferson"];
+  const after = view.render(76);
+  assert.equal(marked(after), "$a");
+  assert.ok(!visible(after.find(line => visible(line).includes("·")) ?? "").includes("taiknr"));
+  view.handleInput("\t");
+  assert.equal(marked(view.render(76)), "$a", "and the tab key has nowhere else to go");
+});
+
+test("V22 a source registering while the overlay is open appears on the next frame", () => {
+  let order: string[] = ["jefferson"];
+  const tabs = { jefferson: [{ line: "$a" }], taiknr: [{ line: "$taiknr.saved" }] };
+  const view = viewAt({ rows: 12, content: source => frames(tabs, order)(source) });
+  view.render(76);
+  assert.equal(marked(view.render(76)), "$a");
+  order = ["jefferson", "taiknr"];
+  const after = view.render(76);
+  assert.ok(visible(after.find(line => visible(line).includes("·")) ?? "").includes("taiknr"),
+    "its tab appears on the next frame");
+  view.handleInput("\t");
+  assert.equal(marked(view.render(76)), "$taiknr.saved", "and a key after that frame reaches it");
+});
+
+test("V23 the builder's fallback tab is the one drawn, and V24 the first frame asks for none", () => {
+  // The view starts holding no source, so the first call is `content(undefined)`; a request for a
+  // source the builder does not have answers Jefferson's tab, and the view follows it (design D10).
+  const asked: Array<string | undefined> = [];
+  const tabs = { jefferson: [{ line: "$a" }], taiknr: [{ line: "$taiknr.saved" }] };
+  const content = (source: string | undefined): ReferenceContent => {
+    asked.push(source);
+    const known = source !== undefined && Object.hasOwn(tabs, source) ? source : "jefferson";
+    return { sources: [{ name: "jefferson", label: "Jefferson" }, { name: "taiknr", label: "taiknr" }],
+      tab: frames(tabs, ["jefferson", "taiknr"])(known).tab };
+  };
+  const view = viewAt({ rows: 12, content });
+  assert.deepEqual(asked, [], "no call before the first render");
+  const first = view.render(76);
+  assert.deepEqual(asked, [undefined], "the first render asks for no source");
+  assert.equal(marked(first), "$a");
+  assert.equal(asked.length, 1, "one call per render");
+  // A tab the builder answers with Jefferson's tab while the view asked for another source.
+  const stale = frames({ jefferson: [{ line: "$a" }] }, ["jefferson", "taiknr"]);
+  const following = viewAt({ rows: 12, content: () => stale(undefined) });
+  following.render(76);
+  assert.equal(marked(following.render(76)), "$a", "the tab drawn is the one the builder answered");
+});
+
+// ---- The height budget (task 4.6) ---------------------------------------------------------------
+
+/** A tab of `count` selectable lines under one heading, for the body to scroll through. */
+function longTab(count: number): Entry[] {
+  return [{ heading: "Model" }, ...Array.from({ length: count }, (_, at) => ({ line: `$v${at}` }))];
+}
+
+test("V25 D3's height table, from one usable row to twenty, and no height read as eight", () => {
+  const content = frames({ jefferson: longTab(12) }, ["jefferson"]);
+  const rendered = (usable: number | undefined): string[] => viewAt({ rows: usable, content }).render(76);
+  /** What one drew line is: an edge, the art, furniture, or a body row. */
+  const kinds = (lines: readonly string[]): string[] => lines.map(line => {
+    const text = visible(line);
+    const inside = text.slice(2, -2);
+    if (text.startsWith("╭")) return "top";
+    if (text.startsWith("╰")) return "bottom";
+    if (/[█▀▄]/.test(text)) return "art";
+    if (inside.includes("→ ")) return "line";
+    if (inside.trimStart().startsWith("Variable")) return "header";
+    if (inside.includes("esc close")) return "hints";
+    if (inside.includes("Jefferson")) return "tabs";
+    if (inside.trim() === "") return "blank";
+    return "content";
+  });
+  // longTab(12) puts a heading first, then twelve lines; the first of those is highlighted.
+  const bodyKinds = (rows: number): string[] => Array.from({ length: rows }, (_, at) => at === 1 ? "line" : "content");
+  const furniture = ["tabs", "blank", "header"];
+  for (let usable = 1; usable <= 20; usable++) {
+    const drawn = kinds(rendered(usable));
+    assert.equal(drawn.length, usable, `${usable} usable rows draw ${usable} lines`);
+    assert.equal(rendered(usable).length, usable);
+    if (usable === 1) assert.deepEqual(drawn, ["line"], "the highlighted line alone");
+    if (usable === 2) assert.deepEqual(drawn, ["line", "hints"], "and the hints under it");
+    if (usable === 3) assert.deepEqual(drawn, ["content", "line", "hints"], "two body rows and the hints");
+    if (usable === 4) assert.deepEqual(drawn, ["top", "line", "hints", "bottom"], "the smallest framed height");
+    if (usable === 5) assert.deepEqual(drawn, ["top", ...furniture.slice(0, 1), "line", "hints", "bottom"], "plus the tab strip");
+    if (usable === 6) assert.deepEqual(drawn, ["top", ...furniture.slice(0, 2), "line", "hints", "bottom"], "plus the sentence row");
+    if (usable === 7) assert.deepEqual(drawn, ["top", ...furniture, "line", "hints", "bottom"], "plus the column header");
+    if (usable >= 8 && usable < 20) {
+      assert.deepEqual(drawn, ["top", ...furniture, ...bodyKinds(usable - 6), "hints", "bottom"],
+        `${usable}: the furniture and ${usable - 6} body rows`);
+    }
+    if (usable === 20) {
+      assert.deepEqual(drawn, ["top", ...Array.from({ length: 6 }, () => "art"), ...furniture,
+        ...bodyKinds(8), "hints", "bottom"], "the furniture, the art, and eight body rows");
+    }
+  }
+  // A terminal reporting no height, or none at all, is read as the furniture and two body rows.
+  for (const none of [undefined, 0]) {
+    const drawn = kinds(rendered(none));
+    assert.equal(drawn.length, 8, `${none}: eight lines`);
+    assert.deepEqual(drawn, ["top", ...furniture, ...bodyKinds(2), "hints", "bottom"], `${none}: and no art on a guess`);
+  }
+});
+
+test("V26 the art shows at 20 usable rows and not at 19", () => {
+  const content = frames({ jefferson: longTab(12) }, ["jefferson"]);
+  const artOf = (usable: number): number => viewAt({ rows: usable, content }).render(76)
+    .filter(line => /[█▀▄]/.test(visible(line))).length;
+  assert.equal(artOf(20), 6, "the art is drawn whole at its threshold");
+  assert.equal(artOf(19), 0, "and left out whole one row below it");
+  assert.equal(artOf(24), 6, "a standard 24-row terminal keeps it");
+});
+
+test("V27 the body scrolls to keep the highlight, with the hints still above the bottom edge", () => {
+  const view = viewAt({ rows: 10, content: frames({ jefferson: longTab(20) }, ["jefferson"]) });
+  view.render(76);
+  for (let step = 0; step < 6; step++) view.handleInput("j");
+  const rendered = view.render(76);
+  assert.equal(rendered.length, 10, "the frame keeps its height");
+  assert.equal(marked(rendered), "$v6", "the highlighted line is drawn");
+  assert.equal(visible(rendered.at(-2)!).trim() !== "", true, "the hints are the line above the bottom edge");
+  assert.ok(visible(rendered.at(-2)!).includes("esc close"), "and they are the hints, not a body row");
+  assert.ok(visible(rendered.at(-1)!).startsWith("╰"), "the bottom edge is the last line");
+});

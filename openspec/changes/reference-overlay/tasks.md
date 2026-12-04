@@ -352,7 +352,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
   D10).
   Verify: every case green; and the plan's numbers are the table's, not a second measurement.
 
-- [ ] 4.5 **The highlight, the tabs and the keys that move them.** R5, R9, R13.
+- [x] 4.5 **The highlight, the tabs and the keys that move them.** R5, R9, R13.
   Failing tests first: **V14** `j`, `k` and the arrows skipping headings and wrapping at both ends;
   **V15** an uppercase letter and a letter no section takes doing nothing; **V16** a tab change moving
   the highlight; **V17** a vanished highlight falling back; **V18** the marker and the theme's
@@ -370,7 +370,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
   (D10).
   Verify: every case green; and the content function's call count is unchanged by a key.
 
-- [ ] 4.6 **The height budget, against the rows pi actually gives.** R9.
+- [x] 4.6 **The height budget, against the rows pi actually gives.** R9.
   Failing tests first, in `tests/reference-view.test.ts`: **V25** D3's height table from 1 to 20
   usable rows, with `rows()` answering `undefined` reading 8; **V26** the art at 20 usable rows and
   not at 19; and **V27** the body scrolling to keep the highlight, with the hints still the line above
