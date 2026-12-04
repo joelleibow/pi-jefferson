@@ -141,7 +141,10 @@ export function startUp(pi: ExtensionAPI): void {
       // path released it: the host disposing it for another footer, or the session's shutdown. The
       // sample is read once here for that guard, and the content closure reads it per frame.
       const sample = liveSample;
-      if (sample === undefined || sample().sampledAt === undefined) {
+      // The read that installed the footer, captured once at open as the sample is: the reference
+      // shows the file it read and the placements it recorded (design D1, D13).
+      const configuration = latest;
+      if (sample === undefined || configuration === undefined || sample().sampledAt === undefined) {
         ctx.ui.notify("pi-jefferson — no statusline footer is installed.", "info");
         return;
       }
@@ -158,7 +161,11 @@ export function startUp(pi: ExtensionAPI): void {
             : undefined;
         },
         requestRender: () => tui.requestRender(),
-        content: source => referenceContent(sample(), registry.variableSets(), source, fault => faults.record(fault)),
+        // One frame's content: the section the view holds and the source it asks for, built over the
+        // sample read once per call and never once at open (design D1).
+        content: (section, source) => referenceContent({
+          sample: sample(), registry, configuration, theme, record: fault => faults.record(fault),
+        }, section, source),
         copy: copyToClipboard,
         close: () => done(undefined),
       }), { overlay: true, overlayOptions });

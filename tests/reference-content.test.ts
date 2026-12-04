@@ -34,10 +34,11 @@ import { INSTANT_NAMES, type Instants, type Readings } from "../extensions/jeffe
 import { createFaultLedger, type Fault } from "../extensions/jefferson/faults.ts";
 import { collapse, numberOf } from "../extensions/jefferson/format.ts";
 import type { VariableDeclaration } from "../extensions/jefferson/instrument-contract.ts";
-import { referenceContent } from "../extensions/jefferson/reference-content.ts";
+import { referenceContent, type ReferenceInputs } from "../extensions/jefferson/reference-content.ts";
 import { createRegistry, type Registry, type VariableSet } from "../extensions/jefferson/registration.ts";
 import { createRegistrationListener } from "../extensions/jefferson/registration-listener.ts";
 import { SHIPPED } from "../extensions/jefferson/shipped.ts";
+import { readThroughSource } from "./configuration-source.ts";
 import { fakeTheme } from "./fake-theme.ts";
 
 /** An adapted provider set, as the listener adapts one at a registration (design D9). */
@@ -241,6 +242,26 @@ const live: Readings = {
 /** Jefferson's own set, as its payload carries it. */
 const own = [{ extension: OWN_EXTENSION, variables: SHIPPED.variables }] as const;
 
+/**
+ * One registry holding exactly the sets a case hands in, in that order: Jefferson's set carries its
+ * own declarations, and a provider's carries none (design D14).
+ */
+function registryOf(...sets: VariableSet[]): Registry {
+  const registry = createRegistry();
+  for (const set of sets) {
+    registry.accept(set.extension, set.variables, set.extension === OWN_EXTENSION ? SHIPPED.instruments : []);
+  }
+  return registry;
+}
+
+/**
+ * One frame's inputs from real objects: the sample the case reads, the registry it built, a read that
+ * shows no configuration file, and the recorder it passes (design D1).
+ */
+function inputsOf(sample: Readings, registry: Registry, record: (fault: Fault) => void = () => {}): ReferenceInputs {
+  return { sample, registry, configuration: readThroughSource(undefined).configuration, theme: fakeTheme(), record };
+}
+
 /** One registration through the bus, and the registry it left behind (design D9). */
 async function registered(...payloads: unknown[]): Promise<{ registry: Registry; told: string[] }> {
   const events = createEventBus();
@@ -274,7 +295,7 @@ function headings(content: ReferenceContent): string[] {
 }
 
 test("B1 Jefferson's tab draws the eight headings once each, in R6's order", () => {
-  const content = referenceContent(live, own, undefined, () => {});
+  const content = referenceContent(inputsOf(live, registryOf(...own)), "variables", undefined);
   assert.deepEqual(headings(content), [
     "Model", "Context", "Messages", "Tokens, this session", "Tokens, last turn", "Cost", "Workspace", "Status",
   ]);
@@ -287,7 +308,7 @@ test("B1 Jefferson's tab draws the eight headings once each, in R6's order", () 
 test("B3 the session's token counts gather under one heading, above the turn's", () => {
   // `tokens.ts` registers the turn counts in the middle of the session counts, so gathering by
   // heading is what draws "Tokens, this session" once, above the turn block (D6, R6).
-  const content = referenceContent(live, own, undefined, () => {});
+  const content = referenceContent(inputsOf(live, registryOf(...own)), "variables", undefined);
   const order = content.tab.lines.map(line => line.kind === "heading" ? `#${line.text}` : line.name);
   const sessionHeading = order.indexOf("#Tokens, this session");
   const turnHeading = order.indexOf("#Tokens, last turn");
@@ -310,13 +331,13 @@ test("B4 a text variable's heading and meaning arrive from a registration", asyn
     instruments: [],
   });
   assert.deepEqual(told, []);
-  const content = referenceContent(live, registry.variableSets(), "taiknr", () => {});
+  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr");
   assert.deepEqual(content.sources.map(source => source.label), ["Jefferson", "taiknr"]);
   assert.deepEqual(headings(content), ["Savings"]);
   const line = named(content, "$taiknr.saved");
-  assert.equal(line.variable, "$taiknr.saved");
-  assert.equal(line.shows, "$4.10");
-  assert.equal(line.meaning, "what this session has saved so far");
+  assert.equal(line.texts[0], "$taiknr.saved");
+  assert.equal(line.texts[1], "$4.10");
+  assert.equal(line.texts[3], "what this session has saved so far");
   assert.equal(content.tab.sentence, 'Write them as $taiknr.<variable>, from your extension "taiknr".');
 });
 
@@ -336,12 +357,12 @@ test("B5 a composed variable's heading, meaning and composed text arrive too", a
     },
     instruments: [{ name: "recall", defaultFormat: "$taiknr.state" }],
   });
-  const content = referenceContent(live, registry.variableSets(), "taiknr", () => {});
+  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr");
   assert.deepEqual(headings(content), ["Recall"]);
   const line = named(content, "$taiknr.state");
-  assert.equal(line.shows, "Working: 3 jobs", "the selected kind's text, composed from its values");
-  assert.equal(line.meaning, "whether a recall is running");
-  assert.equal(line.number, "", "a composed variable carries no number");
+  assert.equal(line.texts[1], "Working: 3 jobs", "the selected kind's text, composed from its values");
+  assert.equal(line.texts[3], "whether a recall is running");
+  assert.equal(line.texts[2], "", "a composed variable carries no number");
 });
 
 test("B11 a partly grouped registration lists its ungrouped variables first", async () => {
@@ -355,7 +376,7 @@ test("B11 a partly grouped registration lists its ungrouped variables first", as
     },
     instruments: [],
   });
-  const content = referenceContent(live, registry.variableSets(), "taiknr", () => {});
+  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr");
   assert.deepEqual(content.tab.lines.map(line => line.kind === "heading" ? `#${line.text}` : line.name), [
     "$taiknr.alpha", "$taiknr.delta", "#Savings", "$taiknr.beta", "$taiknr.gamma",
   ]);
@@ -369,7 +390,7 @@ test("B11 a partly grouped registration lists its ungrouped variables first", as
     },
     instruments: [],
   });
-  const tabs = referenceContent(live, mixed.registry.variableSets(), "taiknr", () => {});
+  const tabs = referenceContent(inputsOf(live, mixed.registry), "variables", "taiknr");
   assert.deepEqual(tabs.tab.lines.map(line => line.kind === "heading" ? `#${line.text}` : line.name), [
     "#Second", "$taiknr.one", "$taiknr.three", "#First", "$taiknr.two",
   ]);
@@ -380,7 +401,7 @@ test("B12 a registration that carried only instruments gets no tab", async () =>
     extension: "taiknr",
     instruments: [{ name: "savings", defaultFormat: "Savings" }],
   });
-  const content = referenceContent(live, registry.variableSets(), undefined, () => {});
+  const content = referenceContent(inputsOf(live, registry), "variables", undefined);
   assert.deepEqual(content.sources.map(source => source.name), [OWN_EXTENSION]);
   assert.equal(content.tab.source, OWN_EXTENSION);
 });
@@ -391,16 +412,16 @@ test("B13 a source that is gone answers Jefferson's tab", async () => {
     variables: { saved: { text: () => "$4.10" } },
     instruments: [],
   });
-  assert.deepEqual(referenceContent(live, registry.variableSets(), "taiknr", () => {}).sources.map(one => one.name),
+  assert.deepEqual(referenceContent(inputsOf(live, registry), "variables", "taiknr").sources.map(one => one.name),
     [OWN_EXTENSION, "taiknr"]);
   registry.clearProvided();
-  const content = referenceContent(live, registry.variableSets(), "taiknr", () => {});
+  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr");
   assert.deepEqual(content.sources.map(one => one.name), [OWN_EXTENSION]);
   assert.equal(content.tab.source, OWN_EXTENSION, "named by the extension it was built from");
   assert.equal(content.tab.label, "Jefferson");
-  assert.equal(named(content, "$model").shows, "claude-opus-4", "Jefferson's tab, drawn");
+  assert.equal(named(content, "$model").texts[1], "claude-opus-4", "Jefferson's tab, drawn");
   // A source that was never in the list answers the same way.
-  assert.equal(referenceContent(live, registry.variableSets(), "never-registered", () => {}).tab.source, OWN_EXTENSION);
+  assert.equal(referenceContent(inputsOf(live, registry), "variables", "never-registered").tab.source, OWN_EXTENSION);
 });
 
 test("B15 a then getter that throws blanks one line and warns once", async () => {
@@ -420,10 +441,10 @@ test("B15 a then getter that throws blanks one line and warns once", async () =>
     { extension: "taiknr", variables: providerVariables },
   ];
   for (const pass of [1, 2]) {
-    const content = referenceContent(live, sets, "taiknr", fault => ledger.record(fault));
-    assert.equal(named(content, "$taiknr.saved").shows, "", `the throwing variable is unknown, pass ${pass}`);
-    assert.equal(named(content, "$taiknr.saved").number, "");
-    assert.equal(named(content, "$taiknr.other").shows, "fine", "its sibling draws");
+    const content = referenceContent(inputsOf(live, registryOf(...sets), fault => ledger.record(fault)), "variables", "taiknr");
+    assert.equal(named(content, "$taiknr.saved").texts[1], "", `the throwing variable is unknown, pass ${pass}`);
+    assert.equal(named(content, "$taiknr.saved").texts[2], "");
+    assert.equal(named(content, "$taiknr.other").texts[1], "fine", "its sibling draws");
   }
   await settled();
   assert.deepEqual(told, ["pi-jefferson: taiknr's variable saved threw"]);
@@ -435,14 +456,14 @@ test("B16 an extension that declared no group and no meaning lists its variables
     variables: { one: { text: () => "1" }, two: { text: () => "2" } },
     instruments: [],
   });
-  const content = referenceContent(live, registry.variableSets(), "taiknr", () => {});
+  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr");
   assert.deepEqual(headings(content), [], "no heading, because none was declared");
   assert.deepEqual(drawn(content).map(line => line.name), ["$taiknr.one", "$taiknr.two"], "registration order");
-  for (const line of drawn(content)) assert.equal(line.meaning, "", "a blank Meaning");
+  for (const line of drawn(content)) assert.equal(line.texts[3], "", "a blank Meaning");
 });
 
 test("B1 no extension registered leaves Jefferson's tab alone", () => {
-  const content = referenceContent(live, own, undefined, () => {});
+  const content = referenceContent(inputsOf(live, registryOf(...own)), "variables", undefined);
   assert.deepEqual(content.sources, [{ name: OWN_EXTENSION, label: "Jefferson" }]);
   // Jefferson's own variables, and the forms `$path` declares under its own line (D8): the names
   // come from the payload, so a variable added or dropped there is this case's to follow.
@@ -454,19 +475,19 @@ test("B1 no extension registered leaves Jefferson's tab alone", () => {
 // ---- A form's line under its variable (task 3.4) -----------------------------------------------
 
 test("B6 $path's three forms sit under it in declaration order, and $model has none", () => {
-  const content = referenceContent(live, own, undefined, () => {});
+  const content = referenceContent(inputsOf(live, registryOf(...own)), "variables", undefined);
   const order = content.tab.lines.map(line => line.kind === "heading" ? `#${line.text}` : line.name);
   const at = order.indexOf("$path");
   assert.ok(at !== -1);
   assert.deepEqual(order.slice(at, at + 4), ["$path", "$path|base", "$path|absolute", "$path|relative"]);
   const base = named(content, "$path|base");
-  assert.equal(base.variable, "  $path|base", "the column's text carries the two-space indent");
-  assert.equal(base.shows, "pi-jefferson");
-  assert.equal(named(content, "$path|absolute").shows, "/home/joel/projects/pi-jefferson");
-  assert.equal(named(content, "$path|relative").shows, "~/projects/pi-jefferson");
+  assert.equal(base.texts[0], "  $path|base", "the column's text carries the two-space indent");
+  assert.equal(base.texts[1], "pi-jefferson");
+  assert.equal(named(content, "$path|absolute").texts[1], "/home/joel/projects/pi-jefferson");
+  assert.equal(named(content, "$path|relative").texts[1], "~/projects/pi-jefferson");
   for (const form of ["$path|base", "$path|absolute", "$path|relative"]) {
-    assert.equal(named(content, form).number, "", `${form} shows its variable's number, and path has none`);
-    assert.equal(named(content, form).meaning, "", `${form} has no meaning of its own`);
+    assert.equal(named(content, form).texts[2], "", `${form} shows its variable's number, and path has none`);
+    assert.equal(named(content, form).texts[3], "", `${form} has no meaning of its own`);
   }
   // A variable declaring no form has no line beneath it: `$model` follows straight on to `$thinking`.
   assert.equal(order[order.indexOf("$model") + 1], "$thinking");
@@ -480,11 +501,11 @@ test("B7 a provider's form copies as $<ext>.<name>|<form>, and its throw blanks 
     },
     instruments: [],
   });
-  const content = referenceContent(live, registry.variableSets(), "taiknr", () => {});
+  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr");
   const short = named(content, "$taiknr.saved|short");
-  assert.equal(short.variable, "  $taiknr.saved|short");
-  assert.equal(short.shows, "4.1");
-  assert.equal(named(content, "$taiknr.saved|long").shows, "$4.10 today");
+  assert.equal(short.texts[0], "  $taiknr.saved|short");
+  assert.equal(short.texts[1], "4.1");
+  assert.equal(named(content, "$taiknr.saved|long").texts[1], "$4.10 today");
   assert.deepEqual(told, []);
 
   // A form whose answer escapes: the variable's line and its form lines all go blank, and the fault
@@ -496,12 +517,12 @@ test("B7 a provider's form copies as $<ext>.<name>|<form>, and its throw blanks 
   const providerVariables = adaptProvidedVariables("taiknr", {
     saved: { text: () => "fine", forms: { short: () => escaping as unknown as string } },
   }, () => ({}) as ReadingsView, fault => ledger.record(fault), () => undefined);
-  const escaped = referenceContent(live, [
-    { extension: OWN_EXTENSION, variables: SHIPPED.variables },
-    { extension: "taiknr", variables: providerVariables },
-  ], "taiknr", fault => ledger.record(fault));
-  assert.equal(named(escaped, "$taiknr.saved").shows, "", "the variable's line goes blank with its form's");
-  assert.equal(named(escaped, "$taiknr.saved|short").shows, "");
+  const escaped = referenceContent(inputsOf(live,
+    registryOf({ extension: OWN_EXTENSION, variables: SHIPPED.variables },
+      { extension: "taiknr", variables: providerVariables }), fault => ledger.record(fault)),
+  "variables", "taiknr");
+  assert.equal(named(escaped, "$taiknr.saved").texts[1], "", "the variable's line goes blank with its form's");
+  assert.equal(named(escaped, "$taiknr.saved|short").texts[1], "");
   await settled();
   assert.deepEqual(notices, ["pi-jefferson: taiknr's variable saved threw"]);
 });
@@ -515,8 +536,8 @@ test("B6 a form whose reading is undefined draws a blank Shows, and a composed v
     },
     instruments: [],
   });
-  const content = referenceContent(live, registry.variableSets(), "taiknr", () => {});
-  assert.equal(named(content, "$taiknr.maybe|short").shows, "");
+  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr");
+  assert.equal(named(content, "$taiknr.maybe|short").texts[1], "");
   const names = drawn(content).map(line => line.name);
   assert.deepEqual(names, ["$taiknr.maybe", "$taiknr.maybe|short", "$taiknr.state"]);
 });
@@ -535,22 +556,22 @@ test("B8 the Number column shows what a number modifier reads, and nothing else"
     },
     instruments: [],
   });
-  const content = referenceContent(live, registry.variableSets(), "taiknr", () => {});
-  assert.equal(named(content, "$taiknr.tokens").shows, "117.9k", "the text the variable hands out");
-  assert.equal(named(content, "$taiknr.tokens").number, "117986", "and the number a modifier receives");
-  assert.equal(named(content, "$taiknr.plainText").number, "");
-  assert.equal(named(content, "$taiknr.state").number, "", "a composed variable carries no number");
-  assert.equal(named(content, "$taiknr.saved|short").number, "4.1", "a form's line shows its variable's number");
+  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr");
+  assert.equal(named(content, "$taiknr.tokens").texts[1], "117.9k", "the text the variable hands out");
+  assert.equal(named(content, "$taiknr.tokens").texts[2], "117986", "and the number a modifier receives");
+  assert.equal(named(content, "$taiknr.plainText").texts[2], "");
+  assert.equal(named(content, "$taiknr.state").texts[2], "", "a composed variable carries no number");
+  assert.equal(named(content, "$taiknr.saved|short").texts[2], "4.1", "a form's line shows its variable's number");
   // A flag is not a number, even when the provider also reports one (2026-12-01-number-modifiers R4).
   const adaptedFlag = adaptProvidedVariables("taiknr", {
     recallRunning: { text: () => "deciding", number: () => 1 },
   }, () => ({ recallRunning: true }) as ReadingsView, () => {}, field => field === "recallRunning" ? "boolean" : undefined);
-  const flags = referenceContent(live, [
-    { extension: OWN_EXTENSION, variables: SHIPPED.variables },
-    { extension: "taiknr", variables: adaptedFlag },
-  ], "taiknr", () => {});
-  assert.equal(named(flags, "$taiknr.recallRunning").shows, "deciding");
-  assert.equal(named(flags, "$taiknr.recallRunning").number, "");
+  const flags = referenceContent(inputsOf(live,
+    registryOf({ extension: OWN_EXTENSION, variables: SHIPPED.variables },
+      { extension: "taiknr", variables: adaptedFlag })),
+  "variables", "taiknr");
+  assert.equal(named(flags, "$taiknr.recallRunning").texts[1], "deciding");
+  assert.equal(named(flags, "$taiknr.recallRunning").texts[2], "");
 });
 
 test("B9 a number is written without Intl, as D5's table states", () => {
@@ -571,12 +592,12 @@ test("B9 a number is written without Intl, as D5's table states", () => {
     `case${index}`, { text: () => `${number}` as string, number: () => number, group: "Numbers" } as InternalVariable,
   ]));
   const set: VariableSet = { extension: "taiknr", variables };
-  const content = referenceContent(live, [{ extension: OWN_EXTENSION, variables: SHIPPED.variables }, set],
-    "taiknr", () => {});
+  const content = referenceContent(inputsOf(live, registryOf({ extension: OWN_EXTENSION, variables: SHIPPED.variables }, set)),
+    "variables", "taiknr");
   for (const [index, [, written]] of cases.entries()) {
-    assert.equal(named(content, `$taiknr.case${index}`).number, written, `case ${index}`);
+    assert.equal(named(content, `$taiknr.case${index}`).texts[2], written, `case ${index}`);
   }
-  assert.equal(named(content, "$taiknr.case0").shows, "0.30000000000000004", "the column never shows that tail");
+  assert.equal(named(content, "$taiknr.case0").texts[1], "0.30000000000000004", "the column never shows that tail");
 });
 
 // ---- Provider text at the trust edge (task 3.6) -------------------------------------------------
@@ -592,13 +613,13 @@ test("B10 a group and a meaning are drawn as plain, single-line text", async () 
     },
     instruments: [],
   });
-  const content = referenceContent(live, registry.variableSets(), "taiknr", () => {});
-  assert.equal(named(content, "$taiknr.multiline").meaning, "saved $99 left", "the newline becomes one space");
-  assert.equal(named(content, "$taiknr.escaped").meaning, "now", "a bell and an escape leave nothing behind");
+  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr");
+  assert.equal(named(content, "$taiknr.multiline").texts[3], "saved $99 left", "the newline becomes one space");
+  assert.equal(named(content, "$taiknr.escaped").texts[3], "now", "a bell and an escape leave nothing behind");
   assert.deepEqual(headings(content).map(text => text), ["]52;c;Zm9v Savings"],
     "the escape sequence's control characters are spaces, and the heading is one line");
   for (const name of ["$taiknr.blank", "$taiknr.spaces"]) {
-    assert.equal(named(content, name).meaning, "", `${name}'s spaces-only meaning counts as absent`);
+    assert.equal(named(content, name).texts[3], "", `${name}'s spaces-only meaning counts as absent`);
   }
   // The empty and spaces-only groups count as absent, so their variables sit under no heading.
   const ungrouped = content.tab.lines.findIndex(line => line.kind === "line" && line.name === "$taiknr.blank");
@@ -617,27 +638,44 @@ test("B14 a released sample reads nothing at all", () => {
   };
   const recorded: Fault[] = [];
   const released: Readings = { ...live, sampledAt: undefined };
-  const content = referenceContent(released, [{ extension: OWN_EXTENSION, variables: SHIPPED.variables }, variables],
-    "taiknr", fault => void recorded.push(fault));
+  const content = referenceContent(inputsOf(released, registryOf({ extension: OWN_EXTENSION, variables: SHIPPED.variables }, variables),
+    fault => void recorded.push(fault)), "variables", "taiknr");
   assert.equal(calls, 0, "no provider function is called");
   assert.deepEqual(recorded, [], "and nothing is recorded");
   for (const line of drawn(content)) {
-    assert.equal(line.shows, "", `${line.name}'s Shows is blank`);
-    assert.equal(line.number, "", `${line.name}'s Number is blank`);
+    assert.equal(line.texts[1], "", `${line.name}'s Shows is blank`);
+    assert.equal(line.texts[2], "", `${line.name}'s Number is blank`);
   }
   assert.equal(named(content, "$taiknr.saved").name, "$taiknr.saved", "the line is still drawn");
   assert.equal(drawn(content).length, 1, "the provider's one variable, and no other");
   // Jefferson's own values are blank too, and `$path`'s form lines keep their places: a released
   // sample draws the same lines a live one does, counted from the live sample's own tab (D2).
-  const jefferson = referenceContent(released, own, undefined, () => {});
-  assert.equal(named(jefferson, "$model").shows, "");
-  assert.equal(named(jefferson, "$path|relative").shows, "");
-  const lineCount = drawn(referenceContent(live, own, undefined, () => {})).length;
+  const jefferson = referenceContent(inputsOf(released, registryOf(...own)), "variables", undefined);
+  assert.equal(named(jefferson, "$model").texts[1], "");
+  assert.equal(named(jefferson, "$path|relative").texts[1], "");
+  const lineCount = drawn(referenceContent(inputsOf(live, registryOf(...own)), "variables", undefined)).length;
   assert.equal(drawn(jefferson).length, lineCount, "the same lines the live sample draws");
   // The same tab at a live sample shows the value, so the case is not passing on an empty table.
-  const alive = referenceContent(live, [{ extension: OWN_EXTENSION, variables: SHIPPED.variables }, variables],
-    "taiknr", () => {});
-  assert.equal(named(alive, "$taiknr.saved").shows, "$4.10");
+  const alive = referenceContent(inputsOf(live, registryOf({ extension: OWN_EXTENSION, variables: SHIPPED.variables }, variables)),
+    "variables", "taiknr");
+  assert.equal(named(alive, "$taiknr.saved").texts[1], "$4.10");
+});
+
+test("redgreen E11 the seam builds the section it is asked for", () => {
+  // One content function, one section key: the seam looks the key up in the builders' record and
+  // answers that builder's content, and nothing of another section's (design D1).
+  const registry = registryOf({ extension: OWN_EXTENSION, variables: SHIPPED.variables },
+    { extension: "taiknr", variables: { saved: { text: () => "$4.10" } } });
+  const inputs = inputsOf(live, registry);
+  const variables = referenceContent(inputs, "variables", undefined);
+  assert.equal(variables.tab.source, OWN_EXTENSION, "the Variables section opens on Jefferson's tab");
+  assert.deepEqual(variables.sources.map(one => one.name), [OWN_EXTENSION, "taiknr"]);
+  const asked = referenceContent(inputs, "variables", "taiknr");
+  assert.equal(asked.tab.source, "taiknr");
+  assert.ok(asked.tab.lines.some(line => line.kind === "line" && line.texts[0] === "$taiknr.saved"),
+    "the asked-for source's own lines");
+  // A source that names none of what the section holds falls back to its first.
+  assert.equal(referenceContent(inputs, "variables", "vanished").tab.source, OWN_EXTENSION);
 });
 
 // ---- One spelling for a path under home (design D13) --------------------------------------------

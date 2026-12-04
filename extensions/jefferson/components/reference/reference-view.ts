@@ -12,7 +12,10 @@ import {
   type Color, type Component,
 } from "@earendil-works/pi-tui";
 
-import type { ReferenceContent, ReferenceLine, ReferenceSource, ReferenceTab } from "./reference-lines.ts";
+import type {
+  ReferenceContent, ReferenceLine, ReferenceSource, ReferenceTab, SectionFacts, SectionKey,
+} from "./reference-lines.ts";
+import { GAP, SECTIONS } from "./reference-sections.ts";
 import { WORDMARK_COLUMNS, WORDMARK_ROWS, WORDMARK_STOPS } from "./wordmark.ts";
 
 /** What the view is handed: its theme, its geometry, its content, the clipboard and the close. */
@@ -21,8 +24,11 @@ export interface ReferenceViewOptions {
   /** The rows pi lets the overlay occupy: the terminal's less the overlay's two margins. */
   readonly rows: () => number | undefined;
   readonly requestRender: () => void;
-  /** One frame's content: the source list, and the requested source's lines (design D8). */
-  readonly content: (source: string | undefined) => ReferenceContent;
+  /**
+   * One frame's content: the open section, and the source that section asks for. It is called once
+   * per render, so each frame reads one sample (design D1, D10).
+   */
+  readonly content: (section: SectionKey, source: string | undefined) => ReferenceContent;
   readonly copy: (text: string) => Promise<void>;
   readonly close: () => void;
 }
@@ -35,12 +41,6 @@ export type ReferenceView = Component & {
   handleInput(data: string): void;
   dispose(): void;
 };
-
-/** The table's columns, in the order the frame draws them (R6). */
-const COLUMNS = ["Variable", "Shows", "Number", "Meaning"] as const;
-
-/** How many spaces stand between one column and the next. */
-const GAP = 2;
 
 /** The two columns the select-list marker takes, which no table line draws text in. */
 const GUTTER = 2;
@@ -90,26 +90,6 @@ const SELECTED = { fg: "text", bg: "selectedBg" } as const;
 /** The reset every clip and pad writes, and the one the highlight is reopened after (design D2). */
 const RESET = "\x1b[0m";
 
-/** The `Number` column: ten columns of text and its two-column gap (design D2). */
-const NUMBER_TEXT = 10;
-const NUMBER_WIDTH = NUMBER_TEXT + GAP;
-
-/** `Shows`' shortest and longest widths, and `Meaning`'s, which decide where each gives way (D2). */
-const SHOWS_MIN = 8;
-const SHOWS_MAX = 32;
-const MEANING_MIN = 20;
-
-/** The width left over from which `Meaning` shows beside `Shows`. */
-const MEANING_FROM = SHOWS_MIN + MEANING_MIN;
-
-/** One column's width, as the plan gives it: its text plus the gap that follows it. */
-interface Plan {
-  readonly variable: number;
-  readonly shows: number;
-  readonly number: number;
-  readonly meaning: number;
-}
-
 /** Which rows a height can hold, and how many of them are the body's (design D3's table). */
 interface Layout {
   readonly framed: boolean;
@@ -121,20 +101,12 @@ interface Layout {
   readonly body: number;
 }
 
-/** The plan D2 states, from the render width and the tab's fixed facts alone. */
-function planOf(tab: ReferenceTab, inner: number): Plan {
-  const shared = Math.max(0, inner - GUTTER);
-  // `Variable` takes its longest name plus its gap, so a copied name is whole; it gives way last.
-  const longest = tab.lines.reduce((width, line) => line.kind === "line"
-    ? Math.max(width, visibleWidth(line.variable)) : width, COLUMNS[0].length);
-  const variable = Math.min(shared, longest + GAP);
-  const number = Math.min(NUMBER_WIDTH, shared - variable);
-  const remainder = shared - variable - number;
-  if (remainder >= MEANING_FROM) {
-    const shows = Math.min(SHOWS_MAX, remainder - MEANING_MIN);
-    return { variable, shows, number, meaning: remainder - shows };
-  }
-  return { variable, shows: remainder >= SHOWS_MIN ? remainder : 0, number, meaning: 0 };
+/** What a section's own rule reads off the tab it plans: the widest first-column text (design D9). */
+function factsOf(tab: ReferenceTab): SectionFacts {
+  return {
+    widest: tab.lines.reduce((width, line) => line.kind === "line"
+      ? Math.max(width, visibleWidth(line.texts[0] ?? "")) : width, 0),
+  };
 }
 
 /** The rows a height can hold, from D3's priority: nothing below the highlighted line and the hints. */
@@ -155,9 +127,21 @@ function layoutOf(reported: number | undefined): Layout {
   };
 }
 
-/** One table line's name, for the lines a key can land on. */
+/** One selectable line, for the lines a key can land on. */
 function isLine(line: ReferenceTab["lines"][number]): line is ReferenceLine {
   return line.kind === "line";
+}
+
+/** What one section remembers while the overlay is open: its tab and its highlighted line (D10). */
+interface Remembered {
+  source: string | undefined;
+  highlight: string | undefined;
+}
+
+/** The pair a copy carries: the text as written, and the text the confirmation draws (design D9). */
+interface CopyText {
+  readonly name: string;
+  readonly shownName: string;
 }
 
 /**
@@ -172,28 +156,31 @@ function fitColumns(text: string, width: number, marker: string): string {
 }
 
 export function createReferenceView(options: ReferenceViewOptions): ReferenceView {
-  /** The source the visible tab was built from, held by the builder's own answer (design D10). */
-  let source: string | undefined;
-  /** The highlighted line, held by the text `enter` copies. */
-  let highlight: string | undefined;
+  /** The section the next frame draws, and where each section was left (design D1, D10). */
+  let open: SectionKey = "variables";
+  const remembered: Record<SectionKey, Remembered> = {
+    variables: { source: undefined, highlight: undefined },
+  };
   let scroll = 0;
   /** What the hints row draws instead of the hints: a copy's outcome, until the next key. */
   let confirmation: { readonly text: string; readonly refusal: boolean } | undefined;
   let closed = false;
-  /** The last frame's navigation state: the names a key moves through (design D10). */
+  /** The last frame's navigation state: the names and identities a key moves through (design D10). */
   let sourceNames: readonly string[] = [];
-  let lineNames: readonly string[] = [];
+  let lineIds: readonly string[] = [];
   /** Copies run one at a time; at most one waits, and a newer key replaces the waiting text. */
   let running = false;
-  let waiting: string | undefined;
+  let waiting: CopyText | undefined;
+  /** The selectable lines of the last frame, from which a copy takes its pair (design D9). */
+  let frameLines: readonly ReferenceLine[] = [];
 
-  const finishCopy = (text: string, error: unknown): void => {
+  const finishCopy = (copied: CopyText, error: unknown): void => {
     running = false;
     // Only what touches the view checks the closed flag: a copy that settles after escape changes
     // nothing on screen and requests no frame, and its rejection is still handled (design D11).
     if (!closed) {
       confirmation = error === undefined
-        ? { text: `${COPIED}${text}`, refusal: false }
+        ? { text: `${COPIED}${copied.shownName}`, refusal: false }
         : { text: error instanceof Error ? error.message : COPY_FAILED, refusal: true };
       options.requestRender();
     }
@@ -202,13 +189,15 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
     if (next !== undefined) startCopy(next);
   };
 
-  const startCopy = (text: string): void => {
+  const startCopy = (copied: CopyText): void => {
     if (running) {
-      waiting = text;
+      waiting = copied;
       return;
     }
     running = true;
-    void options.copy(text).then(() => finishCopy(text, undefined), (error: unknown) => finishCopy(text, error));
+    // The clipboard receives the name as written, and the confirmation draws the collapsed text, so a
+    // copy that settles after the line has gone still names what it copied (design D9).
+    void options.copy(copied.name).then(() => finishCopy(copied, undefined), (error: unknown) => finishCopy(copied, error));
   };
 
   // Escape marks the view closed before it hands the close over, so a copy that settles after this
@@ -222,20 +211,22 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
 
   const selectSource = (step: number): void => {
     if (sourceNames.length === 0) return;
+    const source = remembered[open].source;
     const at = source === undefined ? 0 : sourceNames.indexOf(source);
     const next = sourceNames[((at === -1 ? 0 : at) + step + sourceNames.length) % sourceNames.length];
     if (next === undefined || next === source) return;
-    source = next;
+    remembered[open].source = next;
     // The next frame's tab is this source's, so the highlight falls back to its first line there.
-    highlight = undefined;
+    remembered[open].highlight = undefined;
     scroll = 0;
   };
 
   const moveHighlight = (step: number): void => {
-    if (lineNames.length === 0) return;
-    const at = highlight === undefined ? -1 : lineNames.indexOf(highlight);
+    if (lineIds.length === 0) return;
+    const highlight = remembered[open].highlight;
+    const at = highlight === undefined ? -1 : lineIds.indexOf(highlight);
     const from = at === -1 ? 0 : at;
-    highlight = lineNames[(from + step + lineNames.length) % lineNames.length];
+    remembered[open].highlight = lineIds[(from + step + lineIds.length) % lineIds.length];
   };
 
   const onKey = (data: string): void => {
@@ -254,7 +245,10 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
       return;
     }
     if (matchesKey(data, "enter") || matchesKey(data, "c")) {
-      if (highlight !== undefined) startCopy(highlight);
+      // The highlighted line's pair, read off the last frame: its name to copy and the text the
+      // confirmation draws (design D9).
+      const copied = frameLines.find(line => line.id === remembered[open].highlight);
+      if (copied !== undefined) startCopy({ name: copied.name, shownName: copied.shownName });
       return;
     }
     if (matchesKey(data, "j") || matchesKey(data, "down")) {
@@ -275,12 +269,20 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
     const inner = frameWidth - FRAME;
     const layout = layoutOf(options.rows());
 
-    const content = options.content(source);
-    source = content.tab.source;
+    const content = options.content(open, remembered[open].source);
+    // The tab the builder answered is the one this section was left on: the view writes it back, so a
+    // source that disappears falls back in the builder and the record follows (design D10).
+    remembered[open].source = content.tab.source;
     sourceNames = content.sources.map((one: ReferenceSource) => one.name);
-    lineNames = content.tab.lines.filter(isLine).map(line => line.name);
-    if (highlight === undefined || !lineNames.includes(highlight)) highlight = lineNames[0];
-    const plan = planOf(content.tab, inner);
+    lineIds = content.tab.lines.filter(isLine).map(line => line.id);
+    if (remembered[open].highlight === undefined || !lineIds.includes(remembered[open].highlight!)) {
+      remembered[open].highlight = lineIds[0];
+    }
+    const highlight = remembered[open].highlight;
+    frameLines = content.tab.lines.filter(isLine);
+    // The open section's own entry plans the table: its columns, their widths and their gap (D1).
+    const spec = SECTIONS[open];
+    const plan = spec.plan(Math.max(0, inner - GUTTER), factsOf(content.tab));
 
     /** A column's cell: its text clipped inside its own text width, then the gap that follows it. */
     const column = (text: string, width: number, gap: number): string => {
@@ -289,16 +291,13 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
       return fitColumns(fitColumns(text, width - gap, "…"), width, "");
     };
 
-    /** One table line: the gutter, the four columns, and whatever the plan leaves over. */
-    const tableRow = (
-      variable: string, shows: string, number: string, meaning: string, selected: boolean,
-    ): string => {
-      const used = plan.variable + plan.shows + plan.number + plan.meaning;
+    /** One table line: the gutter, one cell per column, and whatever the plan leaves over. */
+    const tableRow = (texts: readonly string[], selected: boolean): string => {
+      const used = plan.reduce((sum, width) => sum + width, 0);
       const leftover = " ".repeat(Math.max(0, inner - GUTTER - used));
-      const body = column(variable, plan.variable, GAP)
-        + column(shows, plan.shows, GAP)
-        + column(number, plan.number, GAP)
-        + column(meaning, plan.meaning, 0);
+      const body = plan
+        .map((width, at) => column(texts[at] ?? "", width, at === plan.length - 1 ? 0 : GAP))
+        .join("");
       const row = `${selected ? MARKER : " ".repeat(GUTTER)}${body}${leftover}`;
       if (!selected) return row;
       // A clipped column ends in a reset, which would end the selection mid-line: every reset inside
@@ -316,7 +315,7 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
     /** The table's body: the window the highlight is inside, padded to the rows it has. */
     const bodyRows = (): string[] => {
       const entries = content.tab.lines;
-      const at = entries.findIndex(entry => entry.kind === "line" && entry.name === highlight);
+      const at = entries.findIndex(entry => entry.kind === "line" && entry.id === highlight);
       if (at !== -1) {
         if (at < scroll) scroll = at;
         if (at >= scroll + layout.body) scroll = at - layout.body + 1;
@@ -324,9 +323,9 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
       scroll = Math.min(Math.max(0, scroll), Math.max(0, entries.length - layout.body));
       const drawn = entries.slice(scroll, scroll + layout.body).map(entry => entry.kind === "heading"
         ? headingRow(entry.text)
-        : tableRow(entry.variable, entry.shows, entry.number, entry.meaning, entry.name === highlight));
+        : tableRow(entry.texts, entry.id === highlight));
       // The body takes every row that is left over, so the frame does not move between tabs.
-      while (drawn.length < layout.body) drawn.push(tableRow("", "", "", "", false));
+      while (drawn.length < layout.body) drawn.push(tableRow([], false));
       return drawn;
     };
 
@@ -389,9 +388,7 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
     if (layout.art) for (const row of WORDMARK_ROWS) lines.push(artRow(row));
     if (layout.tabs) lines.push(framed(tabStrip()));
     if (layout.sentence) lines.push(framed(wideRow(content.tab.sentence ?? "")));
-    if (layout.header) {
-      lines.push(framed(tableRow(COLUMNS[0], COLUMNS[1], COLUMNS[2], COLUMNS[3], false)));
-    }
+    if (layout.header) lines.push(framed(tableRow(spec.headers, false)));
     for (const row of bodyRows()) lines.push(framed(row));
     if (layout.hints) lines.push(framed(hintsRow()));
     if (layout.framed) lines.push(edgeRow(BOTTOM_LEFT, BOTTOM_RIGHT));

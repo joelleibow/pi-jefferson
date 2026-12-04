@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { createReferenceView } from "../extensions/jefferson/components/reference/reference-view.ts";
-import type { ReferenceContent } from "../extensions/jefferson/components/reference/reference-lines.ts";
+import type { ReferenceContent, SectionKey } from "../extensions/jefferson/components/reference/reference-lines.ts";
+import { GAP, SECTIONS } from "../extensions/jefferson/components/reference/reference-sections.ts";
 import { themeFor } from "./fake-theme.ts";
 
 test("V0 the theme helper renders in either colour mode, and its tokens are distinct", () => {
@@ -76,15 +77,15 @@ function tabOf(names: readonly string[], options: { label?: string; source?: str
     source: options.source ?? "jefferson",
     label: options.label ?? "Jefferson",
     sentence: options.sentence,
+    lead: undefined,
     lines: [
       { kind: "heading" as const, text: "Model" },
       ...names.map(name => ({
         kind: "line" as const,
+        id: name,
         name,
-        variable: name,
-        shows: "claude-opus-4",
-        number: "",
-        meaning: "the model the session is running",
+        shownName: name,
+        texts: [name, "claude-opus-4", "", "the model the session is running"],
       })),
     ],
   };
@@ -94,7 +95,7 @@ function tabOf(names: readonly string[], options: { label?: string; source?: str
 function viewAt(options: {
   rows?: number | undefined;
   mode?: "truecolor" | "256color";
-  content?: (source: string | undefined) => ReferenceContent;
+  content?: (section: SectionKey, source: string | undefined) => ReferenceContent;
   copy?: (text: string) => Promise<void>;
   requestRender?: () => void;
   close?: () => void;
@@ -112,6 +113,16 @@ function viewAt(options: {
     close: options.close ?? (() => {}),
   });
 }
+
+test("redgreen S1 the section record holds each section's letter, label, sources and headers", () => {
+  // Adding a section is one entry here and one builder, so the entry carries every fact the header,
+  // the tab strip, the plan and the hints read (design D1).
+  assert.equal(SECTIONS.variables.letter, "v");
+  assert.equal(SECTIONS.variables.label, "variables");
+  assert.equal(SECTIONS.variables.hasSources, true);
+  assert.deepEqual(SECTIONS.variables.headers, ["Variable", "Shows", "Number", "Meaning"]);
+  assert.equal(GAP, 2, "every plan counts its columns with one gap");
+});
 
 // ---- The frame, the clip inside it, and the art in the header (task 4.3) ------------------------
 
@@ -208,13 +219,13 @@ function probeContent(options: {
       source,
       label,
       sentence: options.sentence,
+      lead: undefined,
       lines: [{
         kind: "line",
+        id: name,
         name,
-        variable: name,
-        shows: options.shows ?? "SSS",
-        number: options.number ?? "NNN",
-        meaning: options.meaning ?? "MMM",
+        shownName: name,
+        texts: [name, options.shows ?? "SSS", options.number ?? "NNN", options.meaning ?? "MMM"],
       }],
     },
   };
@@ -395,7 +406,7 @@ function labelOf(name: string): string {
 
 /** A content function over fixed tabs, answering one source's tab and Jefferson's for no source. */
 function frames(tabs: Readonly<Record<string, readonly Entry[]>>, order: readonly string[]) {
-  return (source: string | undefined): ReferenceContent => {
+  return (_section: SectionKey, source: string | undefined): ReferenceContent => {
     const chosen = source !== undefined && order.includes(source) && Object.hasOwn(tabs, source) ? source : "jefferson";
     return {
       sources: order.map(name => ({ name, label: labelOf(name) })),
@@ -403,9 +414,12 @@ function frames(tabs: Readonly<Record<string, readonly Entry[]>>, order: readonl
         source: chosen,
         label: labelOf(chosen),
         sentence: undefined,
+        lead: undefined,
         lines: tabs[chosen]!.map(entry => "heading" in entry
           ? { kind: "heading" as const, text: entry.heading }
-          : { kind: "line" as const, name: entry.line, variable: entry.line, shows: "", number: "", meaning: "" }),
+          : {
+            kind: "line" as const, id: entry.line, name: entry.line, shownName: entry.line, texts: [entry.line, "", "", ""],
+          }),
       },
     };
   };
@@ -466,7 +480,8 @@ test("V16 a tab change moves the highlight to the new tab's first line", () => {
 
 test("V17 a highlight whose line disappears falls back to the first", () => {
   let lines: readonly Entry[] = skipTab;
-  const content = (source: string | undefined): ReferenceContent => frames({ jefferson: lines }, ["jefferson"])(source);
+  const content = (_section: SectionKey, source: string | undefined): ReferenceContent =>
+    frames({ jefferson: lines }, ["jefferson"])(_section, source);
   const view = viewAt({ rows: 12, content });
   view.render(76);
   view.handleInput("j");
@@ -561,7 +576,7 @@ test("V20 with one source, tab leaves it in view", () => {
 test("V21 the source list is read every frame, and a disappeared source falls back", () => {
   let order: string[] = ["jefferson", "taiknr"];
   const tabs = { jefferson: [{ line: "$a" }], taiknr: [{ line: "$taiknr.saved" }] };
-  const content = (source: string | undefined): ReferenceContent => frames(tabs, order)(source);
+  const content = (_section: SectionKey, source: string | undefined): ReferenceContent => frames(tabs, order)(_section, source);
   const view = viewAt({ rows: 12, content });
   view.render(76);
   view.handleInput("\t");
@@ -578,7 +593,7 @@ test("V21 the source list is read every frame, and a disappeared source falls ba
 test("V22 a source registering while the overlay is open appears on the next frame", () => {
   let order: string[] = ["jefferson"];
   const tabs = { jefferson: [{ line: "$a" }], taiknr: [{ line: "$taiknr.saved" }] };
-  const view = viewAt({ rows: 12, content: source => frames(tabs, order)(source) });
+  const view = viewAt({ rows: 12, content: (section, source) => frames(tabs, order)(section, source) });
   view.render(76);
   assert.equal(marked(view.render(76)), "$a");
   order = ["jefferson", "taiknr"];
@@ -594,11 +609,11 @@ test("V23 the builder's fallback tab is the one drawn, and V24 the first frame a
   // source the builder does not have answers Jefferson's tab, and the view follows it (design D10).
   const asked: Array<string | undefined> = [];
   const tabs = { jefferson: [{ line: "$a" }], taiknr: [{ line: "$taiknr.saved" }] };
-  const content = (source: string | undefined): ReferenceContent => {
+  const content = (_section: SectionKey, source: string | undefined): ReferenceContent => {
     asked.push(source);
     const known = source !== undefined && Object.hasOwn(tabs, source) ? source : "jefferson";
     return { sources: [{ name: "jefferson", label: "Jefferson" }, { name: "taiknr", label: "taiknr" }],
-      tab: frames(tabs, ["jefferson", "taiknr"])(known).tab };
+      tab: frames(tabs, ["jefferson", "taiknr"])("variables", known).tab };
   };
   const view = viewAt({ rows: 12, content });
   assert.deepEqual(asked, [], "no call before the first render");
@@ -608,9 +623,33 @@ test("V23 the builder's fallback tab is the one drawn, and V24 the first frame a
   assert.equal(asked.length, 1, "one call per render");
   // A tab the builder answers with Jefferson's tab while the view asked for another source.
   const stale = frames({ jefferson: [{ line: "$a" }] }, ["jefferson", "taiknr"]);
-  const following = viewAt({ rows: 12, content: () => stale(undefined) });
+  const following = viewAt({ rows: 12, content: () => stale("variables", undefined) });
   following.render(76);
   assert.equal(marked(following.render(76)), "$a", "the tab drawn is the one the builder answered");
+});
+
+test("redgreen S8 copying a name that carries a control character", async () => {
+  // A row's spelling may hold anything: the clipboard receives it as written, and the confirmation
+  // and the table draw it collapsed, so one line stays one line (design D9).
+  const clipboard = fakeCopy();
+  const content = (): ReferenceContent => ({
+    sources: [{ name: "jefferson", label: "Jefferson" }],
+    tab: {
+      source: "jefferson", label: "Jefferson", sentence: undefined, lead: undefined,
+      lines: [{
+        kind: "line", id: "1:1", name: "pom\ndoro", shownName: "pom doro", texts: ["pom doro", "", "", ""],
+      }],
+    },
+  });
+  const view = viewAt({ rows: 12, content, copy: clipboard.copy });
+  view.render(76);
+  view.handleInput("c");
+  assert.deepEqual(clipboard.calls, ["pom\ndoro"], "the clipboard holds the name as written");
+  clipboard.pending[0]!.resolve();
+  await flushed();
+  const rendered = view.render(76);
+  assert.equal(hintRow(rendered).trimEnd(), "copied pom doro", "the confirmation draws it collapsed");
+  for (const line of rendered) assert.equal(visible(line).includes("\n"), false, "no line carries a newline");
 });
 
 // ---- The height budget (task 4.6) ---------------------------------------------------------------
@@ -857,9 +896,9 @@ test("V35 dispose is idempotent, and escape closes once", () => {
 test("V36 one content call per render, and none from a key", () => {
   let calls = 0;
   const inner = frames({ jefferson: copyTab }, ["jefferson"]);
-  const content = (source: string | undefined): ReferenceContent => {
+  const content = (_section: SectionKey, source: string | undefined): ReferenceContent => {
     calls += 1;
-    return inner(source);
+    return inner(_section, source);
   };
   const view = viewAt({ rows: 12, content });
   view.render(76);

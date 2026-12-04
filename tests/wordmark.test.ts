@@ -74,7 +74,7 @@ function header(mode: "truecolor" | "256color" = "truecolor", width = 76): strin
     requestRender: () => {},
     content: () => ({
       sources: [{ name: "jefferson", label: "Jefferson" }],
-      tab: { source: "jefferson", label: "Jefferson", sentence: undefined, lines: [] },
+      tab: { source: "jefferson", label: "Jefferson", sentence: undefined, lead: undefined, lines: [] },
     }),
     copy: async () => {},
     close: () => {},

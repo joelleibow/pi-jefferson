@@ -188,6 +188,18 @@ export function collapse(text: string): string {
 }
 
 /**
+ * Provider or file text at the trust edge: one line, its control characters collapsed to spaces and
+ * its edges trimmed, and absent when nothing is left. Never a string a terminal would interpret
+ * (design D9). It sits beside `collapse`, the rule it applies, because the reference's builders call
+ * it and none of them may import the seam at runtime (design D15).
+ */
+export function plainText(text: string | undefined): string | undefined {
+  if (text === undefined) return undefined;
+  const collapsed = collapse(text).trim();
+  return collapsed === "" ? undefined : collapsed;
+}
+
+/**
  * A parse fault, without the instrument's name: the reader names the instrument as the document
  * wrote the key, as it already does for a style the theme refuses (design D13; RD-01).
  */

@@ -664,7 +664,7 @@ anything that imports them.
 
 ### 6.1 `plainText` moves beside `collapse`
 
-- [ ] 6.1 Move part 1's one plain-text helper, unchanged, from `reference-content.ts` into
+- [x] 6.1 Move part 1's one plain-text helper, unchanged, from `reference-content.ts` into
   `format.ts` beside `collapse` and export it; `reference-content.ts` imports it; and set the
   `format.ts` row of the export pin in `tests/jefferson.test.ts` to
   `["collapse", "composeSelected", "foregroundCheck", "inspectFormats", "numberOf", "parseFormat", "parsePlain", "plainText", "providerNameFault", "resolveFormat", "resolvePlain", "stateFormats", "validateStyle"]`. Red before the
@@ -676,7 +676,7 @@ anything that imports them.
 
 ### 6.2 `reference-lines.ts` types, Variables alone
 
-- [ ] 6.2 Update `extensions/jefferson/components/reference/reference-lines.ts` before anything
+- [x] 6.2 Update `extensions/jefferson/components/reference/reference-lines.ts` before anything
   imports the new shapes: `SectionKey = "variables"` (each later group adds its member);
   `SectionSpec` with `readonly letter: KeyId`, importing `type KeyId` from `@earendil-works/pi-tui`
   as design D1 specifies (so a misspelt letter is a compile error and `matchesKey` accepts it);
@@ -691,7 +691,7 @@ anything that imports them.
 
 ### 6.3 `reference-sections.ts` with the Variables entry
 
-- [ ] 6.3 Failing test first: `redgreen S1` (the `variables` entry) in `tests/reference-view.test.ts`
+- [x] 6.3 Failing test first: `redgreen S1` (the `variables` entry) in `tests/reference-view.test.ts`
   — `SECTIONS.variables` has letter `"v"`, label `"variables"`, `hasSources: true`, headers
   `["Variable", "Shows", "Number", "Meaning"]`, and `GAP === 2`; beside adding
   `reference-sections.ts` with `["GAP", "SECTIONS"]` to the export pin in `tests/jefferson.test.ts`.
@@ -706,7 +706,7 @@ anything that imports them.
 
 ### 6.4 The seam, `reference-variables.ts` and the 25 Variables fixtures
 
-- [ ] 6.4 Failing test first: `redgreen E11` for `"variables"` in `tests/reference-content.test.ts`,
+- [x] 6.4 Failing test first: `redgreen E11` for `"variables"` in `tests/reference-content.test.ts`,
   the 25 Variables cases rewritten to the new seam, and `reference-variables.ts` with
   `["variablesTab"]` in the export pin of `tests/jefferson.test.ts`. First build two test-local
   fixtures in `tests/reference-content.test.ts` from real objects:
@@ -739,7 +739,7 @@ anything that imports them.
 
 ### 6.5 The view reads the record, Variables alone
 
-- [ ] 6.5 Failing test first in `tests/reference-view.test.ts`: `redgreen S8` (copying a name that
+- [x] 6.5 Failing test first in `tests/reference-view.test.ts`: `redgreen S8` (copying a name that
   carries a control character puts `"pom\ndoro"` on the clipboard, reads `copied pom doro` in hints,
   and renders no newline), and migrate the test helpers to the new signature and line shape —
   in `tests/reference-view.test.ts`, `viewAt`'s `content` becomes `(section: SectionKey, source:
@@ -765,7 +765,7 @@ anything that imports them.
 
 ### 6.6 `startup.ts`'s closure over `ReferenceInputs`
 
-- [ ] 6.6 Update `extensions/jefferson/startup.ts`: in the command handler, capture
+- [x] 6.6 Update `extensions/jefferson/startup.ts`: in the command handler, capture
   `const configuration = latest;` beside `const sample = liveSample;` (`latest` is the read that
   installed the footer, set via `latest = configuration` at `startup.ts:191`, before `liveSample` at
   `:208` and `installFooter` at `:209`), grow the existing refusal to `sample === undefined || configuration === undefined
@@ -783,7 +783,7 @@ anything that imports them.
   `referenceContent` call fails `pnpm typecheck` against `ReferenceInputs` and breaks `part 1's E1`,
   `E7`, `E8`, `E12` until migrated. Verify: `pnpm typecheck` green and `part 1's E1`–`E12` green
   (with Group 9's height changes still at part 1's 6-row budget here).
-- [ ] 6.7 Group gate: `pnpm typecheck` and `pnpm test` green, with Variables alone (`V8`, `V9`, `V10`,
+- [x] 6.7 Group gate: `pnpm typecheck` and `pnpm test` green, with Variables alone (`V8`, `V9`, `V10`,
   `V11`, `V25`, part 1's view and content tests, `redgreen E11` for `"variables"`, `redgreen S1` for
   `"variables"` and `redgreen S8` green, and `V8`/`V25` guarding Variables' header floor).
 
