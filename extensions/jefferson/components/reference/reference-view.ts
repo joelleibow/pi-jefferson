@@ -194,6 +194,9 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
     void options.copy(text).then(() => finishCopy(text, undefined), (error: unknown) => finishCopy(text, error));
   };
 
+  // Escape marks the view closed before it hands the close over, so a copy that settles after this
+  // frame changes nothing it draws; pi's own `dispose()` sets the same flag when it hides the
+  // overlay for another reason (design D11).
   const close = (): void => {
     if (closed) return;
     closed = true;

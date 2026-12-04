@@ -657,7 +657,7 @@ the layout rule's, and `V` the view's, each defined in the task 4.3 to 4.7 that 
 
 ## 7. Verification, and the check only Joel can make
 
-- [ ] 7.1 **Rerun every scenario's proof against the finished code.**
+- [x] 7.1 **Rerun every scenario's proof against the finished code.**
   `pnpm typecheck`, `pnpm test` and `openspec validate reference-overlay --strict` green, and every
   scenario in the four delta specs re-read against the check the task above names for it, after the
   last code change rather than at the task that first proved it. The pairs are those named in groups
@@ -665,7 +665,7 @@ the layout rule's, and `V` the view's, each defined in the task 4.3 to 4.7 that 
   and the export pin in 6.1.
   Each row of the Scenario map is rerun against the finished code.
 
-- [ ] 7.2 **Packing, by command.**
+- [x] 7.2 **Packing, by command.**
   `pnpm pack --dry-run --json` lists `extensions/jefferson/components/reference/wordmark.ts` and the
   other new source files, and no path under `tests/`; nothing in this change edits `package.json`;
   and `exports["./instruments"]` keeps its path. Measured: the listing held
