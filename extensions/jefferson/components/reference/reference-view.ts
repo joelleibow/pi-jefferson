@@ -1,8 +1,10 @@
 /**
- * The reference as a component: the frame in the wordmark's gradient, the approved art in the
- * header, the tab strip, one table inside the budget the usable rows give it, and the keys that
- * move, copy, switch and close. It holds no store and no timer: every frame's values arrive through
- * the content function it is handed, and pi's own frames redraw it (design D1, D2, D3, D10-D12).
+ * The reference as a component: the frame in the wordmark's gradient, the approved art and the menu
+ * bar in the header, the tab strip, one table inside the budget the usable rows give it, and the keys
+ * that move, copy, switch and close. Every section's entry in `reference-sections.ts` decides its
+ * columns, its plan, its tab strip and its hints, so no per-section drawing code lives here. It holds
+ * no store and no timer: every frame's values arrive through the content function it is handed, and
+ * pi's own frames redraw it (design D1, D2, D10-D12).
  *
  * It depends on its own directory and the host's packages, and on nothing else of Jefferson's.
  */
@@ -83,7 +85,7 @@ const FRAME = 4;
  */
 const FURNITURE = 7;
 
-/** The rows the art draws, and the body's floor before the art may take its rows (design D3). */
+/** The rows the art draws, and the body's floor before the art may take its rows (design D11). */
 const ART_ROWS = 6;
 const BODY_FLOOR = 8;
 
@@ -99,7 +101,7 @@ const SELECTED = { fg: "text", bg: "selectedBg" } as const;
 /** The reset every clip and pad writes, and the one the highlight is reopened after (design D2). */
 const RESET = "\x1b[0m";
 
-/** Which rows a height can hold, and how many of them are the body's (design D3's table). */
+/** Which rows a height can hold, and how many of them are the body's (design D11's table). */
 interface Layout {
   readonly framed: boolean;
   readonly hints: boolean;
@@ -435,7 +437,7 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
     if (layout.hints) lines.push(framed(hintsRow()));
     if (layout.framed) lines.push(edgeRow(BOTTOM_LEFT, BOTTOM_RIGHT));
     // One usable row draws the highlighted line alone: a hint with no line under it names keys that
-    // act on nothing, and an edge with no line between them frames nothing (design D3).
+    // act on nothing, and an edge with no line between them frames nothing (design D11).
     return lines;
   };
 

@@ -307,7 +307,7 @@ moving while a turn streams on his machine. Task 11.1.
 
 ### 1.1 `Parsed.written` keeps the text a format was written with
 
-- [ ] 1.1 Failing test first: `redgreen A5` in `tests/instrument.test.ts` — `Parsed.written` is the
+- [x] 1.1 Failing test first: `redgreen A5` in `tests/instrument.test.ts` — `Parsed.written` is the
   text `parseFormat` was handed, before its collapse and trim. Boundary: leading spaces and a trailing
   tab (`  $contextPercent\t`); a threshold that writes only a style keeps the top level's `written`
   while one that writes a format replaces it; and a state the file leaves unwritten, whose parse is
@@ -320,7 +320,7 @@ moving while a turn streams on his machine. Task 11.1.
 
 ### 1.2 The format the top level was written with, and the type route that carries it
 
-- [ ] 1.2 Failing test first: `redgreen A3` in `tests/instrument.test.ts` — `topLevelFormat` is the
+- [x] 1.2 Failing test first: `redgreen A3` in `tests/instrument.test.ts` — `topLevelFormat` is the
   file's text for the top level, read with no sample and no provider call (`read === 0`), and the
   declaration's default where the file writes none. Boundary: a file writing no top-level `format`; a
   threshold writing its own format; a top level that names a provider's variable and must not run it.
@@ -343,7 +343,7 @@ moving while a turn streams on his machine. Task 11.1.
 
 ### 1.3 `drawn`, one shared resolution with `render`, and the containment around it
 
-- [ ] 1.3 Failing test first: `redgreen A1`, `A2` and `A4` in `tests/instrument.test.ts`. A1: `drawn`
+- [x] 1.3 Failing test first: `redgreen A1`, `A2` and `A4` in `tests/instrument.test.ts`. A1: `drawn`
   answers the text `render` answers and hands the store no instant — a showing `$timed(contextPercent,
   10)` piece leaves `expireAt` empty after `drawn` alone and holding `10000` after `render`. A2: the
   format in force is the picked state's `written` — with a top level of `$contextPercent`, then
@@ -366,13 +366,13 @@ moving while a turn streams on his machine. Task 11.1.
   and forwards no expiry at all (design D4; `design-review.md`, ZO4-1). Verify: `redgreen A1`,
   `redgreen A2` and `redgreen A4` red at the base (`TypeError: bound.drawn is not a function`) then
   green, and `pnpm typecheck` green.
-- [ ] 1.4 Group gate: `pnpm typecheck` and `pnpm test` green.
+- [x] 1.4 Group gate: `pnpm typecheck` and `pnpm test` green.
 
 ## 2. The registry's listing, name rule and labels
 
 ### 2.1 One store, read by full name, answering the extension that registered a declaration
 
-- [ ] 2.1 Failing test first: `redgreen B3` in `tests/registration.test.ts` —
+- [x] 2.1 Failing test first: `redgreen B3` in `tests/registration.test.ts` —
   `instrumentExtension()` answers the registering extension, `undefined` for an unknown name and for a
   provider's name after `clearProvided`, while Jefferson's own stay. Boundary: an unknown name;
   `clearProvided` called; Jefferson's registration, which nothing clears. Then make the registry's one
@@ -386,7 +386,7 @@ moving while a turn streams on his machine. Task 11.1.
 
 ### 2.2 `instrumentSets()` and the one rule for the spelling a row writes
 
-- [ ] 2.2 Failing test first: `redgreen B1` and `B2` in `tests/registration.test.ts`. B1:
+- [x] 2.2 Failing test first: `redgreen B1` and `B2` in `tests/registration.test.ts`. B1:
   `instrumentSets()` answers Jefferson's set first and each extension's after it, no set for an
   extension with no declaration, and every `spelling` satisfies
   `normalizeName(spelling) === declaration.name`. B2: the order is each extension's **first
@@ -406,14 +406,14 @@ moving while a turn streams on his machine. Task 11.1.
 
 ### 2.3 Jefferson's label, one home
 
-- [ ] 2.3 Failing test first: `redgreen B4` in `tests/registration.test.ts` — `sourceLabel` answers
+- [x] 2.3 Failing test first: `redgreen B4` in `tests/registration.test.ts` — `sourceLabel` answers
   `Jefferson` for Jefferson's own extension and the registered name otherwise. Boundary: `none`. Then `sourceLabel` and
   the private `JEFFERSON_LABEL`, moved unchanged out of `reference-content.ts`, so the Variables and
   the Instruments builders call one home (design D15), and set the `registration.ts` row of the
   export pin in `tests/jefferson.test.ts` to
   `["createRegistry", "isProvidedName", "normalizeName", "sourceLabel", "writtenName"]`. Verify: `redgreen B4` and
   the export pin green.
-- [ ] 2.4 Group gate: `pnpm typecheck` and `pnpm test` green.
+- [x] 2.4 Group gate: `pnpm typecheck` and `pnpm test` green.
 
 ## 3. The read's facts and the file's state
 
@@ -1122,7 +1122,7 @@ anything that imports them.
 
 ## 10. The final gate
 
-- [ ] 10.1 Confirm the export pin and `L1` in `tests/jefferson.test.ts` (adds no entry of its own):
+- [x] 10.1 Confirm the export pin and `L1` in `tests/jefferson.test.ts` (adds no entry of its own):
   confirm the whole export pin assembled across tasks 2.2, 2.3, 3.3, 4.1, 5.1, 6.1, 6.3, 6.4, 7.2,
   8.1 and 8.2 (`placement.ts` with its five keys, `reference-variables.ts` with `variablesTab`,
   `reference-instruments.ts` with `instrumentsTab`, `reference-rows.ts` with `rowsPage`,
@@ -1134,7 +1134,7 @@ anything that imports them.
   grouping directories (`["instruments", "reference", "row", "variables", "visuals"]`) is unchanged
   with no directory added and no `components/reference/` file importing `format.ts`,
   `registration.ts` or `configuration.ts` (design, Module & File Placement).
-- [ ] 10.2 Final gate: `pnpm typecheck` and every test in `pnpm test` green (1119 base tests plus all
+- [x] 10.2 Final gate: `pnpm typecheck` and every test in `pnpm test` green (1119 base tests plus all
   checks this plan adds, count unpinned), rerun every row of the Scenario Coverage table against the
   finished code, and run `openspec validate reference-instruments-and-rows --strict` green (valid at
   the base and with the change, with three INFO lines saying archive would refuse until part 1

@@ -958,6 +958,11 @@ test("redgreen E9 Rows states where the footer comes from, in five states and tw
   const rejected = readThroughSource({ rows: "not a list" });
   assert.equal(lead(rejected), `rejected; the default row draws · ${rejected.path}`);
   assert.equal(sentence(rejected), "the rows value is not a list", "the reason, verbatim");
+  // A rejection's reason carrying a C1 byte the rejection left raw draws as spaces, on one row.
+  const c1 = readThroughSource({ rows: [[{ instrument: "model", "wi\u009bdth": 1 }]] });
+  assert.equal(c1.configuration.file.kind, "rejected");
+  assert.equal(/[\u0000-\u001f\u007f-\u009f]/.test(sentence(c1) ?? ""), false, JSON.stringify(sentence(c1)));
+  assert.ok((sentence(c1) ?? "").includes("wi dth"), "a space where the C1 byte was");
   const rowless = readThroughSource({ instruments: { pomodoro: { format: "$contextPercent" } } });
   assert.equal(lead(rowless), `no rows; the default row draws · ${rowless.path}`);
   assert.equal(sentence(rowless), undefined, "which is not the same statement as no file existing");
