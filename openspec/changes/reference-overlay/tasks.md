@@ -409,7 +409,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
 
 ## 5. The command, the harness and the overlay's lifetime
 
-- [ ] 5.1 **The command opens the overlay, and writes nothing into the transcript.** R1, R16.
+- [x] 5.1 **The command opens the overlay, and writes nothing into the transcript.** R1, R16.
   Failing tests first, in `tests/jefferson.test.ts`. This task lands the harness its cases need:
   `tests/session-harness.ts` gains D13's surface, cited by name and not restated here —
   `CommandContext`, and `session.command()` building the context from the session's own mode (D13),
@@ -478,7 +478,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
   E-cases above and the transcript assertion green, and the harness's captured options carry the
   margin the height cases read in 5.2.
 
-- [ ] 5.2 **The height table through the harness.** R9.
+- [x] 5.2 **The height table through the harness.** R9.
   Failing test first: **E6** — `/jefferson` through the harness at 24, 22, 21, 6, 4, 3, 2 and 0
   terminal rows, rendering the captured view, each height asserted against D3's table, with the
   margin read from the options the command passed and never from a second constant.
@@ -490,7 +490,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
   captured margin, floored at 1; at 0 rows the `rows` closure answers `undefined` and the line count
   is 8, with no art (D3).
 
-- [ ] 5.3 **Frames come from pi, and the footer keeps its own.** R13.
+- [x] 5.3 **Frames come from pi, and the footer keeps its own.** R13.
   Failing tests first: **E7** a provider's report redraws the overlay with no key pressed — a
   `jefferson:update` raises `session.repaints()` by one and the next frame shows the new value; **E8**
   the overlay leaves the footer's timed piece alone — five renders of the captured view arm no timer
@@ -502,7 +502,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
   piece armed before the overlay opens; several frames in a row.
   Verify: all three green, and no `setTimeout` or `clearTimeout` occurs across the overlay's renders.
 
-- [ ] 5.4 Group close: `pnpm typecheck` and `pnpm test` green, with E1 to E10, E12 and the transcript
+- [x] 5.4 Group close: `pnpm typecheck` and `pnpm test` green, with E1 to E10, E12 and the transcript
   assertion green. The export pin is green with every new file's exports named and the report's line
   still listed; E11's "the report's line is gone" is 6.1's Verify. Every test at `6fa834d` passes
   unedited, apart from the command tests this group rewrites (including P1's rename) and the pin
@@ -510,7 +510,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
 
 ## 6. The text report retires
 
-- [ ] 6.1 **Delete the report, its test and its pin line.** R1, R16, D14.
+- [x] 6.1 **Delete the report, its test and its pin line.** R1, R16, D14.
   Failing check first: the export-surface pin in `tests/jefferson.test.ts` is red the moment
   `extensions/jefferson/variables-report.ts` goes — it names a file that no longer exists — and green
   once the report's line goes with it (`redgreen-derek.md` **E11**, "the report's line is gone").
@@ -522,7 +522,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
   This deletion is the whole of the retirement's implementation. Its record is the docs pass's ADR
   `0033`, which is not a task here.
 
-- [ ] 6.2 Group close: `pnpm typecheck` and `pnpm test` green.
+- [x] 6.2 Group close: `pnpm typecheck` and `pnpm test` green.
 
 ## Scenario map
 

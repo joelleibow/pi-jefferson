@@ -4,8 +4,11 @@
  */
 import { homedir } from "node:os";
 
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { copyToClipboard, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
+import type { OverlayOptions } from "@earendil-works/pi-tui";
+
+import { createReferenceView } from "./components/reference/reference-view.ts";
 import { acceptedWarning, configurationPaths, readConfiguration, type Configuration } from "./configuration.ts";
 import { createProviderFields } from "./data/provider-fields.ts";
 import { feedSessionData } from "./data/session-data-feed.ts";
@@ -14,8 +17,18 @@ import { createFaultLedger } from "./faults.ts";
 import { installFooter } from "./footer-setup.ts";
 import { createRegistry } from "./registration.ts";
 import { createRegistrationListener } from "./registration-listener.ts";
+import { referenceContent } from "./reference-content.ts";
 import { FALLBACK, SHIPPED } from "./shipped.ts";
-import { variablesReport } from "./variables-report.ts";
+
+/** The overlay's geometry: the one home of its width, its anchor and its margins (design D1). */
+const overlayOptions = { anchor: "center", width: "90%", minWidth: 76, margin: 1 } as const satisfies OverlayOptions;
+
+/** What a rejection of the overlay's own promise is reported as, once. A non-Error has no message. */
+function openFailure(error: unknown): string {
+  return error instanceof Error
+    ? `pi-jefferson: the reference could not open: ${error.message}`
+    : "pi-jefferson: the reference could not open.";
+}
 
 /** One timer, and the cancel that clears it: the scheduler the composition root supplies. */
 function schedule(callback: () => void, delayMs: number): () => void {
@@ -115,22 +128,38 @@ export function startUp(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("jefferson", {
-    description: "List every variable, and what each one shows now",
+    description: "Show every variable, and what each one shows now, over the transcript",
     handler: async (_args, ctx) => {
-      // The tables are the command, so no argument asks for anything else, and a session whose store
-      // is released, or that never installed one, has none to print (owner-rulings.md, 2026-11-30).
-      // `VERSION` is deliberately not printed either: it is `0.0.0-alpha` while `package.json` says
-      // `0.1.1`, so it would report a wrong version.
+      // The command's whole answer is the overlay, so no argument asks for anything else, and a
+      // session whose store is released, or that never installed one, has none to draw
+      // (owner-rulings.md R1; design D1, D11).
       //
       // A released store reads no instant (`Readings.sampledAt`), and its footer is gone whichever
-      // path released it: the host disposing it for another footer, or the session's shutdown.
-      const readings = liveSample?.();
-      if (readings?.sampledAt === undefined) {
+      // path released it: the host disposing it for another footer, or the session's shutdown. The
+      // sample is read once here for that guard, and the content closure reads it per frame.
+      const sample = liveSample;
+      if (sample === undefined || sample().sampledAt === undefined) {
         ctx.ui.notify("pi-jefferson — no statusline footer is installed.", "info");
         return;
       }
-      // Jefferson's set first, then one table per extension, in registration order.
-      ctx.ui.notify(variablesReport(readings, registry.variableSets()), "info");
+      // The command does not await the overlay's promise: pi leaves it pending when it removes the
+      // overlay on a reload or a session switch, and an awaited one would queue input forever. Its
+      // rejection is reported once, at warning level, so nothing is swallowed (design D11).
+      const opened = ctx.ui.custom<undefined>((tui, theme, _keybindings, done) => createReferenceView({
+        theme,
+        // The usable rows: the terminal's less the overlay's margin above and below, floored at 1.
+        rows: () => {
+          const reported = tui.terminal.rows;
+          return typeof reported === "number" && reported > 0
+            ? Math.max(1, reported - overlayOptions.margin * 2)
+            : undefined;
+        },
+        requestRender: () => tui.requestRender(),
+        content: source => referenceContent(sample(), registry.variableSets(), source, fault => faults.record(fault)),
+        copy: copyToClipboard,
+        close: () => done(undefined),
+      }), { overlay: true, overlayOptions });
+      void opened.catch((error: unknown) => ctx.ui.notify(openFailure(error), "warning"));
     },
   });
 

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { ReadingsView } from "../extensions/jefferson/data/field-value.ts";
 import { stripTerminalSequences, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
 import { DEFAULT_CELL_TEXT } from "../extensions/jefferson/components/instruments/instrument.ts";
@@ -36,15 +37,46 @@ test("registers exactly one command", () => {
   assert.deepEqual([...harness().commands.keys()], ["jefferson"]);
 });
 
-test("the jefferson command shows every variable and what it shows now", async (t) => {
+/** A rendered overlay line's visible text, with the host's framing and every escape dropped. */
+function drawn(line: string): string {
+  return stripTerminalSequences(visible(line));
+}
+
+/** The overlay's inner text: the frame's edge and its space on each side taken off. */
+function inside(line: string): string {
+  return drawn(line).slice(2, -2);
+}
+
+/** The one overlay a session opened, or a failure naming what it opened instead. */
+function onlyOverlay(session: FakeSession) {
+  assert.equal(session.overlays.length, 1, "the command opened one overlay");
+  const overlay = session.overlays[0]!;
+  assert.ok(overlay.component, "the overlay has a component to render");
+  return overlay;
+}
+
+/** The line naming a variable, and the `Shows` column's text on it, read at the header's columns. */
+function showsOf(lines: readonly string[], name: string): string {
+  const header = lines.map(inside).find(text => text.includes("Variable"));
+  assert.ok(header !== undefined, "the column header is drawn");
+  const from = header.indexOf("Shows");
+  const to = header.indexOf("Number");
+  assert.ok(from !== -1 && to > from, "the Shows column is drawn");
+  const line = lines.find(one => inside(one).trimStart().replace(/^→ /, "").startsWith(`${name} `));
+  assert.ok(line !== undefined, `no line named ${name} in ${JSON.stringify(lines.map(inside))}`);
+  return inside(line).slice(from, to).trim();
+}
+
+test("E1 the jefferson command opens the reference overlay on Jefferson's tab", async (t) => {
   useTempAgentDir(t);
   const pi = harness();
-  await pi.start({
+  const session = await pi.start({
     model: { provider: "anthropic", id: "claude-opus-4" },
     thinkingLevel: "high",
     sessionName: "demo",
     branch: "main",
     statuses: [["job", "running"]],
+    terminal: { rows: 80, columns: 120 },
     afterSessionStart: (_running, events) => {
       events.emit("jefferson:registration", {
         extension: "taiknr",
@@ -53,42 +85,65 @@ test("the jefferson command shows every variable and what it shows now", async (
       });
     },
   });
-  const def = pi.commands.get("jefferson");
-  assert.ok(def, "no jefferson command registered");
-
-  const notified = async (args: string): Promise<Array<{ message: string; type: string | undefined }>> => {
-    const told: Array<{ message: string; type: string | undefined }> = [];
-    await def.handler(args, { ui: { notify: (message, type) => void told.push({ message, type }) } });
-    return told;
-  };
-
-  const [report, ...rest] = await notified("");
-  assert.ok(report !== undefined && rest.length === 0, "one message carries the whole report");
-  assert.equal(report.type, "info");
-
-  const lines = report.message.split("\n");
-  const shown = (name: string): string | undefined =>
-    lines.find(line => line === name || line.startsWith(`${name} `))?.slice(name.length).trim();
-  assert.equal(lines[0], "Jefferson", "Jefferson's own table comes first");
-  assert.ok(lines[1]?.startsWith("Variable ") && lines[1]?.endsWith("Shows"), "headed by its two columns");
-  assert.equal(shown("$model"), "claude-opus-4", "the live sample's text for that variable");
-  assert.equal(shown("$thinking"), "high");
-  assert.equal(shown("$branch"), "main");
-  assert.equal(shown("$status"), "running");
-  assert.equal(shown("$contextTokens"), "", "a value the host does not carry shows as nothing");
-  assert.ok(lines.includes("Variables from other extensions"), "the wording an extension's variables need");
-  assert.ok(lines.includes("$taiknr"), "then one table per namespace, headed by it");
-  assert.equal(shown("$taiknr.contextTokens"), "125000", "with the text the extension reports now");
-
-  assert.deepEqual((await notified("variables")).map(one => one.message), [report.message],
-    "no argument decides it: the tables show whatever follows the command");
-  // The report must not print it: `VERSION` is `0.0.0-alpha` while `package.json` says `0.1.1`.
-  assert.equal(report.message.includes(VERSION), false);
+  await session.command("");
+  const overlay = onlyOverlay(session);
+  // The overlay's options: one object, and the geometry it holds.
+  assert.equal(overlay.options?.overlay, true);
+  assert.deepEqual(overlay.options?.overlayOptions, { anchor: "center", width: "90%", minWidth: 76, margin: 1 });
+  const lines = overlay.component!.render(76);
+  // Jefferson's own tab: one table, four column names, and every line under its heading.
+  const header = lines.find(line => inside(line).includes("Variable"));
+  assert.ok(header !== undefined, "the table's column header is drawn");
+  for (const name of ["Variable", "Shows", "Number", "Meaning"]) {
+    assert.equal(inside(header).split(name).length - 1, 1, `${name} appears once`);
+  }
+  assert.ok(lines.some(line => inside(line).includes("Model")), "its first heading");
+  assert.equal(showsOf(lines, "$model"), "claude-opus-4", "the live sample's text for that variable");
+  assert.equal(showsOf(lines, "$thinking"), "high");
+  assert.equal(showsOf(lines, "$branch"), "main");
+  assert.equal(showsOf(lines, "$status"), "running");
+  // No version is drawn anywhere: `VERSION` is `0.0.0-alpha` while `package.json` says `0.1.1`.
+  assert.equal(lines.some(line => inside(line).includes(VERSION)), false);
+  // taiknr's tab comes after Jefferson's, reached with the tab key.
+  assert.ok(inside(lines.find(line => inside(line).includes("Jefferson")) ?? "").includes("Jefferson · taiknr"),
+    "the strip names both, Jefferson first");
+  overlay.component!.handleInput("\t");
+  const taiknr = overlay.component!.render(76);
+  assert.ok(taiknr.some(line => inside(line).includes('Write them as $taiknr.<variable>, from your extension "taiknr".')));
+  assert.equal(showsOf(taiknr, "$taiknr.contextTokens"), "125000", "with the text the extension reports now");
+  // Escape closes the overlay, and pi's `done` settles its promise.
+  overlay.component!.handleInput("\u001b");
+  assert.equal(overlay.closed(), true);
+  await overlay.result;
+  // Nothing of the reference reached the transcript.
+  assert.deepEqual(session.notified, [], "the reference writes nothing into the transcript");
 });
 
-test("P1 a flag's Shows line stays the variable's own text", async (t) => {
+test("E1 a session where no extension registered names Jefferson alone", async (t) => {
+  useTempAgentDir(t);
+  const session = await harness().start({ model: { provider: "anthropic", id: "claude-opus-4" } });
+  await session.command();
+  const overlay = onlyOverlay(session);
+  const lines = overlay.component!.render(76);
+  const strip = lines.find(line => inside(line).includes("Jefferson"));
+  assert.ok(strip !== undefined);
+  assert.equal(inside(strip).trimEnd(), "Jefferson", "Jefferson's is the only tab");
+});
+
+test("E2 an argument asks for nothing else", async (t) => {
+  useTempAgentDir(t);
+  const session = await harness().start({ model: { provider: "anthropic", id: "claude-opus-4" } });
+  await session.command("variables");
+  const overlay = onlyOverlay(session);
+  assert.deepEqual(overlay.options?.overlayOptions, { anchor: "center", width: "90%", minWidth: 76, margin: 1 },
+    "the same overlay, whichever argument follows");
+  assert.deepEqual(session.notified, []);
+});
+
+test("The Shows column is the variable's own text", async (t) => {
   // A format the user wrote changes no variable's text: the `Shows` column keeps the provider's own
-  // words while a row renders the user's, and the tables keep their layout (design D10's report).
+  // words while a row renders the user's, and no column appears for the two states (the living
+  // statusline requirement this change leaves standing).
   const agentDir = useTempAgentDir(t);
   writeAgentDocument(agentDir, {
     instruments: {
@@ -104,52 +159,237 @@ test("P1 a flag's Shows line stays the variable's own text", async (t) => {
     instruments: [],
   });
   pi.events.emit("jefferson:update", { extension: "taiknr", field: "recallRunning", value: true });
-  await pi.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
+  const session = await pi.start({
+    model: { provider: "anthropic", id: "claude-opus-4" },
+    terminal: { rows: 80, columns: 120 },
+  });
 
-  const printed: string[] = [];
-  const def = pi.commands.get("jefferson");
-  assert.ok(def, "no jefferson command registered");
-  await def.handler("", { ui: { notify: (message: string) => void printed.push(message) } });
-  const report = printed.join("\n");
-  assert.ok(report.includes("$taiknr.recallRunning  deciding"), report);
-  assert.equal(report.includes("on call"), false, "the user's words change no variable's text");
-  const rows = report.split("\n");
-  const head = rows[rows.indexOf("$taiknr") + 1] ?? "";
-  assert.match(head, /^Variable\s+Shows$/, head);
-  assert.equal(/active|inactive/.test(head), false, "no column for the two states");
+  await session.command();
+  const overlay = onlyOverlay(session);
+  // A key acts on the frame the user has seen, so render once before pressing it (design D10).
+  overlay.component!.render(76);
+  overlay.component!.handleInput("\t");
+  const lines = overlay.component!.render(76);
+  assert.equal(showsOf(lines, "$taiknr.recallRunning"), "deciding", "the provider's own word");
+  assert.equal(lines.some(line => inside(line).includes("on call")), false, "the user's words change no text");
+  const header = lines.find(line => inside(line).includes("Variable"));
+  assert.ok(header !== undefined);
+  assert.equal(/active|inactive/.test(inside(header)), false, "no column for the two states");
 });
 
-test("outside TUI mode the jefferson command reports that no footer is installed", async (t) => {
+test("E3 an unknown value shows as nothing, and carries no placeholder", async (t) => {
+  // No notice is held and no branch is carried in this session, so both lines' `Shows` are empty.
   useTempAgentDir(t);
-  const h = harness();
-  await h.start({ mode: "print" });
-  const def = h.commands.get("jefferson");
-  assert.ok(def, "no jefferson command registered");
-
-  // Print and RPC modes have no footer install, so the command is the only account of it.
-  const notified: string[] = [];
-  await def.handler("", { ui: { notify: (message) => void notified.push(message) } });
-  assert.deepEqual(notified, ["pi-jefferson — no statusline footer is installed."]);
+  const session = await harness().start({
+    model: { provider: "anthropic", id: "claude-opus-4" },
+    terminal: { rows: 80, columns: 120 },
+  });
+  await session.command();
+  const lines = onlyOverlay(session).component!.render(76);
+  assert.equal(showsOf(lines, "$notice"), "");
+  assert.equal(showsOf(lines, "$branch"), "");
 });
 
-test("once the footer is released the jefferson command reports that no footer is installed", async (t) => {
+test("E4 outside TUI mode the command reports that no footer is installed, and opens nothing", async (t) => {
+  useTempAgentDir(t);
+  for (const mode of ["rpc", "json", "print"]) {
+    const session = await harness().start({ mode });
+    await session.command();
+    assert.deepEqual(session.notified,
+      [{ message: "pi-jefferson — no statusline footer is installed.", type: "info" }], mode);
+    assert.equal(session.overlays.length, 0, `${mode} opens no overlay`);
+  }
+});
+
+test("E5 once the footer is released the command reports that no footer is installed", async (t) => {
   // The host disposes the footer when another extension sets its own, and the session's shutdown
-  // releases it too: either way no Jefferson footer is installed, so no table is printed.
+  // releases it too: either way no Jefferson footer is installed, so no overlay opens.
   useTempAgentDir(t);
-  const told = async (release: (pi: Harness, session: FakeSession) => void): Promise<string[]> => {
+  const told = async (release: (pi: Harness, session: FakeSession) => void): Promise<FakeSession> => {
     const pi = harness();
     const session = await pi.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
-    const def = pi.commands.get("jefferson");
-    assert.ok(def, "no jefferson command registered");
     release(pi, session);
-    const notified: string[] = [];
-    await def.handler("", { ui: { notify: (message) => void notified.push(message) } });
-    return notified;
+    await session.command();
+    return session;
   };
-  assert.deepEqual(await told((_pi, session) => session.footers.at(-1)?.dispose?.()),
-    ["pi-jefferson — no statusline footer is installed."], "the host disposed the footer");
-  assert.deepEqual(await told(pi => pi.dispatch({ type: "session_shutdown", reason: "quit" })),
-    ["pi-jefferson — no statusline footer is installed."], "the session shut down");
+  for (const [label, released] of [
+    ["the host disposed the footer", await told((_pi, session) => session.footers.at(-1)?.dispose?.())],
+    ["the session shut down", await told(pi => pi.dispatch({ type: "session_shutdown", reason: "quit" }))],
+  ] as const) {
+    assert.deepEqual(released.notified,
+      [{ message: "pi-jefferson — no statusline footer is installed.", type: "info" }], label);
+    assert.equal(released.overlays.length, 0, `${label}: no overlay opens`);
+  }
+});
+
+test("E6 the overlay keeps every line on screen at every terminal height", async (t) => {
+  // D3's table through the harness: the line count is the terminal's rows less twice the margin the
+  // command passed, floored at 1, and the last line is the bottom edge.
+  useTempAgentDir(t);
+  const noArt = (rows: readonly string[]): boolean => rows.some(line => /[█▀▄]/.test(inside(line)));
+  const cases: ReadonlyArray<[rows: number, lines: number, art: boolean]> = [
+    [24, 22, true], [22, 20, true], [21, 19, false], [6, 4, false], [4, 2, false], [3, 1, false], [2, 1, false],
+  ];
+  for (const [height, count, art] of cases) {
+    const session = await harness().start({
+      model: { provider: "anthropic", id: "claude-opus-4" },
+      terminal: { rows: height, columns: 120 },
+    });
+    await session.command();
+    const overlay = onlyOverlay(session);
+    const margin = (overlay.options?.overlayOptions?.margin as number | undefined) ?? 0;
+    assert.equal(margin, 1, "the margin the command passed");
+    const lines = overlay.component!.render(76);
+    assert.equal(lines.length, Math.max(1, height - margin * 2), `${height} rows: ${lines.length} lines`);
+    if (count !== undefined) assert.equal(lines.length, count, `${height} rows: D3's count`);
+    assert.equal(noArt(lines), art, `${height} rows: ${art ? "the art is drawn" : "no art"}`);
+    if (height === 24) assert.ok(drawn(lines.at(-1)!).startsWith("╰"), "the last line is the bottom edge");
+    if (height === 6) {
+      assert.ok(drawn(lines[0]!).startsWith("╭"), "6 rows: the top edge");
+      assert.ok(inside(lines[1]!).includes("→ "), "6 rows: the highlighted line");
+      assert.ok(inside(lines[2]!).includes("esc close"), "6 rows: the hints");
+      assert.ok(drawn(lines[3]!).startsWith("╰"), "6 rows: the bottom edge");
+    }
+    if (height === 4) {
+      assert.ok(inside(lines[0]!).includes("→ "), "4 rows: the highlighted line, and no edge");
+      assert.ok(inside(lines[1]!).includes("esc close"), "4 rows: then the hints");
+    }
+    if (height === 3 || height === 2) {
+      assert.ok(inside(lines[0]!).includes("→ "), `${height} rows: the highlighted line alone`);
+      assert.equal(lines.some(line => inside(line).includes("esc close")), false, `${height} rows: no hints`);
+    }
+  }
+  // A terminal reporting no height at all: the rows closure answers `undefined`, and eight lines.
+  const none = await harness().start({ model: { provider: "anthropic", id: "claude-opus-4" }, terminal: { rows: 0, columns: 120 } });
+  await none.command();
+  const lines = onlyOverlay(none).component!.render(76);
+  assert.equal(lines.length, 8, "eight lines, and no art on a guess");
+  assert.equal(noArt(lines), false);
+});
+
+test("E7 a provider's report redraws the overlay with no key pressed", async (t) => {
+  // Every push already asks the shared TUI for a frame, and pi composites every visible overlay on
+  // every frame: the overlay and the footer are handed the same TUI (design D12; council ruling 12).
+  useTempAgentDir(t);
+  const pi = harness();
+  const session = await pi.start({
+    model: { provider: "anthropic", id: "claude-opus-4" },
+    terminal: { rows: 80, columns: 120 },
+    afterSessionStart: (_running, events) => {
+      events.emit("jefferson:registration", {
+        extension: "taiknr",
+        fields: { contextTokens: "number" },
+        variables: { contextTokens: { text: (readings: ReadingsView) => typeof readings.contextTokens === "number" ? `${readings.contextTokens}` : undefined } },
+        instruments: [],
+      });
+      events.emit("jefferson:update", { extension: "taiknr", field: "contextTokens", value: 125_000 });
+    },
+  });
+  await session.command();
+  const overlay = onlyOverlay(session);
+  overlay.component!.render(76);
+  overlay.component!.handleInput("\t");
+  const before = overlay.component!.render(76);
+  assert.equal(showsOf(before, "$taiknr.contextTokens"), "125000");
+  const repaints = session.repaints();
+  pi.events.emit("jefferson:update", { extension: "taiknr", field: "contextTokens", value: 130_000 });
+  assert.equal(session.repaints(), repaints + 1, "the push asks the shared TUI for one frame");
+  assert.equal(showsOf(overlay.component!.render(76), "$taiknr.contextTokens"), "130000",
+    "and the next frame shows it, with no key pressed");
+});
+
+test("E8 the overlay leaves the footer's timed piece alone", async (t) => {
+  // The overlay starts no timer and clears none: the footer's timed piece keeps its own, counted the
+  // way the footer's own case counts it (design D12; spec "The footer's timed piece").
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: { llm: { format: "$timed(model, 5)" } },
+    rows: [[{ instrument: "llm" }]],
+  });
+  const timeouts: Array<{ handle: unknown }> = [];
+  const cleared: unknown[] = [];
+  const realSetTimeout = globalThis.setTimeout;
+  const realClearTimeout = globalThis.clearTimeout;
+  t.mock.method(globalThis, "setTimeout", (callback: () => void, delayMs?: number) => {
+    const handle = realSetTimeout(callback, delayMs);
+    timeouts.push({ handle });
+    return handle;
+  });
+  t.mock.method(globalThis, "clearTimeout", (handle: Parameters<typeof realClearTimeout>[0]) => {
+    cleared.push(handle);
+    realClearTimeout(handle);
+  });
+  const session = await harness().start({ model: { provider: "anthropic", id: "claude-opus-4" } });
+  const before = timeouts.length;
+  session.lines(80);
+  assert.equal(timeouts.length - before, 1, "one footer render arms one timer");
+  const armed = timeouts.at(-1)!;
+  await session.command();
+  const overlay = onlyOverlay(session);
+  const armedCount = timeouts.length;
+  for (let frame = 0; frame < 5; frame++) overlay.component!.render(76);
+  assert.equal(timeouts.length, armedCount, "five frames of the overlay arm no timer");
+  assert.equal(cleared.includes(armed.handle), false, "and the footer's handle is never cleared");
+  session.footers.at(-1)?.dispose?.();
+});
+
+test("E9 a rejected custom is reported once as a warning, and pi keeps running", async (t) => {
+  useTempAgentDir(t);
+  for (const [reason, message] of [
+    [new Error("boom"), "pi-jefferson: the reference could not open: boom"],
+    ["no overlay here", "pi-jefferson: the reference could not open."],
+  ] as const) {
+    const session = await harness().start({
+      model: { provider: "anthropic", id: "claude-opus-4" },
+      overlayRejects: { reason },
+    });
+    await session.command();
+    assert.deepEqual(session.notified, [{ message, type: "warning" }]);
+    assert.equal(session.overlays.length, 0, "and no overlay is recorded");
+  }
+});
+
+test("E10 the command does not await the overlay's promise", async (t) => {
+  // An idle `/jefferson` runs inside pi's input loop, and pi leaves an overlay's promise pending
+  // when it removes the overlay: an awaited one would queue input forever (design D11).
+  useTempAgentDir(t);
+  const session = await harness().start({ model: { provider: "anthropic", id: "claude-opus-4" } });
+  await session.command();
+  assert.equal(session.overlays[0]?.closed(), false);
+  await session.command();
+  assert.equal(session.overlays.length, 2, "a second run opens a second overlay");
+  assert.equal(session.overlays[1]?.closed(), false);
+  assert.equal(session.overlays[0]?.closed(), false, "while the first is still open");
+});
+
+test("E12 with no live sample the overlay keeps drawing, and every value is unknown", async (t) => {
+  // The footer is released, so the store reads no instant: the frame still draws, nothing throws,
+  // and no value from before the release is shown (design D8; spec "No live sample").
+  useTempAgentDir(t);
+  const pi = harness();
+  const session = await pi.start({
+    model: { provider: "anthropic", id: "claude-opus-4" },
+    terminal: { rows: 80, columns: 120 },
+    afterSessionStart: (_running, events) => {
+      events.emit("jefferson:registration", {
+        extension: "taiknr",
+        fields: { contextTokens: "number" },
+        variables: { contextTokens: { text: () => "125000" } },
+        instruments: [],
+      });
+      events.emit("jefferson:update", { extension: "taiknr", field: "contextTokens", value: 125_000 });
+    },
+  });
+  await session.command();
+  const overlay = onlyOverlay(session);
+  assert.equal(showsOf(overlay.component!.render(76), "$model"), "claude-opus-4", "a live sample first");
+  session.footers.at(-1)?.dispose?.();
+  const after = overlay.component!.render(76);
+  assert.ok(drawn(after[0]!).startsWith("╭"), "the first line is still the top edge");
+  const text = after.map(inside).join("\n");
+  assert.equal(text.includes("125000"), false, "no value from before the release");
+  assert.equal(text.includes("claude-opus-4"), false);
+  assert.deepEqual(session.notified, [], "and nothing is reported");
 });
 
 test("a session_shutdown runs the release, so the session's subscriptions are taken", async (t) => {
@@ -339,7 +579,6 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/faults.ts", ["createFaultLedger"]],
     ["../extensions/jefferson/instrument-contract.ts", []],
     ["../extensions/jefferson/registration.ts", ["createRegistry", "isProvidedName", "normalizeName"]],
-    ["../extensions/jefferson/variables-report.ts", ["variablesReport"]],
     ["../extensions/jefferson/registration-listener.ts", ["createRegistrationListener"]],
     ["../extensions/jefferson/footer-setup.ts", ["installFooter"]],
     ["../extensions/jefferson/startup.ts", ["startUp"]],
