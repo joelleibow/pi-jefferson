@@ -154,6 +154,17 @@ function isLine(line: ReferenceTab["lines"][number]): line is ReferenceLine {
   return line.kind === "line";
 }
 
+/**
+ * Text clipped to a width in terminal columns, then padded to it with spaces. A pad that follows
+ * styled text is preceded by a reset, so it carries none of that style (`AGENTS.md`; design D2).
+ */
+function fitColumns(text: string, width: number, marker: string): string {
+  const clipped = truncateToWidth(text, Math.max(0, width), marker);
+  const pad = Math.max(0, width - visibleWidth(clipped));
+  if (pad === 0) return clipped;
+  return `${clipped.includes("\x1b") ? `${clipped}\x1b[0m` : clipped}${" ".repeat(pad)}`;
+}
+
 export function createReferenceView(options: ReferenceViewOptions): ReferenceView {
   /** The source the visible tab was built from, held by the builder's own answer (design D10). */
   let source: string | undefined;
@@ -265,14 +276,12 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
     if (highlight === undefined || !lineNames.includes(highlight)) highlight = lineNames[0];
     const plan = planOf(content.tab, inner);
 
-    /** A column's cell: its text clipped inside its own text width, then its gap. */
+    /** A column's cell: its text clipped inside its own text width, then the gap that follows it. */
     const column = (text: string, width: number, gap: number): string => {
-      const textWidth = Math.max(0, width - gap);
-      const clipped = truncateToWidth(text, textWidth, "…");
-      const pad = Math.max(0, textWidth - visibleWidth(clipped));
-      // A pad that follows styled text is preceded by a reset, so it carries none of its style.
-      const padded = pad === 0 ? clipped : `${clipped.includes("\x1b") ? `${clipped}\x1b[0m` : clipped}${" ".repeat(pad)}`;
-      return gap === 0 ? padded : `${padded}${" ".repeat(Math.max(0, width - visibleWidth(padded)))}`;
+      const cell = fitColumns(text, width - gap, "…");
+      // The cell keeps the width the plan gave it, even when that width is narrower than its gap.
+      const tail = Math.max(0, width - visibleWidth(cell));
+      return tail === 0 ? cell : `${cell}${" ".repeat(tail)}`;
     };
 
     /** One table line: the gutter, the four columns, and whatever the plan leaves over. */
@@ -312,20 +321,16 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
       return drawn;
     };
 
-    /** The identity of the line a frame draws, with its state's style. */
+    /** The hints, or the copy's outcome in their row: muted, success or error (design D10). */
     const hintsRow = (): string => confirmation === undefined
       ? theme.fg("muted", wideRow(HINTS))
       : theme.fg(confirmation.refusal ? "error" : "success", wideRow(confirmation.text));
 
     /** A vertical edge's character in one of the two end stops. */
-    const side = (character: string, stop: string): string => options.theme.style(character, { fg: parseColor(stop) });
+    const side = (character: string, stop: string): string => theme.style(character, { fg: parseColor(stop) });
 
-    /** The frame's content clipped to the inner width, and padded to it with spaces. */
-    const fit = (text: string, marker: string): string => {
-      const clipped = truncateToWidth(text, inner, marker);
-      const pad = Math.max(0, inner - visibleWidth(clipped));
-      return pad === 0 ? clipped : `${clipped.includes("\x1b") ? `${clipped}\x1b[0m` : clipped}${" ".repeat(pad)}`;
-    };
+    /** The frame's content: clipped to the inner width, and padded to it. */
+    const fit = (text: string, marker: string): string => fitColumns(text, inner, marker);
 
     /** One framed line: both edges, the content clipped inside, and nothing left to the compositor. */
     const framed = (text: string, marker = "…"): string => {
