@@ -84,6 +84,12 @@ const ART_FROM = FURNITURE + ART_ROWS + BODY_FLOOR;
 /** How many usable rows a terminal that reports no height is read as: the furniture and two body rows. */
 const GUESSED_ROWS = FURNITURE + 2;
 
+/** The highlighted line's style: the theme's text on its selection background (design D10). */
+const SELECTED = { fg: "text", bg: "selectedBg" } as const;
+
+/** The reset every clip and pad writes, and the one the highlight is reopened after (design D2). */
+const RESET = "\x1b[0m";
+
 /** The `Number` column: ten columns of text and its two-column gap (design D2). */
 const NUMBER_TEXT = 10;
 const NUMBER_WIDTH = NUMBER_TEXT + GAP;
@@ -162,7 +168,7 @@ function fitColumns(text: string, width: number, marker: string): string {
   const clipped = truncateToWidth(text, Math.max(0, width), marker);
   const pad = Math.max(0, width - visibleWidth(clipped));
   if (pad === 0) return clipped;
-  return `${clipped.includes("\x1b") ? `${clipped}\x1b[0m` : clipped}${" ".repeat(pad)}`;
+  return `${clipped.includes("\x1b") ? `${clipped}${RESET}` : clipped}${" ".repeat(pad)}`;
 }
 
 export function createReferenceView(options: ReferenceViewOptions): ReferenceView {
@@ -278,10 +284,9 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
 
     /** A column's cell: its text clipped inside its own text width, then the gap that follows it. */
     const column = (text: string, width: number, gap: number): string => {
-      const cell = fitColumns(text, width - gap, "…");
-      // The cell keeps the width the plan gave it, even when that width is narrower than its gap.
-      const tail = Math.max(0, width - visibleWidth(cell));
-      return tail === 0 ? cell : `${cell}${" ".repeat(tail)}`;
+      // The gap is a pad too, so it goes through the same rule, and the cell keeps the width the
+      // plan gave it even when that width is narrower than its gap (AGENTS.md; design D2).
+      return fitColumns(fitColumns(text, width - gap, "…"), width, "");
     };
 
     /** One table line: the gutter, the four columns, and whatever the plan leaves over. */
@@ -295,7 +300,11 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
         + column(number, plan.number, GAP)
         + column(meaning, plan.meaning, 0);
       const row = `${selected ? MARKER : " ".repeat(GUTTER)}${body}${leftover}`;
-      return selected ? theme.style(row, { fg: "text", bg: "selectedBg" }) : row;
+      if (!selected) return row;
+      // A clipped column ends in a reset, which would end the selection mid-line: every reset inside
+      // the highlighted row is followed by the selection again (design D10; AGENTS.md's reset rule).
+      const reopen = `${RESET}${theme.getFgAnsi(SELECTED.fg)}${theme.getBgAnsi(SELECTED.bg)}`;
+      return theme.style(row.replaceAll(RESET, reopen), SELECTED);
     };
 
     /** A heading's line: the gutter, then its text across the columns' width. */
@@ -370,8 +379,8 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
       return framed(cells.join(""), "");
     };
 
-    /** The tab strip: the labels joined, the selected one in the accent and the rest muted. */
-    const tabStrip = (): string => wideRow(content.sources.map(one => one.label === content.tab.label
+    /** The tab strip: the labels joined, the tab in view in the accent and the rest muted. */
+    const tabStrip = (): string => wideRow(content.sources.map(one => one.name === content.tab.source
       ? theme.fg("accent", one.label)
       : theme.fg("muted", one.label)).join(TAB_JOIN));
 

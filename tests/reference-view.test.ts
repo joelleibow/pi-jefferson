@@ -28,26 +28,38 @@ test("V0 the theme helper renders in either colour mode, and its tokens are dist
 
 // ---- What every case reads: a rendered line, split into its cells -------------------------------
 
-/** One visible cell of a rendered line, and the foreground SGR in force when it is drawn. */
+/**
+ * One visible cell of a rendered line, and the foreground and background SGRs in force when it is
+ * drawn. One walker reads both colours, so a case about the selection and a case about a value read
+ * the same cells (design D10, D13).
+ */
 interface Cell {
   readonly char: string;
   readonly fg: string | undefined;
+  readonly bg: string | undefined;
 }
 
-/** A line's cells: each visible character beside the foreground code that opened it, if any. */
+/** A line's cells: each visible character beside the codes that opened it, if any. */
 function cellsOf(line: string): Cell[] {
   const cells: Cell[] = [];
   let fg: string | undefined;
+  let bg: string | undefined;
   for (let at = 0; at < line.length; at++) {
     if (line[at] !== "\x1b") {
-      cells.push({ char: line[at]!, fg });
+      cells.push({ char: line[at]!, fg, bg });
       continue;
     }
     const end = line.indexOf("m", at);
     assert.notEqual(end, -1, `an unterminated escape in ${JSON.stringify(line)}`);
     const sgr = line.slice(at + 2, end);
     if (sgr.startsWith("38;")) fg = sgr;
-    else if (sgr === "39" || sgr === "0") fg = undefined;
+    else if (sgr.startsWith("48;")) bg = sgr;
+    else if (sgr === "39") fg = undefined;
+    else if (sgr === "49") bg = undefined;
+    else if (sgr === "0") {
+      fg = undefined;
+      bg = undefined;
+    }
     at = end;
   }
   return cells;
@@ -281,8 +293,29 @@ test("V5 a pad after styled text carries a reset first", () => {
   const rendered = viewAt({ rows: 12, content }).render(76);
   const row = rendered.find(line => visible(line).includes("→ "));
   assert.ok(row !== undefined);
-  assert.match(row, /red\u001b\[0m +/, "a reset closes the open style before the pad");
+  // This tab's only line is the highlighted one, so its pad is padded inside the selection: the
+  // reset still closes red first, and what reopens after it is the selection and nothing else.
+  const after = /red(\u001b\[0m(?:\u001b\[[\d;]*m)*) +/.exec(row);
+  assert.ok(after !== null, "a reset closes the open style before the pad");
+  assert.equal(after[1]!.includes("\u001b[31m"), false, "and the pad carries none of that style");
   assert.equal(visible(row).length, 76, "and the styles add no columns");
+});
+
+test("V5b a column's gap is a pad, and a reset closes the open style before it", () => {
+  // At 76 on this tab `Shows` holds 26 columns of text, and this value fills them exactly: the gap
+  // that follows is the only pad there is, and a gap written without the reset rule would carry red
+  // through `Number` and `Meaning` to the frame's edge (AGENTS.md; design D2).
+  const content = (): ReferenceContent => probeContent({
+    name: "$b", shows: `\u001b[31m${"r".repeat(26)}`, number: "1", meaning: "m",
+  });
+  const rendered = viewAt({ rows: 12, content }).render(76);
+  const row = rendered.find(line => visible(line).includes("→ "));
+  assert.ok(row !== undefined);
+  assert.match(row, /r{26}\u001b\[0m/, "a reset closes red at the column's edge");
+  assert.equal(visible(row).length, 76, "and the gap adds no column");
+  const after = /r{26}(\u001b\[0m(?:\u001b\[[\d;]*m)*) +/.exec(row);
+  assert.ok(after !== null, "the reset, and what reopens after it, come before the gap");
+  assert.equal(after[1]!.includes("\u001b[31m"), false, "and red is not among what reopens");
 });
 
 test("V7 the overlay opens on Jefferson's tab", () => {
@@ -457,6 +490,29 @@ test("V18 the highlighted line carries the marker and the theme's selection styl
   assert.ok(indexed.some(line => visible(line).includes("→ $a")));
 });
 
+test("V18b the highlighted line stays on the selection where its columns clip", () => {
+  // A clipped column ends in a reset, which would end the selection mid-line: the highlight is
+  // reopened after every reset inside it, so every column is drawn on `selectedBg` (design D10;
+  // spec "The highlighted line"). This value clips in `Shows` and in `Meaning` at both widths.
+  const content = (): ReferenceContent => probeContent({
+    name: "$path|absolute",
+    shows: "/Users/joelleibow/Projects/pi-jefferson",
+    number: "12",
+    meaning: "the working directory, written in full from the root",
+  });
+  const selected = themeFor("truecolor").getBgAnsi("selectedBg").slice(2, -1);
+  for (const width of [76, 120]) {
+    const rendered = viewAt({ rows: 12, content }).render(width);
+    const row = rendered.find(line => visible(line).includes("→ "));
+    assert.ok(row !== undefined, `${width}: the highlighted line is drawn`);
+    const cells = cellsOf(row).slice(2, -2);
+    assert.equal(cells.length, width - 4, `${width}: the inner width`);
+    for (const cell of cells) {
+      assert.equal(cell.bg, selected, `${width}: ${JSON.stringify(cell.char)} is on the selection`);
+    }
+  }
+});
+
 test("V19 tab and shift+tab cycle the sources and wrap", () => {
   const order = ["jefferson", "taiknr", "other"];
   const content = frames({ jefferson: [{ line: "$a" }], taiknr: [{ line: "$taiknr.saved" }], other: [{ line: "$other.x" }] }, order);
@@ -478,6 +534,19 @@ test("V19 tab and shift+tab cycle the sources and wrap", () => {
   assert.equal(marked(view.render(76)), "$a", "tab wraps to Jefferson");
   view.handleInput("\u001b[Z");
   assert.equal(marked(view.render(76)), "$other.x", "and shift+tab wraps back to the last");
+});
+
+test("V19b a source registered as `Jefferson` is not drawn in the accent beside Jefferson", () => {
+  // D10 holds the selected tab by its source's name, and the label is no name: an extension may
+  // register as `Jefferson`, and only the tab in view wears the accent.
+  const content = (): ReferenceContent => probeContent({
+    sources: [{ name: "jefferson", label: "Jefferson" }, { name: "Jefferson", label: "Jefferson" }],
+  });
+  const rendered = viewAt({ rows: 12, content }).render(76);
+  const strip = rendered.find(line => visible(line).includes("Jefferson · Jefferson"));
+  assert.ok(strip !== undefined, "both labels are drawn");
+  const accent = themeFor("truecolor").getFgAnsi("accent");
+  assert.equal(strip.split(accent).length - 1, 1, "one label in the accent: the tab in view");
 });
 
 test("V20 with one source, tab leaves it in view", () => {

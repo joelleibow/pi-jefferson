@@ -52,8 +52,7 @@ export function referenceContent(
   const shown = sets.filter(set => Object.keys(set.variables).length > 0);
   const sources: ReferenceSource[] = shown.map(set => ({ name: set.extension, label: labelOf(set.extension) }));
   const visible = shown.find(set => set.extension === source)
-    ?? shown.find(set => set.extension === OWN_EXTENSION)
-    ?? shown[0];
+    ?? shown.find(set => set.extension === OWN_EXTENSION);
   if (visible === undefined) {
     // Nothing has registered: a tab with no lines is still Jefferson's, so the view never draws an
     // empty frame. In pi Jefferson's own payload always registers first.

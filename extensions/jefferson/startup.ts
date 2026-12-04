@@ -105,8 +105,9 @@ export function startUp(pi: ExtensionAPI): void {
   // exists.
   let releasePrevious: (() => void) | undefined;
 
-  // Retained for the same reason: the live sample `/jefferson` prints every variable's text from, so
-  // the command answers with the session's own values rather than claiming there are none (D21).
+  // Retained for the same reason: the live sample `/jefferson`'s overlay reads every variable's text
+  // from, so the command answers with the session's own values rather than claiming there are none
+  // (D21).
   let liveSample: (() => Readings) | undefined;
 
   // The host does not dispose the footer on every reload, so the release runs on shutdown too:

@@ -92,7 +92,9 @@ const GROUPED: ReadonlyArray<[file: string, record: Readonly<Record<string, Inte
 
 test("B2 every one of Jefferson's variables carries one of the eight headings", () => {
   // D6 holds the eight strings once and says which datum file each belongs to; the case reads the
-  // records rather than restating the names, and the turn counts split `tokens.ts` in two.
+  // records rather than restating the names, and the turn counts split `tokens.ts` in two. The sets
+  // are compared with `SHIPPED.variables`, so a datum file added to one and missing from the other
+  // fails here rather than escaping a count a later change would bump (design D13, D6).
   const headings = Object.values(HEADINGS) as readonly string[];
   assert.equal(headings.length, 8);
   assert.deepEqual([...headings], [
@@ -107,21 +109,22 @@ test("B2 every one of Jefferson's variables carries one of the eight headings", 
     assert.equal(variable.group, name.startsWith("turn") ? HEADINGS.tokensLastTurn : HEADINGS.tokensThisSession,
       `tokens.ts's $${name}`);
   }
-  // Every heading a shipped variable carries is one of the eight, and the composed variable takes
-  // one too: a heading written in a datum file would not be in the record.
-  const carried = [...GROUPED.flatMap(([, record]) => Object.values(record)), ...Object.values(tokensVariables)]
-    .map(variable => variable.group);
-  assert.equal(carried.length, 33, "Jefferson ships 33 variables");
-  for (const group of carried) assert.ok(headings.includes(group!), `the heading ${JSON.stringify(group)}`);
+  // The datum files this case walks are the ones Jefferson ships: no variable is left out of a walk
+  // that only checks the records it was handed.
+  const covered = [...GROUPED.flatMap(([, record]) => Object.keys(record)), ...Object.keys(tokensVariables)];
+  assert.deepEqual(covered.sort(), Object.keys(SHIPPED.variables).sort(), "every shipped variable is walked");
+  // And every heading a shipped variable carries is one of the eight, the composed variable too: a
+  // heading written in a datum file would not be in the record.
+  for (const [name, variable] of Object.entries(SHIPPED.variables)) {
+    assert.ok(headings.includes(variable.group!), `$${name}'s heading ${JSON.stringify(variable.group)}`);
+  }
 });
 
 test("B2 every one of Jefferson's variables gives a one-line meaning", () => {
   // R14's meanings are drawn in the `Meaning` column, so each is one line with no control character
-  // and no surrounding space: the case is the rule D9 states for a provider's text, applied here.
-  const records = [...GROUPED.map(([, record]) => record), tokensVariables];
-  const variables = records.flatMap(record => Object.entries(record));
-  assert.equal(variables.length, 33);
-  for (const [name, variable] of variables) {
+  // and no surrounding space: the case is the rule D9 states for a provider's text, applied here,
+  // and it reads every variable Jefferson ships rather than a count a later change would bump.
+  for (const [name, variable] of Object.entries(SHIPPED.variables)) {
     assert.equal(typeof variable.meaning, "string", `$${name} carries a meaning`);
     assert.notEqual(variable.meaning!.trim(), "", `$${name}'s meaning is not blank`);
     assert.equal(variable.meaning, collapse(variable.meaning!), `$${name}'s meaning is one line: ${JSON.stringify(variable.meaning)}`);
@@ -441,8 +444,10 @@ test("B16 an extension that declared no group and no meaning lists its variables
 test("B1 no extension registered leaves Jefferson's tab alone", () => {
   const content = referenceContent(live, own, undefined, () => {});
   assert.deepEqual(content.sources, [{ name: OWN_EXTENSION, label: "Jefferson" }]);
-  // Jefferson's 33 variables, and the three forms `$path` declares under its own line (D8).
-  assert.equal(drawn(content).filter(line => !line.name.includes("|")).length, 33,
+  // Jefferson's own variables, and the forms `$path` declares under its own line (D8): the names
+  // come from the payload, so a variable added or dropped there is this case's to follow.
+  assert.deepEqual(drawn(content).filter(line => !line.name.includes("|")).map(line => line.name).sort(),
+    Object.keys(SHIPPED.variables).map(name => `$${name}`).sort(),
     "every one of Jefferson's variables, and no other");
 });
 
@@ -622,11 +627,13 @@ test("B14 a released sample reads nothing at all", () => {
   }
   assert.equal(named(content, "$taiknr.saved").name, "$taiknr.saved", "the line is still drawn");
   assert.equal(drawn(content).length, 1, "the provider's one variable, and no other");
-  // Jefferson's own values are blank too, and `$path`'s form lines keep their places.
+  // Jefferson's own values are blank too, and `$path`'s form lines keep their places: a released
+  // sample draws the same lines a live one does, counted from the live sample's own tab (D2).
   const jefferson = referenceContent(released, own, undefined, () => {});
   assert.equal(named(jefferson, "$model").shows, "");
   assert.equal(named(jefferson, "$path|relative").shows, "");
-  assert.equal(drawn(jefferson).length, 36, "the same 36 lines the live sample draws");
+  const lineCount = drawn(referenceContent(live, own, undefined, () => {})).length;
+  assert.equal(drawn(jefferson).length, lineCount, "the same lines the live sample draws");
   // The same tab at a live sample shows the value, so the case is not passing on an empty table.
   const alive = referenceContent(live, [{ extension: OWN_EXTENSION, variables: SHIPPED.variables }, variables],
     "taiknr", () => {});
