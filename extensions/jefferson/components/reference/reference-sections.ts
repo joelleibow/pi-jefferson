@@ -4,7 +4,7 @@
  * and arithmetic only, so adding a section is one entry in this record and one builder (design D1).
  *
  * It sits inside `components/reference/` because the view reads it every frame, and Rows' builder
- * reads one constant from it: the grouping rule forbids a file here to import from
+ * imports constants from it: the grouping rule forbids a file here to import from
  * `extensions/jefferson/`, so nothing of Jefferson's outside this directory may appear (ADR 0009).
  */
 import { visibleWidth } from "@earendil-works/pi-tui";

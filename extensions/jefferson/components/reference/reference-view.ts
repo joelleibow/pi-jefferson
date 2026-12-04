@@ -180,7 +180,7 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
   /** What the hints row draws instead of the hints: a copy's outcome, until the next key. */
   let confirmation: { readonly text: string; readonly refusal: boolean } | undefined;
   let closed = false;
-  /** The last frame's navigation state: the names and identities a key moves through (design D10). */
+  /** The last frame's source names, the ones `tab` and `shift+tab` step through (design D10). */
   let sourceNames: readonly string[] = [];
   /** Copies run one at a time; at most one waits, and a newer key replaces the waiting text. */
   let running = false;

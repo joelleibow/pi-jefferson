@@ -38,10 +38,10 @@ function statementOf(file: FileState, path: string): Statement {
   switch (file.kind) {
     case "none": return { lead: where("no configuration file"), sentence: DEFAULT_ROW_SENTENCE };
     case "unreadable": return { lead: where(UNREADABLE), sentence: DEFAULT_ROW_SENTENCE };
-    case "rejected": return { lead: where("rejected; the default row draws"), sentence: plainText(file.reason) ?? "" };
+    case "rejected": return { lead: where(`rejected; ${DEFAULT_ROW_SENTENCE}`), sentence: plainText(file.reason) ?? "" };
     case "accepted": return file.rows
       ? { lead: where("the configuration file"), sentence: undefined }
-      : { lead: where("no rows; the default row draws"), sentence: undefined };
+      : { lead: where(`no rows; ${DEFAULT_ROW_SENTENCE}`), sentence: undefined };
   }
 }
 
@@ -60,16 +60,12 @@ function lineOf(placement: Placement, inputs: ReferenceInputs, live: boolean): R
   const holder = placement.holder;
   const shown = plainText(placement.written) ?? "";
   // A placement past its row's tenth has no holder: the footer draws nothing there, so no instrument
-  // is asked, and the line says so with the read's own mark.
-  if (holder === undefined) return {
-    kind: "line", id: `${placement.row}:${placement.position}`, name: placement.written, shownName: shown,
-    texts: [shown, plainText(outcome.text) ?? "", NOT_DRAWN, ""],
-  };
-  // No live sample reads no instrument at all: every value is blank, and a line the footer draws
-  // still carries the top level's written format, which is configuration and not a reading.
-  const draw = live ? holder.current.drawn(inputs.sample, DRAWN_TEXT, inputs.theme) : undefined;
-  const draws = draw === undefined ? "" : valueText(draw.text);
-  const format = outcome.kind !== "source" ? ""
+  // is asked, and the line says so with the read's own mark. No live sample reads no instrument at
+  // all: every value is blank, and a line the footer draws still carries the top level's written
+  // format, which is configuration and not a reading.
+  const draw = holder !== undefined && live ? holder.current.drawn(inputs.sample, DRAWN_TEXT, inputs.theme) : undefined;
+  const draws = holder === undefined ? NOT_DRAWN : draw === undefined ? "" : valueText(draw.text);
+  const format = holder === undefined || outcome.kind !== "source" ? ""
     : plainText(draw === undefined ? holder.current.topLevelFormat : draw.format) ?? "";
   return {
     kind: "line", id: `${placement.row}:${placement.position}`, name: placement.written, shownName: shown,
