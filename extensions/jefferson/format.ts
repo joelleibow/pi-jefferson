@@ -29,15 +29,20 @@ export type FormatSegment =
 
 /**
  * What one format's parse answered: what it renders, every name it writes by full name, the one
- * `$bar` argument, and each namespace whose answer was pending. Every key is always present, `bar`
- * included, because a threshold's settings are layered over the top level's one level deep (design
- * D8; `thresholds.ts`'s `layerThreshold`).
+ * `$bar` argument, each namespace whose answer was pending, and the text it was handed. Every key is
+ * always present, `bar` included, because a threshold's settings are layered over the top level's one
+ * level deep (design D8; `thresholds.ts`'s `layerThreshold`).
  */
 export interface Parsed {
   readonly segments: FormatSegment[];
   readonly names: readonly string[];
   readonly bar: string | undefined;
   readonly pending: readonly string[];
+  /**
+   * The text the parse was handed, before its collapse and trim: the file's own string for the state,
+   * which Rows shows and no reading changes (design D4).
+   */
+  readonly written: string;
 }
 
 type StyleAttribute = Exclude<keyof ThemeStyle, "fg" | "bg">;
@@ -240,6 +245,9 @@ const MIN_SECONDS = 1;
  * styled at the cell (design D13, D18; ADR 0012).
  */
 export function parseFormat(lookup: VariableLookup, format: string, check: ForegroundCheck): Parsed {
+  // The written text is configuration and not a reading: it travels with the parse as the file wrote
+  // it, while the parse below reads its collapsed and trimmed form (design D4).
+  const written = format;
   // A format's outer whitespace is not text (ADR 0006); collapse first so a trailing control character becomes a space the trim removes.
   format = collapse(format).trim();
   const segments: FormatSegment[] = [];
@@ -425,7 +433,7 @@ export function parseFormat(lookup: VariableLookup, format: string, check: Foreg
     }
   }
   flush();
-  return { segments, names, bar, pending };
+  return { segments, names, bar, pending, written };
 }
 
 /**

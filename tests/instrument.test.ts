@@ -13,7 +13,9 @@ import { SHIPPED } from "../extensions/jefferson/shipped.ts";
 import { shippedInstrument } from "./shipped-instrument.ts";
 import type { Notice } from "../extensions/jefferson/data/notice.ts";
 import { INSTANT_NAMES, type Instants, type Readings } from "../extensions/jefferson/data/session-data-store.ts";
-import { foregroundCheck, parseFormat, parsePlain } from "../extensions/jefferson/format.ts";
+import { foregroundCheck, parseFormat, parsePlain, type Parsed } from "../extensions/jefferson/format.ts";
+import type { Fault } from "../extensions/jefferson/faults.ts";
+import { layerThreshold } from "../extensions/jefferson/thresholds.ts";
 import { OFFERED_OPTIONS } from "../extensions/jefferson/components/instruments/instrument.ts";
 import { fakeTheme } from "./fake-theme.ts";
 import { lookupWith } from "./lookup.ts";
@@ -879,4 +881,144 @@ test("C3 an unavailable variable the chosen format names blanks the instrument, 
     label: "Recall:", flag: "taiknr.recallRunning",
   }, { ...recallVariables({ reported: () => true }), recallIds: { text: () => undefined } });
   assert.equal(bound.render({ ...seed }, 80, theme), "");
+});
+
+// ---- What Rows reads off a bound instrument (design D4) -----------------------------------------
+
+test("redgreen A5 Parsed.written is the text parseFormat was handed, before its collapse and trim", () => {
+  // The written text is configuration, not a reading: Rows shows the file's own string for the state
+  // in force, so whitespace and a tab arrive exactly as the file wrote them (design D4).
+  const parse = (format: string) => parseFormat(set, format, fgCheck);
+  const spaced = parse("  $contextPercent\t");
+  assert.equal(spaced.written, "  $contextPercent\t", "the text as handed, before the collapse and trim");
+  assert.deepEqual(spaced.segments.map(segment => segment.kind), ["variable"], "and the parse is unchanged");
+  // A state the file leaves unwritten parses the declaration's default, so its `written` is that text.
+  assert.equal(parse(named("model").defaultFormat).written, "$provider/$model");
+  // A threshold's parse replaces the top level's `written` with its own, and one that writes only a
+  // style never touches it, because `layerThreshold` merges a `Parsed` one level deep (design D4).
+  const top = parse("$contextPercent");
+  type Layer = { parsed?: Parsed; style?: object };
+  const styled = layerThreshold<Layer>({ parsed: top }, { style: { fg: "error" } });
+  assert.equal(styled.parsed?.written, "$contextPercent", "a style-only threshold keeps the top level's text");
+  const rewritten = layerThreshold<Layer>(
+    { parsed: top }, { parsed: parse("$bar(contextPercent) hot") },
+  );
+  assert.equal(rewritten.parsed?.written, "$bar(contextPercent) hot", "a threshold that writes a format replaces it");
+});
+
+test("redgreen A3 topLevelFormat is the file's text for the top level, read with no sample and no provider call", async () => {
+  // The top level's written format is configuration: Rows shows it with no live sample, so reading it
+  // chooses no state and runs no provider code (design D4).
+  const { instrumentBindings } = await import("../extensions/jefferson/components/instruments/instrument-binding.ts");
+  const { parseFormat } = await import("../extensions/jefferson/format.ts");
+  let reads = 0;
+  const lookup = lookupWith({}, {
+    taiknr: {
+      saved: { text: () => { reads += 1; return "$4.10"; } },
+      recallRunning: { text: () => { reads += 1; return "deciding"; }, isBoolean: () => true, booleanValue: () => true },
+    },
+  });
+  const parse = (format: string) => parseFormat(lookup, format, fgCheck);
+  // A file that writes a top level naming a provider's variable: the text is the file's own, and
+  // reading it calls nothing.
+  const configured = instrumentBindings(fgCheck, lookup, () => {}, new Map([[recallState.name, {
+    parsed: parse("$taiknr.saved"), style: {}, label: "",
+  }]]))(recallState);
+  assert.equal(configured.topLevelFormat, "$taiknr.saved", "the file's text for the top level");
+  assert.equal(reads, 0, "the static format runs no provider code");
+  // A threshold writing its own format replaces the state's, never the static top level's.
+  const thresholded = instrumentBindings(fgCheck, lookup, () => {}, new Map([[named("context").name, {
+    parsed: parse("$contextPercent"), style: {},
+    thresholds: [{ activeAt: 70, settings: { parsed: parse("$bar(contextPercent) hot") } }],
+  }]]))(named("context"));
+  assert.equal(thresholded.topLevelFormat, "$contextPercent", "a threshold's own format is not the top level's");
+  // A file writing no top-level format: the declaration's default is the text, as handed to the parse.
+  const bare = instrumentBindings(fgCheck, lookup, () => {})(named("model"));
+  assert.equal(bare.topLevelFormat, named("model").defaultFormat, "the declaration's default where the file writes none");
+  assert.equal(reads, 0);
+});
+
+test("redgreen A1 drawn answers the text render answers, and hands the store no instant", async () => {
+  // Rows reads one bound instrument with no expiry: the reference must never arm the store's timer,
+  // and never commit a reading it did not draw (design D4; spec "The overlay leaves the store's
+  // readings alone").
+  const { instrumentBindings } = await import("../extensions/jefferson/components/instruments/instrument-binding.ts");
+  const { parseFormat } = await import("../extensions/jefferson/format.ts");
+  const theme = fakeTheme();
+  const expired: number[] = [];
+  const bound = instrumentBindings(fgCheck, set, instant => void expired.push(instant), new Map([
+    [named("context").name, { parsed: parseFormat(set, "$timed(contextPercent, 10)", fgCheck), style: {}, label: "" }],
+  ]))(named("context"));
+  const sample = pressured(50);
+  const { text, format } = bound.drawn(sample, 80, theme);
+  assert.deepEqual(expired, [], "drawn alone hands the store no instant");
+  assert.equal(format, "$timed(contextPercent, 10)", "and carries the format in force as written");
+  assert.equal(text, bound.render(sample, 80, theme), "the text is the one render answers");
+  assert.deepEqual(expired, [10_000], "render hands the showing piece's instant on, as it always has");
+  // The piece hides from its instant on, and the hidden text is still what both answer.
+  const elapsed = { ...sample, sampledAt: 10_000 };
+  assert.equal(bound.drawn(elapsed, 80, theme).text, bound.render(elapsed, 80, theme));
+  assert.equal(stripTerminalSequences(bound.drawn(elapsed, 80, theme).text), "");
+  assert.deepEqual(expired, [10_000], "a hidden piece hands nothing on");
+});
+
+test("redgreen A2 the format in force is the picked state's written text, a style-only threshold kept", async () => {
+  // The state in force decides both texts: the top level's `$contextPercent`, then the threshold at
+  // 80's `$bar(contextPercent) hot`, while the threshold at 90 writes only a style and so keeps the
+  // top level's format (design D4).
+  const { instrumentBindings } = await import("../extensions/jefferson/components/instruments/instrument-binding.ts");
+  const { parseFormat } = await import("../extensions/jefferson/format.ts");
+  const theme = fakeTheme();
+  const parse = (format: string) => parseFormat(set, format, fgCheck);
+  const bound = instrumentBindings(fgCheck, set, () => {}, new Map([[named("context").name, {
+    parsed: parse("$contextPercent"),
+    style: {},
+    label: "",
+    thresholds: [
+      { activeAt: 80, settings: { parsed: parse("$bar(contextPercent) hot") } },
+      { activeAt: 90, settings: { style: { fg: "error" } } },
+    ],
+  }]]))(named("context"));
+  assert.equal(bound.drawn(pressured(95), 40, theme).format, "$contextPercent",
+    "a threshold writing only a style keeps the top level's written format");
+  assert.equal(bound.drawn(pressured(85), 40, theme).format, "$bar(contextPercent) hot",
+    "a threshold writing a format puts its own in force");
+  const bar = stripTerminalSequences(bound.drawn(pressured(85), 40, theme).text);
+  assert.equal(bar, `${"█".repeat(30)}${"░".repeat(6)} hot`,
+    "and the bar draws 30 filled of the 36 columns the width leaves it");
+  // A state writing no format falls back to the declaration's default, which is the text it shows.
+  const bare = instrumentBindings(fgCheck, set, () => {}, new Map([[named("model").name, { style: {}, label: "" }]]))(named("model"));
+  assert.equal(bare.drawn(seed, 80, theme).format, named("model").defaultFormat);
+  // A sample whose choice throws rethrows, exactly as `render` does.
+  const flagLookup = lookupWith({
+    flappy: { text: () => "x", isBoolean: () => true, booleanValue: () => { throw new Error("flag threw"); } },
+  });
+  const flagged = instrumentBindings(fgCheck, flagLookup, () => {}, new Map([[named("model").name, {
+    parsed: parseFormat(flagLookup, "$model", fgCheck),
+    active: parseFormat(flagLookup, "$model!", fgCheck),
+    style: {}, label: "", flag: "flappy",
+  }]]))(named("model"));
+  assert.throws(() => flagged.drawn(seed, 80, theme), /flag threw/, "drawn rethrows as render does");
+  assert.throws(() => flagged.render(seed, 80, theme), /flag threw/);
+});
+
+test("redgreen A4 containProvided wraps drawn as it wraps render", async () => {
+  // The reference draws inside the footer's own boundary: a provider's throw leaves the line with no
+  // value, keeps the top level's format, and records the sentence the footer records (design D4).
+  const { instrumentBindings, containProvided } = await import("../extensions/jefferson/components/instruments/instrument-binding.ts");
+  const { parseFormat } = await import("../extensions/jefferson/format.ts");
+  const theme = fakeTheme();
+  const lookup = lookupWith({}, { taiknr: { saved: { text: () => { throw new Error("provider getter"); } } } });
+  const bound = instrumentBindings(fgCheck, lookup, () => {}, new Map([[recallState.name, {
+    parsed: parseFormat(lookup, "$taiknr.saved", fgCheck), style: {}, label: "",
+  }]]))(recallState);
+  const recorded: Fault[] = [];
+  const wrapped = containProvided(bound, ["taiknr"], fault => void recorded.push(fault));
+  assert.deepEqual(wrapped.drawn(seed, 80, theme), { text: "", format: "$taiknr.saved" },
+    "an escaping throw answers no text and the top level's format");
+  assert.deepEqual(recorded.map(fault => fault.part),
+    ["an instrument naming taiknr's variables failed to render"], "in the sentence the footer's record carries");
+  assert.equal(recorded[0]?.scope, "taiknr");
+  assert.equal(wrapped.render(seed, 80, theme), "", "render is contained as it always was");
+  assert.equal(wrapped.topLevelFormat, "$taiknr.saved", "the static format passes through the wrapper");
 });

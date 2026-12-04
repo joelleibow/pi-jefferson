@@ -23,6 +23,7 @@ import {
   instrumentBindings,
   type BindInstrument,
   type ConfiguredInstrument,
+  type DrawnInstrument,
   type InstrumentSettings,
 } from "./components/instruments/instrument-binding.ts";
 import { OFFERED_OPTIONS, type InstrumentDeclaration } from "./components/instruments/instrument.ts";
@@ -219,8 +220,11 @@ type SettingsOutcome =
 /** What one read gathers as it walks the document. */
 interface Reading {
   unknownNames: UnknownName[];
-  /** Each unresolved provided name, and every cell of this read that names it. */
-  holders: Map<string, Array<Cell["holder"]>>;
+  /**
+   * Each unresolved provided name, and every cell of this read that names it: the very holder object
+   * its cell holds, which the join writes through (design D2, D4).
+   */
+  holders: Map<string, Array<{ current: DrawnInstrument }>>;
   /** Each held instrument's raw block value, keyed by full name. */
   held: Map<string, unknown>;
   /** Each held instrument's full name, the keys it waits on, and the spelling it was written with. */
@@ -768,7 +772,7 @@ function normalizeRow(
     // break keeps every entry past it validated and checked for unknowns.
     if (cells.length < MAX_CELLS) {
       const resolved = declaration !== undefined && !held ? declaration : source.fallback;
-      const holder = { current: bind(resolved) };
+      const holder: { current: DrawnInstrument } = { current: bind(resolved) };
       cells.push({ holder, align });
       // An entry naming an instrument that is held joins its watch: when the key arrives, this
       // read's bind fills the holder (design D9, D12).

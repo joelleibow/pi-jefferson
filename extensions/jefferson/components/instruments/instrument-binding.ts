@@ -25,7 +25,27 @@ import type { FieldType, FieldValue, ReadingsView } from "../../data/field-value
 import type { Fault } from "../../faults.ts";
 import type { ProvidedDeclaration, VariableDeclaration } from "../../instrument-contract.ts";
 
-export type BindInstrument = (declaration: InstrumentDeclaration) => Instrument;
+export type BindInstrument = (declaration: InstrumentDeclaration) => DrawnInstrument;
+
+/**
+ * The row's instrument as every reader of a placement knows it: what the footer draws, the top-level
+ * state's written format, and the one draw the reference asks for. `BoundInstrument` adds the facts
+ * only `bind` and `containProvided` read, and `containProvided` answers this narrower shape because
+ * that is what it can honour (design D4).
+ */
+export interface DrawnInstrument extends Instrument {
+  /**
+   * The top-level state's written format: the file's text for the top level, or the declaration's
+   * default where the file writes none. Reading it chooses no state and runs no provider code.
+   */
+  readonly topLevelFormat: string;
+  /**
+   * What the instrument draws at `width` for those readings, and the written text of the format the
+   * same per-sample choice put in force — with no expiry handed to the store, so the reference reads
+   * one value without arming the footer's timer (design D4).
+   */
+  drawn(readings: Readings, width: number, theme: Theme): { readonly text: string; readonly format: string };
+}
 
 /**
  * The row's instrument, plus the facts its composition needs outside a render: the top-level state's
@@ -33,7 +53,7 @@ export type BindInstrument = (declaration: InstrumentDeclaration) => Instrument;
  * which scope the outer boundary (design D12; `containProvided` is their one reader); and every name
  * the formats write across every state, which the read's notice gate asks (design D8, D10).
  */
-export interface BoundInstrument extends Instrument {
+export interface BoundInstrument extends DrawnInstrument {
   readonly topLevelFills: boolean;
   readonly namespaces: readonly string[];
   readonly names: readonly string[];
@@ -88,6 +108,8 @@ interface BoundState {
   readonly composed: ComposedSet<Readings> | undefined;
   /** Every kind text this state renders, parsed: its own where it wrote one, else the default. */
   readonly plain: Readonly<Record<string, FormatSegment[]>>;
+  /** The format's text as the file wrote it, which the reference shows as the state in force (D4). */
+  readonly written: string;
 }
 
 /**
@@ -379,13 +401,14 @@ export function containVariable<T>(
  */
 export function containProvided(
   instrument: BoundInstrument, namespaces: readonly string[], record: (fault: Fault) => void,
-): Instrument {
+): DrawnInstrument {
   const report = (): void => {
     for (const extension of namespaces) {
       record({ scope: extension, kind: "render-threw", part: `an instrument naming ${extension}'s variables failed to render` });
     }
   };
   return {
+    topLevelFormat: instrument.topLevelFormat,
     fills(readings) {
       // While `fills` runs, the only provider code reached is the number that chooses the state, and
       // the row plans before it renders, so this catch records the sentence the ledger keeps.
@@ -393,6 +416,12 @@ export function containProvided(
     },
     render(readings, width, theme) {
       return contained(() => instrument.render(readings, width, theme), "", report);
+    },
+    drawn(readings, width, theme) {
+      // The absent synchronises its format before the call runs, so a draw the containment left empty
+      // keeps the top level's format and reads no provider code to answer it (design D4, D7).
+      return contained(() => instrument.drawn(readings, width, theme),
+        { text: "", format: instrument.topLevelFormat }, report);
     },
   };
 }
@@ -467,6 +496,7 @@ export function instrumentBindings(
           fills: declaration.fills === true || segments.some(segment => segment.kind === "bar"),
           composed: composes ? set : undefined,
           plain,
+          written: format.written,
         };
       };
 
@@ -538,43 +568,63 @@ export function instrumentBindings(
         return outcome;
       };
 
+      /**
+       * One resolution for both readers: the per-sample pick, a thrown sample's rethrow, the composed
+       * pre-resolution, the bar hand-off and `resolveFormat`. `render` forwards the expiries it returns
+       * and `drawn` drops them, so the reference's value is the footer's by construction rather than by
+       * a second copy of these steps (design D4).
+       */
+      const resolveAt = (
+        readings: Readings, width: number, renderTheme: Theme,
+      ): { state: BoundState; text: string; expiries: readonly number[] } => {
+        const outcome = atSample(readings);
+        if (outcome.kind === "thrown") throw outcome.error;
+        const state = outcome.state;
+        let preResolved: Record<string, string> | undefined;
+        if (state.composed !== undefined && composedName !== undefined) {
+          const composedText = composeSelected(state.composed, state.plain, readings);
+          // A composed variable with nothing to compose leaves its place empty, and only a format
+          // that names it is blanked by it: variables are never coupled, so a neighbour's silence
+          // cannot take another variable's text with it (owner-rulings.md, 2026-11-16).
+          if (composedText !== "") preResolved = { [composedName]: composedText };
+        }
+        // A state whose format draws the bar is handed the one number and its own fill; no other
+        // reader of the bar remains (design DEC-6, DEC-8).
+        const drawsBar = state.segments.some(segment => segment.kind === "bar");
+        const { text, expiries } = resolveFormat(lookup, state.segments, state.style, readings, width, renderTheme, {
+          labelCount: state.labelCount,
+          ...(locale === undefined ? {} : { locale }),
+          ...(preResolved === undefined ? {} : { preResolved }),
+          ...(drawsBar && outcome.number !== undefined
+            ? { bar: { number: outcome.number, fill: state.fill } } : {}),
+        });
+        return { state, text, expiries };
+      };
+
       instrument = {
         namespaces,
         // Empty when the inspection refuses, as `namespaces` is: a refused instrument names nothing
         // the read can gate on (design D10).
         names: "refused" in inspected ? [] : inspected.names,
         topLevelFills: topState.format.fills,
+        topLevelFormat: topState.format.written,
         fills: readings => {
           const outcome = atSample(readings);
           if (outcome.kind === "thrown") throw outcome.error;
           return outcome.state.fills;
         },
         render: (readings, width, renderTheme) => {
-          const outcome = atSample(readings);
-          if (outcome.kind === "thrown") throw outcome.error;
-          const state = outcome.state;
-          let preResolved: Record<string, string> | undefined;
-          if (state.composed !== undefined && composedName !== undefined) {
-            const composedText = composeSelected(state.composed, state.plain, readings);
-            // A composed variable with nothing to compose leaves its place empty, and only a format
-            // that names it is blanked by it: variables are never coupled, so a neighbour's silence
-            // cannot take another variable's text with it (owner-rulings.md, 2026-11-16).
-            if (composedText !== "") preResolved = { [composedName]: composedText };
-          }
-          // A state whose format draws the bar is handed the one number and its own fill; no other
-          // reader of the bar remains (design DEC-6, DEC-8).
-          const drawsBar = state.segments.some(segment => segment.kind === "bar");
-          const { text, expiries } = resolveFormat(lookup, state.segments, state.style, readings, width, renderTheme, {
-            labelCount: state.labelCount,
-            ...(locale === undefined ? {} : { locale }),
-            ...(preResolved === undefined ? {} : { preResolved }),
-            ...(drawsBar && outcome.number !== undefined
-              ? { bar: { number: outcome.number, fill: state.fill } } : {}),
-          });
+          const { text, expiries } = resolveAt(readings, width, renderTheme);
           // Each instant a showing piece hides at reaches the store, which arms one repaint for the
           // earliest of them; the binding compares nothing (design D11 point 3).
           for (const instant of expiries) expireAt(instant);
           return text;
+        },
+        drawn: (readings, width, renderTheme) => {
+          // The reference's read: the same resolution the footer draws with, with the expiries
+          // dropped, so the overlay hands the store nothing and commits no reading (design D4).
+          const { state, text } = resolveAt(readings, width, renderTheme);
+          return { text, format: state.written };
         },
       };
       bound.set(declaration.name, instrument);
