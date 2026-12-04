@@ -245,8 +245,9 @@ facts alone. Every table line — the column header, each heading and each selec
 select-list convention (`select-list.js:138` in 1.4.0, `:147` in 1.7.0), so the columns share
 `max(0, inner − 2)` columns:
 
-1. `Variable` takes the longest displayed `Variable` text plus 2 columns, and never more than the
-   shared width. A form's line counts with its 2-column indent (D8).
+1. `Variable` takes the longest displayed `Variable` text plus 2 columns, and never less than its
+   header, `Variable`, plus its gap, and never more than the shared width. A form's line counts
+   with its 2-column indent (D8).
 2. `Number` takes `min(12, the width left)`: 10 columns of text with its 2-column gap.
 3. The remainder is what is left after those two.
 4. When the remainder is at least 28, `Shows` takes `min(32, remainder − 20)` and `Meaning` the
