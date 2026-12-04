@@ -16,6 +16,7 @@ import { feedSessionData } from "./data/session-data-feed.ts";
 import type { Readings } from "./data/session-data-store.ts";
 import { createFaultLedger } from "./faults.ts";
 import { installFooter } from "./footer-setup.ts";
+import { stillPendingExtension, stillUnknownName } from "./placement.ts";
 import { createRegistry } from "./registration.ts";
 import { createRegistrationListener } from "./registration-listener.ts";
 import { referenceContent } from "./reference-content.ts";
@@ -85,10 +86,10 @@ export function startUp(pi: ExtensionAPI): void {
     if (latest !== undefined) {
       // A name the registry answers by now is not unknown: a provider's own `session_start` handler
       // may have registered it after the document was read.
-      const unknown = latest.unknownNames.filter(name => registry.instrument(name.normalized) === undefined);
+      const unknown = latest.unknownNames.filter(name => stillUnknownName(name.normalized, registry));
       // A namespace that registered between the read and now is not pending: a provider's own
       // `session_start` handler may have registered it (design D12).
-      const pending = latest.pendingNamespaces.filter(one => !registry.hasRegistration(one.extension));
+      const pending = latest.pendingNamespaces.filter(one => stillPendingExtension(one.extension, registry));
       const warning = acceptedWarning(latest.path, unknown, pending);
       if (warning !== undefined) ctx.ui.notify(warning, "warning");
     }

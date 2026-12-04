@@ -582,6 +582,8 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/registration.ts",
       ["createRegistry", "isProvidedName", "normalizeName", "sourceLabel", "writtenName"]],
     ["../extensions/jefferson/registration-listener.ts", ["createRegistrationListener"]],
+    ["../extensions/jefferson/placement.ts",
+      ["pendingSentence", "placementOutcome", "stillPendingExtension", "stillUnknownName", "unknownSentence"]],
     ["../extensions/jefferson/footer-setup.ts", ["installFooter"]],
     ["../extensions/jefferson/startup.ts", ["startUp"]],
     ["../extensions/jefferson/components/instruments/instrument.ts",

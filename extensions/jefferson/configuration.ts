@@ -44,6 +44,7 @@ import {
   type Parsed,
   type StateFormats,
 } from "./format.ts";
+import { pendingSentence, unknownSentence } from "./placement.ts";
 import { isProvidedName, normalizeName, writtenName } from "./registration.ts";
 import { readThresholds, type Threshold, type ThresholdFault } from "./thresholds.ts";
 import type { Readings } from "./data/session-data-store.ts";
@@ -1058,10 +1059,10 @@ export function acceptedWarning(
   unknownNames: readonly UnknownName[],
   pendingNamespaces: readonly PendingNamespace[],
 ): string | undefined {
-  const parts = unknownNames.map((unknown) => `row ${unknown.row}: ${JSON.stringify(unknown.written)} is not a known instrument`);
-  for (const pending of pendingNamespaces) {
-    parts.push(`${JSON.stringify(pending.written)} names ${pending.extension}, which has not registered`);
-  }
+  // Each part's words come from the rule's own sentences, so the warning and the reference cannot
+  // spell one outcome two ways; the row prefix is this composer's alone (design D3).
+  const parts = unknownNames.map((unknown) => `row ${unknown.row}: ${unknownSentence(unknown.written)}`);
+  for (const pending of pendingNamespaces) parts.push(pendingSentence(pending.written, pending.extension));
   return parts.length === 0 ? undefined : `pi-jefferson: ${path} ${parts.join("; ")}`;
 }
 

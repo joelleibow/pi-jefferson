@@ -553,7 +553,7 @@ moving while a turn streams on his machine. Task 11.1.
 
 ### 4.1 The rule, its two sentences and its two completion predicates
 
-- [ ] 4.1 First add to `tests/configuration-source.ts`: `export function readThroughSource(written:
+- [x] 4.1 First add to `tests/configuration-source.ts`: `export function readThroughSource(written:
   unknown, options: { before?: (registry: Registry) => void; directory?: string; theme?: Theme } =
   {}): { configuration: Configuration; registry: Registry; reported: Fault[]; expired: number[]; path:
   string }`. It:
@@ -607,7 +607,7 @@ moving while a turn streams on his machine. Task 11.1.
 
 ### 4.2 `acceptedWarning` composes its parts through the rule's two sentences
 
-- [ ] 4.2 Pin (already green on the read's existing accepted-file warning tests,
+- [x] 4.2 Pin (already green on the read's existing accepted-file warning tests,
   `tests/configuration.test.ts:260–404`, and `redgreen Q7` from task 3.3, which is the mixed
   unknown-and-pending pin — because the warning's text does not change): the envelope
   `pi-jefferson: <path> `, every still-unknown part before every still-pending part joined with `; `,
@@ -627,7 +627,7 @@ moving while a turn streams on his machine. Task 11.1.
 
 ### 4.3 The startup warning filters through the shared predicates
 
-- [ ] 4.3 Pin (already green on `tests/registration.test.ts`'s A5 tests at `:784–893`, including 'a
+- [x] 4.3 Pin (already green on `tests/registration.test.ts`'s A5 tests at `:784–893`, including 'a
   row name registered after Jefferson's session_start is not warned as unknown' at `:893`, and
   'Still unregistered at startup' at `:3702` for the pending part — because the warning's filter
   text does not change). Then in `startup.ts`, call `stillUnknownName(name.normalized, registry)`
@@ -638,7 +638,7 @@ moving while a turn streams on his machine. Task 11.1.
   Mutation showing the pin catches a mistake: make `stillUnknownName` answer `true` always, which
   turns A5 at `:893` red. Verify: the A5 and 'Still unregistered at startup' pins and the startup
   warning's pins green.
-- [ ] 4.4 Group gate: `pnpm typecheck` and `pnpm test` green.
+- [x] 4.4 Group gate: `pnpm typecheck` and `pnpm test` green.
 
 ## 5. One spelling for a path under home
 
