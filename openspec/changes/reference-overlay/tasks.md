@@ -333,7 +333,7 @@ The export-surface pin's line for the report is part of 6.1, not a path of its o
   reverted after; and W2 fails if the middle stop moves from 0.41 to 0.5, if one glyph changes, or
   if one row is dropped — the mutations `redgreen-derek.md` records.
 
-- [ ] 4.4 **The tab strip, the extension's sentence and the column plan from fixed facts.** R6, R7.
+- [x] 4.4 **The tab strip, the extension's sentence and the column plan from fixed facts.** R6, R7.
   Failing tests first, in `tests/reference-view.test.ts`: **V4** at a render of 76, where `Meaning`
   shows 20 columns, a `Meaning` value with a wide character straddling that column's cut is clipped
   by columns, the pad computed from the clipped text's own width, and the column keeps its 20
