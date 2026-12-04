@@ -5,7 +5,6 @@
 import { homedir } from "node:os";
 
 import { copyToClipboard, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-
 import type { OverlayOptions } from "@earendil-works/pi-tui";
 
 import { createReferenceView } from "./components/reference/reference-view.ts";
