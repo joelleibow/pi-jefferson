@@ -16,7 +16,7 @@ Pre-1.0. A configuration file written for an earlier version can be rejected, an
 pi install npm:pi-jefferson
 ```
 
-Then run `/jefferson`. It lists every variable a format may name, and what each one shows now: Jefferson's own first, then one table for each extension that provides variables. With no footer installed, it says that instead.
+Then run `/jefferson`. It opens a reference over the transcript: Jefferson's own variables first, gathered under headings, each with the text it shows now, the number behind it and a one-line meaning, and then one tab for each extension that provides variables. `j`, `k` and the arrows move, `enter` or `c` copies the name you are on, `tab` and `shift+tab` switch source, and `esc` closes. With no footer installed, it says that instead.
 
 ## Configure
 

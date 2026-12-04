@@ -33,39 +33,41 @@ A variable is shared: any instrument's format may name any of them, and no instr
 
 | Variable | Shows | Carries a number |
 | --- | --- | --- |
-| `$provider` | The provider the session is running | No |
-| `$model` | The model the session is running | No |
-| `$thinking` | The thinking level, in pi's colour for that level | No |
-| `$contextTokens` | The tokens in the context window | Yes |
-| `$contextWindow` | The size of the context window | Yes |
-| `$contextPercent` | How full the context window is | Yes |
-| `$totalMessages` | The messages the session holds, every role counted | Yes |
-| `$userMessages` | The user's messages | Yes |
-| `$assistantMessages` | The assistant's messages | Yes |
-| `$toolCalls` | The tool calls the assistant's messages asked for | Yes |
-| `$toolResults` | The tool results the session holds | Yes |
-| `$inputTokens` | The tokens sent, in the provider's input count alone | Yes |
-| `$outputTokens` | The tokens received | Yes |
-| `$cacheReadTokens` | The tokens read from cache | Yes |
-| `$cacheWriteTokens` | The tokens written to cache | Yes |
-| `$totalTokens` | The four token totals added | Yes |
-| `$turnInputTokens` | The latest response's tokens sent | Yes |
-| `$turnOutputTokens` | The latest response's tokens received | Yes |
-| `$turnCacheReadTokens` | The latest response's tokens read from cache | Yes |
-| `$turnCacheWriteTokens` | The latest response's tokens written to cache | Yes |
-| `$turnTotalTokens` | The latest response's four counts added | Yes |
-| `$promptTokens` | pi's Input: every token the prompt carried, the cache's reads and writes included | Yes |
-| `$cachedPercent` | The share of pi's Input the cache served | Yes |
-| `$uncachedTokens` | pi's Uncached: the tokens sent and the cache written | Yes |
-| `$cost` | What the session has spent, in dollars | Yes |
-| `$rebilledCost` | What the session's cache misses re-billed, in dollars | Yes |
-| `$rebilledTokens` | The tokens those misses re-billed | Yes |
-| `$cacheMisses` | How many misses the re-billing counts | Yes |
-| `$sessionName` | The session's name | No |
-| `$path` | The working directory's own name, with forms `base`, `absolute` and `relative` | No |
-| `$branch` | The git branch | No |
-| `$status` | The statuses other extensions set | No |
-| `$notice` | The notice showing, composed from its kind's text | No |
+| `$provider` | `anthropic` | No |
+| `$model` | `claude-opus-4` | No |
+| `$thinking` | `high` | No |
+| `$contextTokens` | `86.4k` | Yes |
+| `$contextWindow` | `200k` | Yes |
+| `$contextPercent` | `43.2%` | Yes |
+| `$totalMessages` | `29` | Yes |
+| `$userMessages` | `7` | Yes |
+| `$assistantMessages` | `9` | Yes |
+| `$toolCalls` | `13` | Yes |
+| `$toolResults` | `13` | Yes |
+| `$inputTokens` | `12.4k` | Yes |
+| `$outputTokens` | `3.1k` | Yes |
+| `$cacheReadTokens` | `86.4k` | Yes |
+| `$cacheWriteTokens` | `5.2k` | Yes |
+| `$totalTokens` | `107k` | Yes |
+| `$turnInputTokens` | `412` | Yes |
+| `$turnOutputTokens` | `1206` | Yes |
+| `$turnCacheReadTokens` | `18.2k` | Yes |
+| `$turnCacheWriteTokens` | `1.9k` | Yes |
+| `$turnTotalTokens` | `21.7k` | Yes |
+| `$promptTokens` | `104k` | Yes |
+| `$cachedPercent` | `83.1%` | Yes |
+| `$uncachedTokens` | `17.6k` | Yes |
+| `$cost` | `$0.412` | Yes |
+| `$rebilledCost` | `$0.038` | Yes |
+| `$rebilledTokens` | `32.1k` | Yes |
+| `$cacheMisses` | `3` | Yes |
+| `$sessionName` | `demo` | No |
+| `$path` | `pi-jefferson` | No |
+| `$branch` | `main` | No |
+| `$status` | `running` | No |
+| `$notice` | `Cache miss: 20k tokens re-billed ($0.04)` | No |
+
+`Shows` holds one example of the text a variable writes, from one session. The value is whatever the session holds when the footer renders, so a name shows a different count, path or cost in yours.
 
 The five turn variables count the latest assistant response alone, never usage a tool reports, and they keep showing that response until a later one replaces it ([ADR 0031](adr/0031-what-a-turn-figure-counts.md)). The session totals count both, so on a turn that starts subagents they climb and the turn figure does not.
 
@@ -73,7 +75,7 @@ A variable that carries a number is what `$bar(name)` draws and what a [number m
 
 `$inputTokens` and `$promptTokens` are two figures, not two spellings of one. `$inputTokens` is the provider's input count on its own, as it has always read. `$promptTokens` is pi's Input, which adds the tokens the cache read and the tokens it wrote. `$cachedPercent` has no value while `$promptTokens` is 0, so a format that names it alone renders nothing before the session's first response. The five message counts and the three re-billed figures are the numbers pi's `/session` report shows, by pi's own rules: `$cacheMisses` counts every miss pi counts, so it can exceed the cache-miss notices you saw, as pi's report and pi's transcript already differ that way.
 
-`/jefferson` is the live list: every variable a format may name and the text each one shows now, the table above first, then one table for each extension that provides variables.
+`/jefferson` is the live reference: it opens over the transcript with every variable a format may name, the text each one shows now, the number behind it and a one-line meaning, Jefferson's own tab first and then a tab for each extension that provides variables. A variable's meaning is drawn in that `Meaning` column rather than restated here, so a name a format writes has one description and it is the one the overlay shows.
 
 An earlier release gave these names to the instrument that showed them, and nine of them have new spellings. [Upgrading from an earlier release](formats.md#upgrading-from-an-earlier-release) has the table.
 
