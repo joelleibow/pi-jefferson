@@ -604,7 +604,7 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/components/variables/tokens.ts", ["tokensVariables"]],
     ["../extensions/jefferson/components/variables/cost.ts", ["costVariables"]],
     ["../extensions/jefferson/components/variables/session.ts", ["sessionVariables"]],
-    ["../extensions/jefferson/components/variables/path.ts", ["pathVariables"]],
+    ["../extensions/jefferson/components/variables/path.ts", ["homeRelative", "pathVariables"]],
     ["../extensions/jefferson/components/variables/branch.ts", ["branchVariables"]],
     ["../extensions/jefferson/components/variables/status.ts", ["statusVariables"]],
     ["../extensions/jefferson/components/variables/notice.ts", ["noticeVariables"]],

@@ -19,7 +19,7 @@ import { HEADINGS } from "../extensions/jefferson/components/variables/headings.
 import { messagesVariables } from "../extensions/jefferson/components/variables/messages.ts";
 import { modelVariables } from "../extensions/jefferson/components/variables/model.ts";
 import { noticeVariables } from "../extensions/jefferson/components/variables/notice.ts";
-import { pathVariables } from "../extensions/jefferson/components/variables/path.ts";
+import { homeRelative, pathVariables } from "../extensions/jefferson/components/variables/path.ts";
 import { rebillingVariables } from "../extensions/jefferson/components/variables/rebilling.ts";
 import { sessionVariables } from "../extensions/jefferson/components/variables/session.ts";
 import { statusVariables } from "../extensions/jefferson/components/variables/status.ts";
@@ -638,4 +638,20 @@ test("B14 a released sample reads nothing at all", () => {
   const alive = referenceContent(live, [{ extension: OWN_EXTENSION, variables: SHIPPED.variables }, variables],
     "taiknr", () => {});
   assert.equal(named(alive, "$taiknr.saved").shows, "$4.10");
+});
+
+// ---- One spelling for a path under home (design D13) --------------------------------------------
+
+test("redgreen C1 homeRelative spells a path under home the way the path variable does", () => {
+  // The rule `$path|relative` already copies, extracted so Rows writes a path the one way (design D13).
+  assert.equal(homeRelative("/home/joel/x.json", "/home/joel"), "~/x.json");
+  assert.equal(homeRelative("/home/joel", "/home/joel"), "~", "home itself is one character");
+  assert.equal(homeRelative("/etc/x.json", "/home/joel"), "/etc/x.json", "a path outside home is printed as given");
+  assert.equal(homeRelative("/a2/x.json", "/a"), "/a2/x.json", "a shared prefix is not under home");
+  assert.equal(homeRelative("/home/joel/x.json", undefined), "/home/joel/x.json", "no home prints the path");
+  // The path variable reads the same rule, so the two cannot spell one path two ways.
+  const variable = pathVariables.path!;
+  const readings: Readings = { ...live, cwd: "/home/joel/projects", home: "/home/joel" };
+  assert.equal(variable.forms?.relative?.(readings), "~/projects");
+  assert.equal(variable.forms?.relative?.({ ...readings, home: undefined }), "/home/joel/projects");
 });

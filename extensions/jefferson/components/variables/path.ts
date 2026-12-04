@@ -10,16 +10,22 @@ import type { InternalVariable } from "./variable.ts";
  * the host gave it anywhere else. `path.relative` resolves its own arguments and answers `..` for
  * a sibling, which is what makes a trailing separator on home and a shared prefix come out right;
  * the explicit resolves copy pi's shape and are not the reason.
+ *
+ * Exported once so a second reader spells a path the same way: the reference's Rows page draws the
+ * file it read with this rule rather than copying it (design D13).
  */
+export function homeRelative(path: string, home: string | undefined): string {
+  if (home === undefined) return path;
+  const inside = relative(resolve(home), resolve(path));
+  const underHome = inside === "" || (inside !== ".." && !inside.startsWith(`..${sep}`) && !isAbsolute(inside));
+  if (!underHome) return path;
+  return inside === "" ? "~" : `~${sep}${inside}`;
+}
+
+/** The `relative` form: the working directory, spelled under home when it is under home. */
 const relativeToHome = (readings: Readings): string | undefined => {
   const cwd = readings.cwd;
-  if (cwd === undefined) return undefined;
-  const home = readings.home;
-  if (home === undefined) return cwd;
-  const inside = relative(resolve(home), resolve(cwd));
-  const underHome = inside === "" || (inside !== ".." && !inside.startsWith(`..${sep}`) && !isAbsolute(inside));
-  if (!underHome) return cwd;
-  return inside === "" ? "~" : `~${sep}${inside}`;
+  return cwd === undefined ? undefined : homeRelative(cwd, readings.home);
 };
 
 /** The bare form: the directory's own name, which is what a `$path` with no form renders. */

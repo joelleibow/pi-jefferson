@@ -644,7 +644,7 @@ moving while a turn streams on his machine. Task 11.1.
 
 ### 5.1 `homeRelative`, extracted so Rows and the path variable spell a path one way
 
-- [ ] 5.1 Failing test first: `redgreen C1` in `tests/reference-content.test.ts` — `~/x.json`, `~`, a
+- [x] 5.1 Failing test first: `redgreen C1` in `tests/reference-content.test.ts` — `~/x.json`, `~`, a
   path outside home printed as given, a shared prefix (`/a2/x.json`) **not** under `/a`, and an
   undefined home printing the path. Boundary: the shared-prefix case, which a prefix test gets wrong;
   an undefined home; the path equal to home. Then `homeRelative(path, home)` in
@@ -653,7 +653,7 @@ moving while a turn streams on his machine. Task 11.1.
   of the export pin in `tests/jefferson.test.ts` to `["homeRelative", "pathVariables"]`. Verify:
   `redgreen C1`, the path variable's own checks and the export pin green (red at the base is
   `path.ts does not provide an export named 'homeRelative'`).
-- [ ] 5.2 Group gate: `pnpm typecheck` and `pnpm test` green.
+- [x] 5.2 Group gate: `pnpm typecheck` and `pnpm test` green.
 
 ## 6. The reference's line shape, record, seam and view, with Variables alone
 
