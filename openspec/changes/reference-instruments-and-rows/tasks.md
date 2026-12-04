@@ -471,7 +471,7 @@ moving while a turn streams on his machine. Task 11.1.
 
 ### 3.4 Each placement's static facts, with the very holder its row's cell holds
 
-- [ ] 3.4 Failing test first: `redgreen Q1` and `Q2` in `tests/configuration.test.ts`. Q1: a file whose
+- [x] 3.4 Failing test first: `redgreen Q1` and `Q2` in `tests/configuration.test.ts`. Q1: a file whose
   rows hold 6, 6 and 11 instruments gives `rows[].cells.length` of `[6, 6, 10]`, every placement of
   rows 1 and 2 and the first ten of row 3 holds **the very** `rows[r].cells[p].holder` object, and the
   eleventh of row 3 holds none. Q2: the no-file read's ten placements are written `blank`, hold their
@@ -498,7 +498,7 @@ moving while a turn streams on his machine. Task 11.1.
 
 ### 3.5 The placement's holder is its cell's holder, and a style-only threshold keeps its format
 
-- [ ] 3.5 Failing test first: `redgreen A2b` in `tests/configuration.test.ts` — the placement's holder
+- [x] 3.5 Failing test first: `redgreen A2b` in `tests/configuration.test.ts` — the placement's holder
   **is** its cell's holder object, and a style-only threshold read through `readConfiguration` keeps
   the top level's written format while the threshold at 80 puts `$bar(contextPercent) hot` in force.
   Beside A2b in `tests/configuration.test.ts`, add a binding-level flag check (an assertion Derek did
@@ -519,7 +519,7 @@ moving while a turn streams on his machine. Task 11.1.
 
 ### 3.6 The refused names' parts and the file's own definitions
 
-- [ ] 3.6 Failing test first: `redgreen Q3` and `Q4` in `tests/configuration.test.ts`. Q3: a refused
+- [x] 3.6 Failing test first: `redgreen Q3` and `Q4` in `tests/configuration.test.ts`. Q3: a refused
   name's part is kept under its full name —
   `["taiknr.savings", '"taiknr.savings"\'s format names $taiknr.nope, which taiknr does not provide; it renders blank']`.
   Q4: the definitions in force carry `{ readonly key: string; readonly name: string; readonly format:
@@ -538,7 +538,7 @@ moving while a turn streams on his machine. Task 11.1.
 
 ### 3.7 A pending entry carries the full name beside its spelling
 
-- [ ] 3.7 Failing test first: `redgreen Q8` in `tests/configuration.test.ts` — a pending entry carries
+- [x] 3.7 Failing test first: `redgreen Q8` in `tests/configuration.test.ts` — a pending entry carries
   the placement's full name beside the spelling the warning quotes, where the row wrote
   `jefferson.custom.pomodoro` and the block wrote `pomodoro`. Boundary: a row-only name
   (`model` → `jefferson.default.model`); `none` for a name that is not pending. Then
@@ -547,7 +547,7 @@ moving while a turn streams on his machine. Task 11.1.
   justification for the field does not hold (his gap 2); the field lands because the rule matches every
   per-name fact by `full`, and the row site's spelling can differ — which Q8 pins. Verify:
   `redgreen Q8` green and the five pins green with `normalized` added.
-- [ ] 3.8 Group gate: `pnpm typecheck` and `pnpm test` green.
+- [x] 3.8 Group gate: `pnpm typecheck` and `pnpm test` green.
 
 ## 4. One rule decides a placement's outcome
 

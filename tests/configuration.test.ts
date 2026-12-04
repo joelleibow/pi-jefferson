@@ -26,7 +26,7 @@ import {
 } from "../extensions/jefferson/components/instruments/instrument.ts";
 import type { ProvidedDeclaration, ReadingsView } from "../extensions/jefferson/instrument-contract.ts";
 import { adaptProvidedDeclaration } from "../extensions/jefferson/components/instruments/instrument-binding.ts";
-import { SHIPPED } from "../extensions/jefferson/shipped.ts";
+import { FALLBACK, SHIPPED } from "../extensions/jefferson/shipped.ts";
 import { INSTANT_NAMES, type Instants, type Readings } from "../extensions/jefferson/data/session-data-store.ts";
 import type { InternalVariable } from "../extensions/jefferson/components/variables/variable.ts";
 import { configurationSource } from "./configuration-source.ts";
@@ -2640,7 +2640,8 @@ test("S2 an instrument naming a provider's variable is held, joins, and then ren
   });
   assert.equal(withWarning(configuration), undefined, "an accepted document says nothing at the read");
   assert.equal(firstText(configuration), DEFAULT_CELL_TEXT, "pending: the entry renders blank");
-  assert.deepEqual(configuration.pendingNamespaces, [{ written: "model", extension: "taiknr" }]);
+  assert.deepEqual(configuration.pendingNamespaces,
+    [{ written: "model", normalized: "jefferson.default.model", extension: "taiknr" }]);
 
   registry.accept("taiknr", { saved: { text: () => "$4.10" } }, []);
   assert.equal(firstText(configuration), "$4.10", "joined: the value renders with no restart");
@@ -2654,7 +2655,8 @@ test("The extension not yet registered", () => {
   });
   assert.equal(withWarning(configuration), undefined);
   assert.equal(firstText(configuration), DEFAULT_CELL_TEXT);
-  assert.deepEqual(configuration.pendingNamespaces, [{ written: "model", extension: "taiknr" }]);
+  assert.deepEqual(configuration.pendingNamespaces,
+    [{ written: "model", normalized: "jefferson.default.model", extension: "taiknr" }]);
   assert.equal(acceptedWarning("/x", configuration.unknownNames, configuration.pendingNamespaces),
     'pi-jefferson: /x "model" names taiknr, which has not registered');
 });
@@ -2715,7 +2717,8 @@ test("A provided instrument naming a second pending namespace binds once both re
     { name: "taiknr.savings", defaultFormat: "Savings: $taiknr.saved", options: FOUNDATIONAL_OPTIONS },
   ]);
   assert.equal(firstText(configuration), DEFAULT_CELL_TEXT, "one namespace is still pending");
-  assert.deepEqual(configuration.pendingNamespaces, [{ written: "taiknr.savings", extension: "other" }],
+  assert.deepEqual(configuration.pendingNamespaces,
+    [{ written: "taiknr.savings", normalized: "taiknr.savings", extension: "other" }],
     "the warning names the namespace still missing");
   registry.accept("other", { y: { text: () => "Y" } }, []);
   assert.equal(firstText(configuration), "$4.10 Y", "both registered: the held instrument binds");
@@ -2823,7 +2826,8 @@ test("Two rows placing one held instrument warn once for the namespace", () => {
     instruments: { model: { label: "", format: "$taiknr.saved" } },
     rows: [[{ instrument: "model" }], [{ instrument: "model" }]],
   });
-  assert.deepEqual(configuration.pendingNamespaces, [{ written: "model", extension: "taiknr" }]);
+  assert.deepEqual(configuration.pendingNamespaces,
+    [{ written: "model", normalized: "jefferson.default.model", extension: "taiknr" }]);
   assert.equal(acceptedWarning("/x", configuration.unknownNames, configuration.pendingNamespaces),
     'pi-jefferson: /x "model" names taiknr, which has not registered');
   registry.accept("taiknr", { saved: { text: () => "$4.10" } }, []);
@@ -3444,7 +3448,8 @@ test("O5 a provider that never registers is held and warns once, at the read", (
     rows: row("recall"),
   }, {});
   assert.equal(withWarning(configuration), undefined);
-  assert.deepEqual(configuration.pendingNamespaces, [{ written: "recall", extension: "taiknr" }]);
+  assert.deepEqual(configuration.pendingNamespaces,
+    [{ written: "recall", normalized: "jefferson.custom.recall", extension: "taiknr" }]);
   assert.deepEqual(reported, []);
 });
 
@@ -4036,4 +4041,179 @@ test("redgreen Q6 fileStateWarning is byte-identical to the two warnings the rea
   const rejected = readDocument({ rows: "not a list" });
   assert.equal(fileStateWarning(rejected.path, rejected.file),
     `pi-jefferson: ${rejected.path} was rejected (the rows value is not a list); rendering the default row`);
+});
+
+test("redgreen Q1 every placement carries its own static facts and its cell's very holder", () => {
+  // The facts the reference shows about a placement live on the read's result, and each holds the same
+  // holder object its cell holds, so a late registration's write reaches both (design D2, D4).
+  const rowsOf = (counts: readonly number[]) => counts.map(count => Array.from({ length: count },
+    () => ({ instrument: "blank" })));
+  const read = readDocument({ rows: rowsOf([6, 6, 11]) });
+  assert.deepEqual(read.rows.map(row => row.cells.length), [6, 6, 10], "the ceiling truncates the third row's cells");
+  assert.equal(read.placements.length, 23, "every instrument a row writes is a placement");
+  const of = (row: number, position: number) => read.placements.find(one => one.row === row && one.position === position);
+  for (const placement of read.placements.filter(one => one.row < 3 || one.position <= 10)) {
+    const cell = read.rows[placement.row - 1]?.cells[placement.position - 1];
+    assert.equal(placement.holder, cell?.holder, `${placement.row}:${placement.position} holds its cell's holder`);
+    assert.notEqual(placement.holder, undefined);
+  }
+  assert.equal(of(3, 11)?.holder, undefined, "an instrument past its row's tenth has no holder");
+  assert.equal(of(3, 11)?.written, "blank", "and still says what the row wrote");
+  assert.deepEqual(read.placements.filter(one => one.row === 1).map(one => one.position), [1, 2, 3, 4, 5, 6],
+    "a row of six marks nothing as past the ceiling");
+});
+
+test("redgreen Q2 the default row's ten placements are written blank and carry the fallback's name", () => {
+  // Where the default row shows, its placements go through the same rule as any other: the first ten
+  // holders are the very objects its cells hold, so Rows reads one list (design D2).
+  const dir = mkdtempSync(join(tmpdir(), "jefferson-config-test-"));
+  const absent = readConfiguration(configurationSource({
+    agentPath: join(dir, "missing-agent.json"),
+    projectPath: join(dir, "missing-project.json"),
+    projectTrusted: true,
+    theme: fakeTheme(),
+  }).source);
+  assert.equal(absent.placements.length, DEFAULT_CELLS);
+  assert.deepEqual(absent.placements.map(one => one.written), Array.from({ length: 10 }, () => "blank"));
+  assert.deepEqual(absent.placements.map(one => one.full), Array.from({ length: 10 }, () => FALLBACK.name));
+  assert.deepEqual(absent.placements.map(one => [one.row, one.position]),
+    Array.from({ length: 10 }, (_, at) => [1, at + 1]));
+  for (const placement of absent.placements) {
+    assert.equal(placement.holder, absent.rows[0]?.cells[placement.position - 1]?.holder,
+      "the very holder object, not its `current`");
+  }
+  // The three states that show the default row place the same ten.
+  for (const document of ["{", { rows: "not a list" }, {}]) {
+    const read = readDocument(document);
+    assert.equal(read.placements.length, DEFAULT_CELLS, JSON.stringify(document));
+    for (const placement of read.placements) {
+      assert.equal(placement.holder, read.rows[0]?.cells[placement.position - 1]?.holder, JSON.stringify(document));
+    }
+  }
+});
+
+test("redgreen A2b the placement's holder is its cell's holder, and a style-only threshold keeps its format", () => {
+  // Through a real read: the reference reaches the bound instrument through the placement it already
+  // has, and the format in force is the picked state's own (design D4).
+  const held = readDocument({
+    instruments: {
+      context: {
+        label: "",
+        format: "$contextPercent",
+        thresholds: [
+          { activeAt: 80, format: "$bar(contextPercent) hot" },
+          { activeAt: 90, style: { fg: "error" } },
+        ],
+      },
+    },
+    rows: [[{ instrument: "context" }]],
+  });
+  assert.equal(withWarning(held), undefined, "the document is accepted");
+  const holder = held.placements[0]?.holder;
+  assert.equal(holder, held.rows[0]?.cells[0]?.holder, "the very holder object its cell holds");
+  const theme = fakeTheme();
+  const at = (percent: number): Readings => ({
+    ...seed, contextUsage: { tokens: 1, percent, contextWindow: 200_000 },
+  });
+  assert.equal(holder?.current.drawn(at(95), 80, theme).format, "$contextPercent",
+    "a threshold writing only a style keeps the top level's written format");
+  assert.equal(holder?.current.drawn(at(85), 80, theme).format, "$bar(contextPercent) hot",
+    "and the threshold at 80 puts its own in force");
+});
+
+test("redgreen codebase-CB-1 the format Rows shows is the flag's own state, through a real read", () => {
+  // The `active` text is the state in force while the flag reports true, and `inactive`'s while it
+  // reports false: the written format follows the pick, not the top level (design D4).
+  let reported: boolean | undefined = true;
+  const { configuration } = read(recallDocument({ active: "on call", inactive: "round over" }), {
+    taiknr: {
+      variables: {
+        recallRunning: {
+          text: () => reported === true ? "deciding" : "idle", isBoolean: () => true, booleanValue: () => reported,
+        },
+      },
+    },
+  });
+  const theme = fakeTheme();
+  const holder = configuration.placements[0]?.holder;
+  assert.equal(holder?.current.drawn({ ...seed }, 30, theme).format, "on call");
+  reported = false;
+  assert.equal(holder?.current.drawn({ ...seed }, 30, theme).format, "round over");
+});
+
+test("redgreen Q3 a refused name's part is kept under its full name", () => {
+  // A refusal is final and its words are the read's own: the reference shows them verbatim, so the
+  // part is kept where the read and the join write it, keyed by the full name (design D2, D3).
+  const declaration = { name: "taiknr.savings", defaultFormat: "Savings: $taiknr.saved", options: FOUNDATIONAL_OPTIONS };
+  const atRead = readWithProvider({
+    instruments: { "taiknr.savings": { format: "$taiknr.nope" } },
+    rows: [[{ instrument: "taiknr.savings" }]],
+  }, { taiknr: { saved: { text: () => "$4.10" } } }, [declaration]);
+  assert.deepEqual([...atRead.configuration.refusals], [[
+    "taiknr.savings",
+    '"taiknr.savings"\'s format names $taiknr.nope, which taiknr does not provide; it renders blank',
+  ]], "a refusal found as the read ran");
+  // A refusal found at the late join lands in the same map.
+  const late = readWithProvider({
+    instruments: { llm: { format: "$taiknr.nosuch" } },
+    rows: [[{ instrument: "llm" }]],
+  }, {});
+  assert.equal(late.configuration.refusals.size, 0, "nothing is refused while taiknr has not registered");
+  late.registry.accept("taiknr", { saved: { text: () => "$4.10" } }, []);
+  assert.deepEqual([...late.configuration.refusals], [[
+    "jefferson.custom.llm",
+    '"llm"\'s format names $taiknr.nosuch, which taiknr does not provide',
+  ]], "a refusal found at the join");
+  // The states with no document, and one with a document that places no rows.
+  for (const document of ["{", { rows: "not a list" }, {}]) {
+    assert.equal(readDocument(document).refusals.size, 0, JSON.stringify(document));
+  }
+  const blockOnly = readWithProvider({ instruments: { "taiknr.savings": { format: "$taiknr.nope" } } },
+    { taiknr: { saved: { text: () => "$4.10" } } }, [declaration]);
+  assert.deepEqual([...blockOnly.configuration.refusals.keys()], ["taiknr.savings"],
+    "an accepted file placing no rows holds the block's refusals");
+});
+
+test("redgreen Q4 the definitions in force carry the key, the full name and the format as written", () => {
+  // The reference lists a definition with the format the file wrote, whitespace and tab included, and
+  // says why a refused one renders blank, so the facts are the read's own (design D2).
+  const read = readDocument({
+    instruments: { pomodoro: { format: "  $contextPercent\t" } },
+    rows: [[{ instrument: "pomodoro" }]],
+  });
+  assert.deepEqual(read.definitions,
+    [{ key: "pomodoro", name: "jefferson.custom.pomodoro", format: "  $contextPercent\t" }]);
+  // A definition refused for its own instrument channel is still a definition the file wrote.
+  const refused = readWithProvider({
+    instruments: { pomodoro: { format: "$taiknr.x" } },
+    rows: [[{ instrument: "pomodoro" }]],
+  }, { taiknr: { saved: { text: () => "s" } } });
+  assert.deepEqual(refused.configuration.definitions,
+    [{ key: "pomodoro", name: "jefferson.custom.pomodoro", format: "$taiknr.x" }]);
+  assert.deepEqual([...refused.configuration.refusals.keys()], ["jefferson.custom.pomodoro"],
+    "while the refusal holds its full name");
+  assert.deepEqual(readDocument({}).definitions, [], "a file that defines nothing defines nothing");
+});
+
+test("redgreen Q8 a pending entry carries the full name beside the spelling the warning quotes", () => {
+  // The rule matches every per-name fact by the placement's full name, and a row's spelling need not
+  // be that name: the entry carries both (design D3).
+  const { configuration } = readAwaiting({
+    instruments: { pomodoro: { format: "$nope.x" } },
+    rows: [[{ instrument: "jefferson.custom.pomodoro" }]],
+  });
+  assert.deepEqual(configuration.pendingNamespaces, [{
+    written: "jefferson.custom.pomodoro", normalized: "jefferson.custom.pomodoro", extension: "nope",
+  }], "the row's spelling, and the name it means");
+  // A row-only name waits on its own registration, and its full name is the default one.
+  const rowOnly = readAwaiting({
+    instruments: { model: { format: "$taiknr.saved" } },
+    rows: [[{ instrument: "model" }]],
+  });
+  assert.deepEqual(rowOnly.configuration.pendingNamespaces, [{
+    written: "model", normalized: "jefferson.default.model", extension: "taiknr",
+  }], "a bare row name means the shipped one");
+  // A name that waits on nothing is in no entry.
+  const settled = readDocument({ instruments: { pomodoro: { format: "$contextPercent" } }, rows: [[{ instrument: "pomodoro" }]] });
+  assert.deepEqual(settled.pendingNamespaces, []);
 });
