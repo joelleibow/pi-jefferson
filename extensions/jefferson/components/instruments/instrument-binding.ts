@@ -229,6 +229,12 @@ export function adaptProvidedVariables(
       return undefined;
     };
 
+    /** The two messages the declaration carried, for whichever half it is: both are optional text. */
+    const messages: Pick<InternalVariable, "group" | "meaning"> = {
+      ...(member.group === undefined ? {} : { group: member.group as string }),
+      ...(member.meaning === undefined ? {} : { meaning: member.meaning as string }),
+    };
+
     // One definition of the colour's guard, spread into whichever half the variable is: the D13
     // `wrong-type` and `bad-colour` sentences for a foreground are written once.
     const foreground: Pick<InternalVariable, "foreground"> = member.foreground === undefined ? {} : {
@@ -272,6 +278,7 @@ export function adaptProvidedVariables(
           // A copy, so a provider's later change to its own object cannot reach the binding.
           formats: { ...(composed.formats as Readonly<Record<string, string>>) },
         },
+        ...messages,
         ...foreground,
       };
       continue;
@@ -287,6 +294,7 @@ export function adaptProvidedVariables(
           () => text(`'s form ${form}`, () => resolver(view())),
         ])),
       }),
+      ...messages,
       ...foreground,
       // The variable is a flag when its extension now declares a boolean field of its own name, and
       // one answer serves both the format language and the settings check. The recognition sits

@@ -3422,7 +3422,8 @@ test("A form name a format cannot spell", async () => {
 
 test("A member Jefferson cannot use", async () => {
   // A variable's members are functions, and a declaration's default format is a string: the first
-  // fault refuses the registration whole (design D4, D13).
+  // fault refuses the registration whole (design D4, D13). The two message keys are strings, and a
+  // wrong-typed one refuses the registration as every other member does (R8; design D9).
   const members: Array<[label: string, variable: unknown, part: string]> = [
     ["a text that is a string", { text: "x" }, "taiknr's variable saved carries text Jefferson cannot use"],
     ["a number that is a string", { text: () => "x", number: "50" },
@@ -3431,10 +3432,22 @@ test("A member Jefferson cannot use", async () => {
       "taiknr's variable saved carries foreground Jefferson cannot use"],
     ["forms that is not a map of functions", { text: () => "x", forms: { short: 5 } },
       "taiknr's variable saved carries forms Jefferson cannot use"],
+    ["a group that is a number", { text: () => "x", group: 42 },
+      "taiknr's variable saved carries group Jefferson cannot use"],
+    ["a group that is null", { text: () => "x", group: null },
+      "taiknr's variable saved carries group Jefferson cannot use"],
+    ["a meaning that is a number", { text: () => "x", meaning: 42 },
+      "taiknr's variable saved carries meaning Jefferson cannot use"],
   ];
   for (const [label, variable, part] of members) {
-    const { notices } = await noticesOf({ extension: "taiknr", variables: { saved: variable }, instruments: [] });
+    const { notices, registry } = await noticesOf({
+      extension: "taiknr",
+      variables: { saved: variable },
+      instruments: [{ name: "savings", defaultFormat: "$taiknr.saved" }],
+    });
     assert.deepEqual(notices, [`pi-jefferson: ${part}`], label);
+    assert.equal(registry.hasRegistration("taiknr"), false, `${label}: the registration is refused whole`);
+    assert.equal(registry.instrument("taiknr.savings"), undefined, `${label}: so its instrument never registers`);
   }
   // A declaration whose default format is not a string keeps the sentence it has always had.
   const { notices } = await noticesOf({
