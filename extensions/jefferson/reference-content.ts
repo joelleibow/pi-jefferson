@@ -17,6 +17,7 @@ import type { Readings } from "./data/session-data-store.ts";
 import type { Fault } from "./faults.ts";
 import type { Registry } from "./registration.ts";
 import { instrumentsTab } from "./reference-instruments.ts";
+import { rowsPage } from "./reference-rows.ts";
 import { variablesTab } from "./reference-variables.ts";
 
 /**
@@ -39,6 +40,7 @@ export type SectionBuilder = (inputs: ReferenceInputs, source: string | undefine
 const BUILDERS: Readonly<Record<SectionKey, SectionBuilder>> = {
   variables: variablesTab,
   instruments: instrumentsTab,
+  rows: rowsPage,
 };
 
 /** The reference's content for one frame: the section asked for, built by that section's builder. */

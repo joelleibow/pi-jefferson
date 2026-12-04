@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { createEventBus } from "@earendil-works/pi-coding-agent";
+import { visibleWidth } from "@earendil-works/pi-tui";
 
 import {
   adaptProvidedVariables, containVariable,
@@ -30,7 +31,8 @@ import {
 } from "../extensions/jefferson/components/variables/variable.ts";
 import type { ReadingsView } from "../extensions/jefferson/data/field-value.ts";
 import { createProviderFields } from "../extensions/jefferson/data/provider-fields.ts";
-import { FOUNDATIONAL_OPTIONS } from "../extensions/jefferson/components/instruments/instrument.ts";
+import { DEFAULT_CELL_TEXT, FOUNDATIONAL_OPTIONS } from "../extensions/jefferson/components/instruments/instrument.ts";
+import { DRAWN_TEXT } from "../extensions/jefferson/components/reference/reference-sections.ts";
 import { INSTANT_NAMES, type Instants, type Readings } from "../extensions/jefferson/data/session-data-store.ts";
 import { createFaultLedger, type Fault } from "../extensions/jefferson/faults.ts";
 import { collapse, numberOf } from "../extensions/jefferson/format.ts";
@@ -828,6 +830,243 @@ test("redgreen E11 two sections are each built by their own builder", () => {
   assert.deepEqual(instruments.tab.lines.filter(line => line.kind === "line").slice(0, 1).map(line => line.texts[0]),
     ["blank"], "and lists the shipped names");
   assert.deepEqual(instruments.sources.map(one => one.name), [OWN_EXTENSION, "jefferson.custom"]);
+});
+
+
+// ---- The Rows section: one page, why each instrument is there (design D5-D7, D9, D13) ----------
+
+/** The by-row order of a Rows page: a `#Row N` heading, or a line's identity and name. */
+function pageOrder(content: ReferenceContent): string[] {
+  return content.tab.lines.map(line => line.kind === "heading" ? `#${line.text}` : `${line.id}:${line.name}`);
+}
+
+test("redgreen E5 Rows is one page: a heading per row and a line per instrument", () => {
+  // Rows is one page with no tabs: `Row N` counted from 1, one line per instrument the row writes, and
+  // the identity a highlight can hold where a name repeats (design D6, D9).
+  const read = readThroughSource({
+    rows: [[{ instrument: "branch" }, { instrument: "spacer" }], [{ instrument: "context" }]],
+  });
+  const content = referenceContent(inputsFrom(read), "rows", undefined);
+  assert.deepEqual(content.sources, [], "Rows has no sources");
+  assert.equal(content.tab.source, undefined, "so its tab has no source");
+  assert.equal(content.tab.label, undefined);
+  assert.deepEqual(pageOrder(content), ["#Row 1", "1:1:branch", "1:2:spacer", "#Row 2", "2:1:context"]);
+  assert.deepEqual(drawn(content).map(line => line.texts[1]),
+    ["Jefferson ships it", "Jefferson ships it", "Jefferson ships it"]);
+  // The default row is one heading and ten lines, each written `blank`.
+  const absent = referenceContent(inputsFrom(readThroughSource(undefined)), "rows", undefined);
+  assert.deepEqual(absent.tab.lines[0], { kind: "heading", text: "Row 1" });
+  assert.deepEqual(drawn(absent).map(line => line.name), Array.from({ length: 10 }, () => "blank"));
+  for (const line of drawn(absent)) assert.equal(line.texts[1], "Jefferson ships it");
+});
+
+test("redgreen E6 a row of eleven marks the eleventh not drawn, with no format and no call", () => {
+  // The footer draws only a row's first ten: an eleventh line is listed and marked, and no provider
+  // code runs for an instrument nobody sees (design D7; spec "An instrument past the tenth").
+  let reads = 0;
+  const ten = Array.from({ length: 10 }, () => ({ instrument: "blank" }));
+  const read = readThroughSource({ rows: [[...ten, { instrument: "taiknr.slow" }]] }, {
+    before: registry => registry.accept("taiknr", { slow: { text: () => { reads += 1; return "slow"; } } },
+      [provided("taiknr.slow")]),
+  });
+  const content = referenceContent(inputsFrom(read), "rows", undefined);
+  const lines = drawn(content);
+  assert.equal(lines.length, 11, "all eleven are listed");
+  assert.equal(lines[10]?.texts[2], "not drawn");
+  assert.equal(lines[10]?.texts[3], "", "and carries no format");
+  assert.equal(lines[10]?.texts[1], "taiknr provides it", "while still saying whose it is");
+  assert.equal(reads, 0, "the instrument is never asked");
+  assert.deepEqual(read.reported, [], "and no fault is recorded");
+  // A row within the ceiling marks nothing, and every line shows what it draws.
+  for (const line of lines.slice(0, 10)) assert.notEqual(line.texts[2], "not drawn");
+});
+
+test("redgreen E7 a Rows value is plain text, one line, and its name draws collapsed", () => {
+  // The footer's own draw carries the theme's styling; the line carries none, a raw C1 arrives as a
+  // space, and a name holding a newline keeps one line (design D5, D9).
+  const read = readThroughSource({
+    instruments: { model: { style: { fg: "error" } } },
+    rows: [[{ instrument: "model" }, { instrument: "taiknr.raw" }, { instrument: "pom\ndoro" }]],
+  }, {
+    before: registry => registry.accept("taiknr", {
+      raw: { text: () => "a\u009bb" },
+    }, [provided("taiknr.raw", { format: "$taiknr.raw" })]),
+  });
+  const content = referenceContent(inputsFrom(read), "rows", undefined);
+  const lines = drawn(content);
+  for (const line of lines) assert.equal(/[\u0000-\u001f\u007f-\u009f]/.test(line.texts.join("")), false,
+    JSON.stringify(line.texts));
+  assert.equal(lines[1]?.texts[2], "a b", "a raw C1 byte arrives as a space");
+  assert.equal(lines[2]?.name, "pom\ndoro", "the name is kept as written");
+  assert.equal(lines[2]?.shownName, "pom doro", "and drawn collapsed");
+  assert.equal(lines[2]?.texts[0], "pom doro");
+});
+
+
+test("redgreen E8 a Rows line carries the format in force, the top level's with no sample, and none when blank", () => {
+  // The state in force on the frame's sample decides the format, the top level's is configuration and
+  // shows with no sample, and a line the footer draws blank carries none (design D4, D7).
+  const read = readThroughSource({
+    instruments: {
+      context: {
+        label: "",
+        format: "$contextPercent",
+        thresholds: [{ activeAt: 80, format: "$bar(contextPercent) hot" }, { activeAt: 90, style: { fg: "error" } }],
+      },
+    },
+    rows: [[{ instrument: "context" }, { instrument: "nope" }]],
+  });
+  const at = (percent: number): Readings => ({ ...live, contextUsage: { tokens: 1, percent, contextWindow: 200_000 } });
+  const fresh = (): ReferenceContent => referenceContent(inputsFrom(read), "rows", undefined);
+  const contextOf = (readings: Readings): ReferenceLine => {
+    const content = referenceContent(inputsFrom(read, readings), "rows", undefined);
+    const line = drawn(content)[0];
+    assert.ok(line, "the context line is drawn");
+    return line;
+  };
+  assert.equal(contextOf(at(95)).texts[3], "$contextPercent", "the top level's format at 95");
+  assert.equal(contextOf(at(85)).texts[3], "$bar(contextPercent) hot", "the threshold's at 85");
+  assert.ok((contextOf(at(85)).texts[2] ?? "").includes("hot"), "and the value is the bar's");
+  assert.equal(visibleWidth(contextOf(at(85)).texts[2] ?? ""), DRAWN_TEXT,
+    "the value is drawn at the widest `Draws` may hold, and the view clips it");
+  // No live sample: no value, and the top level's written format.
+  const released = contextOf({ ...live, sampledAt: undefined });
+  assert.equal(released.texts[2], "", "no sample, no value");
+  assert.equal(released.texts[3], "$contextPercent", "and the top level's format");
+  assert.equal(fresh().tab.lines.length > 0, true);
+  // A line the footer draws with the blank instrument carries no format, and shows the placeholder.
+  const blanked = drawn(fresh())[1];
+  assert.equal(blanked?.texts[3], "", "no format for an instrument that is not drawing");
+  assert.equal(blanked?.texts[2], DEFAULT_CELL_TEXT, "and the blank instrument's placeholder, clipped by the view");
+});
+
+test("redgreen E9 Rows states where the footer comes from, in five states and two rows", () => {
+  // The statement names the outcome first and the path second, so a clip keeps the outcome; the reason
+  // is the only sentence, and only a rejection has one (design D13).
+  const lead = (read: Parameters<typeof inputsFrom>[0]): string => referenceContent(inputsFrom(read), "rows", undefined).tab.lead ?? "";
+  const sentence = (read: Parameters<typeof inputsFrom>[0]): string | undefined =>
+    referenceContent(inputsFrom(read), "rows", undefined).tab.sentence;
+  const absent = readThroughSource(undefined);
+  assert.equal(lead(absent), `no configuration file · ${absent.path}`);
+  assert.equal(sentence(absent), "the default row draws");
+  const read = readThroughSource({ rows: [[{ instrument: "model" }]] });
+  assert.equal(lead(read), `the configuration file · ${read.path}`);
+  assert.equal(sentence(read), undefined, "a file with rows needs no sentence");
+  const unreadable = readThroughSource("{");
+  assert.equal(lead(unreadable), `could not be read or parsed · ${unreadable.path}`, "the warning's own words");
+  assert.equal(sentence(unreadable), "the default row draws");
+  const rejected = readThroughSource({ rows: "not a list" });
+  assert.equal(lead(rejected), `rejected; the default row draws · ${rejected.path}`);
+  assert.equal(sentence(rejected), "the rows value is not a list", "the reason, verbatim");
+  const rowless = readThroughSource({ instruments: { pomodoro: { format: "$contextPercent" } } });
+  assert.equal(lead(rowless), `no rows; the default row draws · ${rowless.path}`);
+  assert.equal(sentence(rowless), undefined, "which is not the same statement as no file existing");
+  // A path under the sample's home is drawn `~/pi-jefferson.json`, the one spelling that keeps the
+  // outcome and the path on one row at 76 columns (design D13).
+  const housed = { ...absent, configuration: { ...absent.configuration, path: "/home/joel/.pi/agent/pi-jefferson.json" } };
+  const shortened = referenceContent(inputsFrom(housed, { ...live, home: "/home/joel" }), "rows", undefined);
+  assert.equal(shortened.tab.lead, "no configuration file · ~/.pi/agent/pi-jefferson.json");
+});
+
+test("redgreen E10 a Rows value whose provider throws is contained", () => {
+  // The draw runs inside the boundary the footer's render is wrapped in: one warning in the ledger's
+  // own words, no value, the top level's format, and no fault the builder adds (design D4, D7).
+  const read = readThroughSource({
+    instruments: { model: { label: "", format: "$taiknr.saved" } },
+    rows: [[{ instrument: "model" }, { instrument: "branch" }]],
+  }, { before: registry => registry.accept("taiknr", { saved: { text: () => { throw new Error("provider getter"); } } }, []) });
+  const content = referenceContent(inputsFrom(read), "rows", undefined);
+  const lines = drawn(content);
+  assert.equal(lines[0]?.texts[2], "", "the drawing line carries no value");
+  assert.equal(lines[0]?.texts[3], "$taiknr.saved", "and the top level's format");
+  assert.ok((lines[1]?.texts[2] ?? "").includes("reference-overlay"), "every other line draws");
+  assert.deepEqual(read.reported.map(fault => fault.part),
+    ["an instrument naming taiknr's variables failed to render"], "one fault, in the ledger's words");
+  assert.deepEqual(read.reported.map(fault => fault.scope), ["taiknr"]);
+});
+
+test("redgreen codebase-CB-4 a row placing spacer and an unknown name says which is which", () => {
+  // An instrument that resolves says whose it is and carries no outcome, whatever it draws now, and a
+  // name nothing holds shows the blank instrument's placeholder beside the outcome (design D7).
+  const read = readThroughSource({ rows: [[{ instrument: "spacer" }, { instrument: "nope" }]] });
+  const lines = drawn(referenceContent(inputsFrom(read), "rows", undefined));
+  assert.equal(lines[0]?.texts[2], "", "spacer draws nothing");
+  assert.equal(lines[0]?.texts[1], "Jefferson ships it", "and is not `not drawn`");
+  assert.equal(lines[1]?.texts[1], '"nope" is not a known instrument');
+  assert.equal(lines[1]?.texts[2], DEFAULT_CELL_TEXT, "the blank instrument's placeholder, whole at 78 columns");
+});
+
+test("redgreen codebase-CB-1 a flag's active text is the format in force on the Rows line", () => {
+  const read = readThroughSource({
+    instruments: {
+      recallState: { label: "Recall:", format: "$taiknr.recallRunning", active: "on call", inactive: "round over" },
+    },
+    rows: [[{ instrument: "recallState" }]],
+  }, {
+    before: registry => registry.accept("taiknr", {
+      recallRunning: { text: () => "deciding", isBoolean: () => true, booleanValue: () => true },
+    }, []),
+  });
+  const lines = drawn(referenceContent(inputsFrom(read), "rows", undefined));
+  assert.equal(lines.length, 1, "one line draws for it");
+  assert.equal(lines[0]?.texts[3], "on call", "the active text the file wrote");
+  assert.equal(lines[0]?.texts[2], "Recall: on call", "and the value the footer draws, label included");
+});
+
+test("redgreen codebase-CB-R4-1 with no live sample a blanked line still says why and draws nothing", () => {
+  const read = readThroughSource({ rows: [[{ instrument: "nope" }]] });
+  const content = referenceContent(inputsFrom(read, { ...live, sampledAt: undefined }), "rows", undefined);
+  const line = drawn(content)[0];
+  assert.equal(line?.texts[1], '"nope" is not a known instrument');
+  assert.equal(line?.texts[2], "", "no value without a sample");
+  assert.equal(line?.texts[3], "", "and no format for a line the footer draws blank");
+});
+
+test("redgreen readiness-R1-6 a timed piece Rows shows hands the store no instant", () => {
+  // Rows reads the bound instrument with no expiry: the piece still hides by the sample's instant,
+  // but the overlay never arms the footer's timer (spec "A timed piece Rows shows").
+  const read = readThroughSource({
+    instruments: { model: { label: "", format: "$timed(model, 5) $model" } },
+    rows: [[{ instrument: "model" }]],
+  });
+  const showing = { ...live, sampledAt: 1_000, instants: Object.fromEntries(INSTANT_NAMES.map(name => [name, 0])) as Instants };
+  const content = referenceContent(inputsFrom(read, showing), "rows", undefined);
+  assert.deepEqual(read.expired, [], "no instant reaches the store");
+  assert.ok((drawn(content)[0]?.texts[2] ?? "").includes("claude-opus-4"), "and the piece's text still shows");
+});
+
+test("redgreen readiness-R1-7 a file's own instrument naming a provider's variable is contained", () => {
+  const read = readThroughSource({
+    instruments: { pomodoro: { label: "", format: "$taiknr.saved" }, branch: { label: "" } },
+    rows: [[{ instrument: "pomodoro" }, { instrument: "branch" }]],
+  }, { before: registry => registry.accept("taiknr", { saved: { text: () => { throw new Error("provider getter"); } } }, []) });
+  const lines = drawn(referenceContent(inputsFrom(read), "rows", undefined));
+  assert.equal(lines[0]?.texts[2], "", "the definition's line draws no value");
+  assert.ok((lines[1]?.texts[2] ?? "").includes("reference-overlay"), "every other line draws");
+  assert.deepEqual(read.reported.map(fault => fault.scope), ["taiknr"], "and one warning names taiknr");
+});
+
+test("redgreen readiness-R1-7 a refusal's part carrying a C1 byte draws as a space", () => {
+  const read = readThroughSource({
+    instruments: { "taiknr.usage": { "width\u009b": 5 } },
+    rows: [[{ instrument: "taiknr.usage" }]],
+  }, {
+    before: registry => registry.accept("taiknr", {}, [provided("taiknr.usage")]),
+  });
+  const lines = drawn(referenceContent(inputsFrom(read), "rows", undefined));
+  const refused = lines.find(line => line.name === "taiknr.usage");
+  assert.ok(refused, "the placement is listed");
+  assert.equal(/[\u0000-\u001f\u007f-\u009f]/.test(refused.texts[1] ?? ""), false, JSON.stringify(refused.texts[1]));
+  assert.ok((refused.texts[1] ?? "").includes("width "), "a space where the C1 byte was");
+  assert.equal(refused.texts[2], DEFAULT_CELL_TEXT, "and the blank instrument's placeholder");
+});
+
+test("redgreen readiness-R1-7 a path carrying control bytes draws as spaces", () => {
+  const read = readThroughSource(undefined, { directory: "odd\u001b[31mdir" });
+  const content = referenceContent(inputsFrom(read), "rows", undefined);
+  const lead = content.tab.lead ?? "";
+  assert.equal(/[\u0000-\u001f\u007f-\u009f]/.test(lead), false, JSON.stringify(lead));
+  assert.ok(lead.includes("odd [31mdir"), "the escape's own bytes read as text, spaced");
 });
 
 // ---- One spelling for a path under home (design D13) --------------------------------------------

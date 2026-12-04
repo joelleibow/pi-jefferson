@@ -75,6 +75,60 @@ function instrumentsPlan(shared: number, facts: SectionFacts): readonly number[]
   return [instrument, 0, rest >= FORMAT_MIN ? rest : 0];
 }
 
+/** Rows' column headers, in drawing order (design D6). */
+const ROWS_HEADERS = ["Instrument", "From", "Draws", "Format"] as const;
+
+/**
+ * The widest text `Draws` may hold: its cap less the gap, which is the width a value is drawn at.
+ * `DRAWN_COLUMNS` is that column's cap, and only Rows' own rule reads it (design D5, D6).
+ */
+export const DRAWN_TEXT = 30;
+const DRAWN_COLUMNS = DRAWN_TEXT + GAP;
+
+/** The read's mark for an instrument the footer does not draw: `reference-rows.ts` draws it (D7). */
+export const NOT_DRAWN = "not drawn";
+
+/** `From`'s floor and cap: about three words, and every sentence a name users write needs (D6). */
+const FROM_FLOOR = 20;
+const FROM_MAX = 50;
+
+/** `Format`'s floor, its cap, and `Draws`' floor: the mark's own width plus its gap (design D6). */
+const FORMAT_FLOOR = 10;
+const FORMAT_MAX = 24;
+const DRAWS_FLOOR = visibleWidth(NOT_DRAWN) + GAP;
+
+/** The widths left over from which all four columns show, and from which `From` and `Draws` do (D6). */
+const ALL_COLUMNS_FROM = FROM_FLOOR + DRAWS_FLOOR + FORMAT_FLOOR;
+const FROM_AND_DRAWS_FROM = FROM_FLOOR + DRAWS_FLOOR;
+
+/**
+ * Rows' rule (design D6): the name gives way last, then the value, then the reason, and the format
+ * goes first. What the rest holds over the floors goes to `From` until its cap, then to `Draws` until
+ * its cap, then to `Format` until its cap, and whatever is left goes back to `From`, because `From`
+ * carries the sentence the row exists for. A zero is a column that gives way.
+ */
+function rowsPlan(shared: number, facts: SectionFacts): readonly number[] {
+  const instrument = Math.min(shared, Math.max(INSTRUMENT_MIN, facts.widest + GAP));
+  const rest = shared - instrument;
+  if (rest < FROM_FLOOR) return [instrument, 0, 0, 0];
+  if (rest < FROM_AND_DRAWS_FROM) return [instrument, rest, 0, 0];
+  let from = FROM_FLOOR;
+  let draws = DRAWS_FLOOR;
+  let format = rest < ALL_COLUMNS_FROM ? 0 : FORMAT_FLOOR;
+  /** One column's share of the spare, up to its cap. */
+  const grow = (current: number, cap: number): number => {
+    const take = Math.min(spare, cap - current);
+    spare -= take;
+    return current + take;
+  };
+  let spare = rest - from - draws - format;
+  from = grow(from, FROM_MAX);
+  draws = grow(draws, DRAWN_COLUMNS);
+  format = grow(format, FORMAT_MAX);
+  from = grow(from, FROM_MAX);
+  return [instrument, from, draws, format];
+}
+
 /** Every section the reference draws, by the key the view holds. */
 export const SECTIONS: Readonly<Record<SectionKey, SectionSpec>> = {
   variables: {
@@ -90,5 +144,12 @@ export const SECTIONS: Readonly<Record<SectionKey, SectionSpec>> = {
     hasSources: true,
     headers: INSTRUMENTS_HEADERS,
     plan: instrumentsPlan,
+  },
+  rows: {
+    letter: "r",
+    label: "rows",
+    hasSources: false,
+    headers: ROWS_HEADERS,
+    plan: rowsPlan,
   },
 };

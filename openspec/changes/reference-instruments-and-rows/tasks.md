@@ -905,7 +905,7 @@ anything that imports them.
 
 ### 8.1 `SectionKey`, `SECTIONS.rows` with D6's rule, `DRAWN_TEXT` and `NOT_DRAWN`
 
-- [ ] 8.1 Failing test first: `redgreen S1` (`rows` entry) in `tests/reference-view.test.ts` —
+- [x] 8.1 Failing test first: `redgreen S1` (`rows` entry) in `tests/reference-view.test.ts` —
   `letter: "r"`, `label: "rows"`, `hasSources: false`, `headers: ["Instrument", "From", "Draws",
   "Format"]` — and grow `reference-sections.ts`'s export pin in `tests/jefferson.test.ts` to
   `["DRAWN_TEXT", "GAP", "NOT_DRAWN", "SECTIONS"]`. Boundary: `none`; D6's edges are `redgreen S3` in
@@ -922,7 +922,7 @@ anything that imports them.
 
 ### 8.2 `reference-rows.ts` and the `"rows"` builder-record entry
 
-- [ ] 8.2 Failing test first in `tests/reference-content.test.ts` and `tests/jefferson.test.ts`:
+- [x] 8.2 Failing test first in `tests/reference-content.test.ts` and `tests/jefferson.test.ts`:
   every case that reads a file builds its inputs with `inputsFrom(read, sample, record = () => {}):
   ReferenceInputs` from one `readThroughSource` result (`tests/configuration-source.ts`); a Rows
   case's `registry` is the registry its read resolved through, never a second one; fault assertions
@@ -1009,7 +1009,7 @@ anything that imports them.
 
 ### 8.3 Rows in the view (`hasSources: false`), fixed-facts check, key checks and `S10`
 
-- [ ] 8.3 Failing test first in `tests/reference-view.test.ts` and `tests/jefferson.test.ts`:
+- [x] 8.3 Failing test first in `tests/reference-view.test.ts` and `tests/jefferson.test.ts`:
   - `redgreen S3`: Rows' 12-row width table for a 17-column longest name (`131 → [19,50,32,24]` down
     to `44 → [19,0,0,0]`, 76 needing all 11 of `Draws`' floor);
   - V11-style fixed-facts check (assertion Derek did not letter, titled `redgreen structural-S5R1-1`
@@ -1080,7 +1080,7 @@ anything that imports them.
   nothing either. `hasSources` keeps exactly its two readers (D1). Verify: `redgreen S3`, `redgreen structural-S5R1-1` (the fixed-facts check), `redgreen S5`
   (`r`), `redgreen structural-S5R1-6` (the `r`+`j`+`c` check), `redgreen S6`, `redgreen S7` (Rows +
   duplicate walk), `redgreen S10` and `redgreen readiness-R2-4` green.
-- [ ] 8.4 Group gate: `pnpm typecheck` and `pnpm test` green.
+- [x] 8.4 Group gate: `pnpm typecheck` and `pnpm test` green.
 
 ## 9. The menu bar, the hints without section letters, the height budget and the description
 

@@ -126,6 +126,10 @@ test("redgreen S1 the section record holds each section's letter, label, sources
   assert.equal(SECTIONS.instruments.label, "instruments");
   assert.equal(SECTIONS.instruments.hasSources, true);
   assert.deepEqual(SECTIONS.instruments.headers, ["Instrument", "Label", "Format"]);
+  assert.equal(SECTIONS.rows.letter, "r");
+  assert.equal(SECTIONS.rows.label, "rows");
+  assert.equal(SECTIONS.rows.hasSources, false, "Rows is one page with no tabs");
+  assert.deepEqual(SECTIONS.rows.headers, ["Instrument", "From", "Draws", "Format"]);
 });
 
 // ---- The frame, the clip inside it, and the art in the header (task 4.3) ------------------------
@@ -884,6 +888,195 @@ test("redgreen readiness-R5-2 a key pressed before the next frame cannot act on 
   const accent = themeFor("truecolor").getFgAnsi("accent");
   assert.equal(strip.includes(`${accent}Jefferson`), true, "Jefferson wears the accent");
   assert.equal(strip.includes(`${accent}taiknr`), false, "and taiknr does not");
+});
+
+
+// ---- Rows in the view: one page, its plan, its keys and what it remembers (task 8.3) ------------
+
+/** One hand-built Rows tab: `count` lines under one heading, with the texts a case decides. */
+function rowsContent(options: {
+  names?: readonly string[]; from?: string; draws?: string; format?: string; lead?: string; sentence?: string;
+} = {}): ReferenceContent {
+  const names = options.names ?? ["taiknrUsageInTurn"];
+  return {
+    sources: [],
+    tab: {
+      source: undefined, label: undefined, lead: options.lead, sentence: options.sentence,
+      lines: [
+        { kind: "heading" as const, text: "Row 1" },
+        ...names.map((name, at) => ({
+          kind: "line" as const, id: `1:${at + 1}`, name, shownName: name,
+          texts: [name, options.from ?? "Jefferson ships it", options.draws ?? "Draws", options.format ?? "$contextPercent"],
+        })),
+      ],
+    },
+  };
+}
+
+/** The widths a Rows render drew, measured from where its header's labels land. */
+function rowsPlanAt(width: number, content: () => ReferenceContent = () => rowsContent()): {
+  instrument: number; from: number; draws: number; format: number;
+} {
+  const view = viewAt({ rows: 12, content });
+  view.render(width);
+  view.handleInput("r");
+  const rendered = view.render(width);
+  const header = rendered.find(line => visible(line).includes("Instrument"));
+  assert.ok(header !== undefined, `${width}: the header row is drawn`);
+  const text = visible(header).slice(2, -2);
+  const inner = width - 4;
+  const instrument = text.indexOf("Instrument");
+  const from = text.indexOf("From");
+  const draws = text.indexOf("Draws");
+  const format = text.indexOf("Format");
+  return {
+    instrument: (from !== -1 ? from : draws !== -1 ? draws : format !== -1 ? format : inner) - instrument,
+    from: from === -1 ? 0 : (draws !== -1 ? draws : format !== -1 ? format : inner) - from,
+    draws: draws === -1 ? 0 : (format !== -1 ? format : inner) - draws,
+    format: format === -1 ? 0 : inner - format,
+  };
+}
+
+test("redgreen S3 Rows' width table, twelve renders for a 17-column longest name", () => {
+  // D6's own arithmetic, measured off the drawn header: the format gives way first, then the value,
+  // then the reason, and the name gives way last.
+  const plan = rowsPlanAt;
+  assert.deepEqual(plan(131), { instrument: 19, from: 50, draws: 32, format: 24 });
+  assert.deepEqual(plan(120), { instrument: 19, from: 50, draws: 32, format: 13 });
+  assert.deepEqual(plan(117), { instrument: 19, from: 50, draws: 32, format: 10 });
+  assert.deepEqual(plan(108), { instrument: 19, from: 50, draws: 23, format: 10 });
+  assert.deepEqual(plan(96), { instrument: 19, from: 50, draws: 11, format: 10 });
+  assert.deepEqual(plan(90), { instrument: 19, from: 44, draws: 11, format: 10 });
+  assert.deepEqual(plan(76), { instrument: 19, from: 30, draws: 11, format: 10 },
+    "at the overlay's 76-column minimum all four columns show, and the mark needs all of its floor");
+  assert.deepEqual(plan(66), { instrument: 19, from: 20, draws: 11, format: 10 });
+  assert.deepEqual(plan(65), { instrument: 19, from: 29, draws: 11, format: 0 });
+  assert.deepEqual(plan(62), { instrument: 19, from: 26, draws: 11, format: 0 });
+  assert.deepEqual(plan(52), { instrument: 19, from: 27, draws: 0, format: 0 });
+  const narrow = plan(44);
+  assert.equal(narrow.from, 0, "at 44 only the name shows");
+  assert.equal(narrow.draws, 0);
+  assert.equal(narrow.format, 0);
+});
+
+test("redgreen structural-S5R1-1 Rows' columns come from fixed facts, never from a value or a reason", () => {
+  const short = rowsPlanAt(76, () => rowsContent({ draws: "D", from: "J" }));
+  const long = rowsPlanAt(76, () => rowsContent({
+    draws: `D${"d".repeat(30)}`, from: `J${"j".repeat(20)}`,
+  }));
+  assert.deepEqual(long, short, "the plan comes from the names and the headers alone");
+});
+
+test("redgreen S5 r opens Rows and r again changes nothing", () => {
+  const content = (section: SectionKey): ReferenceContent => section === "rows"
+    ? rowsContent()
+    : probeContent({ name: "$model" });
+  const view = viewAt({ rows: 12, content });
+  view.render(76);
+  view.handleInput("r");
+  const rows = view.render(76);
+  assert.equal(visible(rows[3]!).includes("Draws"), true, "the header is Rows'");
+  view.handleInput("r");
+  assert.deepEqual(view.render(76), rows, "the letter of the section already open changes nothing");
+});
+
+test("redgreen structural-S5R1-6 j walks two lines carrying one name, and c copies the one marked", async () => {
+  // A row may place one instrument twice: the highlight is held by the placement's coordinates, so
+  // both lines are reachable and each copies its own text (design D9).
+  const clipboard = fakeCopy();
+  const content = (): ReferenceContent => ({
+    sources: [],
+    tab: {
+      source: undefined, label: undefined, lead: "no configuration file · ~/pi-jefferson.json",
+      sentence: "the default row draws",
+      lines: [
+        { kind: "heading", text: "Row 1" },
+        { kind: "line", id: "1:1", name: "spacer", shownName: "spacer", texts: ["spacer", "Jefferson ships it", "", ""] },
+        { kind: "line", id: "1:2", name: "spacer", shownName: "spacer", texts: ["spacer", "Jefferson ships it", "", ""] },
+      ],
+    },
+  });
+  const view = viewAt({ rows: 12, content, copy: clipboard.copy });
+  view.render(76);
+  view.handleInput("r");
+  const first = view.render(76);
+  const markedRows = (rendered: readonly string[]): number =>
+    rendered.filter(line => visible(line).includes("→ ")).length;
+  assert.equal(markedRows(first), 1, "one line carries the marker");
+  assert.ok(visible(first.find(line => visible(line).includes("→ "))!).includes("→ spacer"),
+    "the first of the two carries the marker");
+  view.handleInput("j");
+  const second = view.render(76);
+  assert.equal(markedRows(second), 1, "and j moves it to the second of the two");
+  const markedAt = (rendered: readonly string[]): number =>
+    rendered.findIndex(line => visible(line).includes("→ "));
+  assert.equal(markedAt(second), markedAt(first) + 1, "the marker moved down one line");
+  view.handleInput("c");
+  assert.deepEqual(clipboard.calls, ["spacer"]);
+  clipboard.pending[0]!.resolve();
+  await flushed();
+  assert.equal(hintRow(view.render(76)).trimEnd(), "copied spacer");
+});
+
+test("redgreen S6 Rows offers no source key, and its two statement rows draw plainly", () => {
+  // Rows is one page: `tab` and `shift+tab` change nothing, the hints name no source key, the tab
+  // strip's row holds the outcome and the path whole, and the row beneath holds the reason clipped —
+  // both in the default foreground (design D12, D13).
+  const reason = "instrument \"context\"'s fill needs a bar, and the file was rejected for it";
+  const content = (): ReferenceContent => rowsContent({
+    lead: "rejected; the default row draws · ~/pi-jefferson.json", sentence: reason,
+  });
+  const view = viewAt({ rows: 12, content });
+  view.render(76);
+  view.handleInput("r");
+  const rendered = view.render(76);
+  const rows = rendered.map(visible);
+  assert.equal(hintRow(rendered).trimEnd(), "esc close · j k arrows move · enter copy",
+    "the hints name no key that does nothing");
+  assert.equal(rows.some(line => line.includes("tab sources")), false);
+  const leadRow = rendered.find(line => visible(line).includes("rejected; the default row draws"));
+  assert.ok(leadRow !== undefined, "the statement's first row is drawn");
+  assert.equal(visible(leadRow).slice(2, -2).trimEnd(), "rejected; the default row draws · ~/pi-jefferson.json",
+    "the outcome and the path show whole at 76 columns");
+  const sentenceRow = rendered.find(line => visible(line).includes("instrument \"context\""));
+  assert.ok(sentenceRow !== undefined, "and the reason is on the row beneath");
+  assert.ok(visible(sentenceRow).slice(2, -2).trimEnd().endsWith("…"), "clipped by columns");
+  const theme = themeFor("truecolor");
+  for (const row of [leadRow, sentenceRow]) {
+    assert.equal(row.includes(theme.getFgAnsi("accent")), false, "no accent");
+    assert.equal(row.includes(theme.getFgAnsi("muted")), false, "and no muted token");
+  }
+  // The tab keys change nothing, because Rows has no source to step to.
+  const before = view.render(76);
+  view.handleInput("\t");
+  assert.deepEqual(view.render(76), before);
+  view.handleInput("\u001b[Z");
+  assert.deepEqual(view.render(76), before);
+});
+
+test("redgreen S7 a first visit to Rows opens at its top, and Rows remembers its line", () => {
+  // Variables scrolled and `r` pressed for the first time: `Row 1` is the body's first line, with its
+  // first instrument highlighted (design D10).
+  const content = (section: SectionKey): ReferenceContent => section === "rows"
+    ? rowsContent({ names: ["spacer", "spacer", "context"] })
+    : frames({ jefferson: longTab(20) }, ["jefferson"])(section, undefined === section ? undefined : undefined);
+  const view = viewAt({ rows: 10, content });
+  view.render(76);
+  for (let step = 0; step < 6; step++) view.handleInput("j");
+  assert.equal(marked(view.render(76)), "$v6", "Variables scrolled");
+  view.handleInput("r");
+  const first = view.render(76);
+  assert.equal(visible(first[4]!).includes("Row 1"), true, "Row 1 is the body's first line");
+  assert.ok(visible(first[5]!).includes("→ "), "and its first instrument is highlighted");
+  // Walk to the third line, leave, and come back: Rows remembers it.
+  view.handleInput("j");
+  view.handleInput("j");
+  assert.equal(visible(view.render(76)[7]!).includes("→ "), true, "the marker is on the third line");
+  view.handleInput("v");
+  view.render(76);
+  view.handleInput("r");
+  const restored = view.render(76);
+  assert.equal(visible(restored[7]!).includes("→ "), true, "Rows is left on the line it was left on");
 });
 
 // ---- The height budget (task 4.6) ---------------------------------------------------------------

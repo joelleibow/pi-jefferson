@@ -51,6 +51,9 @@ const MARKER = "→ ";
 /** The key hints, literal: the close key first, so it survives every clip (design D10). */
 const HINTS = "esc close · j k arrows move · enter copy · tab sources · v variables";
 
+/** The hints a section with one page offers: no source key, because none does anything there (D12). */
+const HINTS_WITHOUT_SOURCES = "esc close · j k arrows move · enter copy";
+
 /** What a copy that settles draws, before the text it copied. */
 const COPIED = "copied ";
 
@@ -161,6 +164,7 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
   const remembered: Record<SectionKey, Remembered> = {
     variables: { source: undefined, highlight: undefined },
     instruments: { source: undefined, highlight: undefined },
+    rows: { source: undefined, highlight: undefined },
   };
   let scroll = 0;
   /** What the hints row draws instead of the hints: a copy's outcome, until the next key. */
@@ -344,9 +348,9 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
       return drawn;
     };
 
-    /** The hints, or the copy's outcome in their row: muted, success or error (design D10). */
+    /** The hints, or the copy's outcome in their row: muted, success or error (design D10, D12). */
     const hintsRow = (): string => confirmation === undefined
-      ? theme.fg("muted", wideRow(HINTS))
+      ? theme.fg("muted", wideRow(spec.hasSources ? HINTS : HINTS_WITHOUT_SOURCES))
       : theme.fg(confirmation.refusal ? "error" : "success", wideRow(confirmation.text));
 
     /** A vertical edge's character in one of the two end stops. */
@@ -393,10 +397,15 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
       return framed(cells.join(""), "");
     };
 
-    /** The tab strip: the labels joined, the tab in view in the accent and the rest muted. */
-    const tabStrip = (): string => wideRow(content.sources.map(one => one.name === content.tab.source
-      ? theme.fg("accent", one.label)
-      : theme.fg("muted", one.label)).join(TAB_JOIN));
+    /**
+     * The tab strip's row: the sources' labels with the tab in view in the accent and the rest muted,
+     * or, in a section with no sources, its own `lead` in the default foreground (design D1, D13).
+     */
+    const tabStrip = (): string => spec.hasSources
+      ? wideRow(content.sources.map(one => one.name === content.tab.source
+        ? theme.fg("accent", one.label)
+        : theme.fg("muted", one.label)).join(TAB_JOIN))
+      : wideRow(content.tab.lead ?? "");
 
     const lines: string[] = [];
     if (layout.framed) lines.push(edgeRow(TOP_LEFT, TOP_RIGHT));

@@ -67,6 +67,92 @@ function showsOf(lines: readonly string[], name: string): string {
   return inside(line).slice(from, to).trim();
 }
 
+
+/** The text of one column on the Rows line a row wrote, read at the header's columns. */
+function rowsColumnOf(lines: readonly string[], written: string, column: "Draws" | "Format"): string {
+  const header = lines.map(inside).find(text => text.includes("Draws"));
+  assert.ok(header !== undefined, "the column header is drawn");
+  const from = header.indexOf(column);
+  assert.notEqual(from, -1, `the ${column} column is drawn`);
+  const to = column === "Draws" ? header.indexOf("Format") : undefined;
+  const line = lines.find(one => inside(one).trimStart().replace(/^→ /, "").startsWith(`${written} `));
+  assert.ok(line !== undefined, `no line named ${written} in ${JSON.stringify(lines.map(inside))}`);
+  return inside(line).slice(from, to).trim();
+}
+
+test("redgreen S10 Rows' value follows a report with no key pressed", async (t) => {
+  // The overlay and the footer are handed the same TUI, so a push asks for one frame and the next
+  // frame's Rows draws the new value (council ruling 17; design D4, D6).
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: { model: { format: "$taiknr.contextTokens" } },
+    rows: [[{ instrument: "model" }]],
+  });
+  const pi = harness();
+  const session = await pi.start({
+    model: { provider: "anthropic", id: "claude-opus-4" },
+    terminal: { rows: 80, columns: 120 },
+    afterSessionStart: (_running, events) => {
+      events.emit("jefferson:registration", {
+        extension: "taiknr",
+        fields: { contextTokens: "number" },
+        variables: {
+          contextTokens: {
+            text: (readings: ReadingsView) => typeof readings.contextTokens === "number" ? `${readings.contextTokens}` : undefined,
+          },
+        },
+        instruments: [],
+      });
+      events.emit("jefferson:update", { extension: "taiknr", field: "contextTokens", value: 125_000 });
+    },
+  });
+  await session.command();
+  const overlay = onlyOverlay(session);
+  overlay.component!.render(120);
+  overlay.component!.handleInput("r");
+  const before = overlay.component!.render(120);
+  assert.equal(rowsColumnOf(before, "model", "Draws"), "Model: 125000");
+  const repaints = session.repaints();
+  pi.events.emit("jefferson:update", { extension: "taiknr", field: "contextTokens", value: 130_000 });
+  const next = overlay.component!.render(120);
+  assert.equal(session.repaints(), repaints + 1, "the push asks the shared TUI for one frame");
+  assert.equal(rowsColumnOf(next, "model", "Draws"), "Model: 130000",
+    "and the next frame draws the new value with no key pressed");
+});
+
+test("redgreen readiness-R2-4 a provider's throw while Rows draws is contained exactly once", async (t) => {
+  // The footer's render and Rows' draw record the same sentence under the same scope and kind, so the
+  // ledger delivers one notice, and the line keeps the top level's format (design D4, D7).
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: { model: { format: "$taiknr.saved" } },
+    rows: [[{ instrument: "model" }, { instrument: "branch" }]],
+  });
+  const pi = harness();
+  pi.events.emit("jefferson:registration", {
+    extension: "taiknr",
+    fields: { saved: "string" },
+    variables: {
+      saved: {
+        text: () => ({ get then(): never { throw new Error("provider getter"); } }),
+      },
+    },
+    instruments: [],
+  });
+  const session = await pi.start({ model: { provider: "anthropic", id: "claude-opus-4" }, terminal: { rows: 80, columns: 120 } });
+  session.lines(80);
+  await session.command();
+  const overlay = onlyOverlay(session);
+  overlay.component!.render(120);
+  overlay.component!.handleInput("r");
+  const lines = overlay.component!.render(120);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(session.notified,
+    [{ message: "pi-jefferson: an instrument naming taiknr's variables failed to render", type: "warning" }]);
+  assert.equal(rowsColumnOf(lines, "model", "Draws"), "", "the drawing line carries no value");
+  assert.equal(rowsColumnOf(lines, "model", "Format"), "$taiknr.saved", "and the top level's format");
+});
+
 test("E1 the jefferson command opens the reference overlay on Jefferson's tab", async (t) => {
   useTempAgentDir(t);
   const pi = harness();
@@ -593,11 +679,13 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/components/variables/headings.ts", ["HEADINGS"]],
     ["../extensions/jefferson/components/reference/reference-lines.ts", []],
     ["../extensions/jefferson/components/reference/reference-view.ts", ["createReferenceView"]],
-    ["../extensions/jefferson/components/reference/reference-sections.ts", ["GAP", "SECTIONS"]],
+    ["../extensions/jefferson/components/reference/reference-sections.ts",
+      ["DRAWN_TEXT", "GAP", "NOT_DRAWN", "SECTIONS"]],
     ["../extensions/jefferson/components/reference/wordmark.ts", ["WORDMARK_COLUMNS", "WORDMARK_ROWS", "WORDMARK_STOPS"]],
     ["../extensions/jefferson/reference-content.ts", ["referenceContent"]],
     ["../extensions/jefferson/reference-variables.ts", ["variablesTab"]],
     ["../extensions/jefferson/reference-instruments.ts", ["instrumentsTab"]],
+    ["../extensions/jefferson/reference-rows.ts", ["rowsPage"]],
     ["../extensions/jefferson/components/variables/compact-count.ts", ["compactCount"]],
     ["../extensions/jefferson/components/variables/messages.ts", ["messagesVariables"]],
     ["../extensions/jefferson/components/variables/rebilling.ts", ["rebillingVariables"]],
