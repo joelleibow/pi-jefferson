@@ -182,11 +182,10 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
   let closed = false;
   /** The last frame's navigation state: the names and identities a key moves through (design D10). */
   let sourceNames: readonly string[] = [];
-  let lineIds: readonly string[] = [];
   /** Copies run one at a time; at most one waits, and a newer key replaces the waiting text. */
   let running = false;
   let waiting: CopyText | undefined;
-  /** The selectable lines of the last frame, from which a copy takes its pair (design D9). */
+  /** The last frame's selectable lines: the ones a move walks and a copy takes its pair from (D9, D10). */
   let frameLines: readonly ReferenceLine[] = [];
 
   const finishCopy = (copied: CopyText, error: unknown): void => {
@@ -237,11 +236,11 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
   };
 
   const moveHighlight = (step: number): void => {
-    if (lineIds.length === 0) return;
+    if (frameLines.length === 0) return;
     const highlight = remembered[open].highlight;
-    const at = highlight === undefined ? -1 : lineIds.indexOf(highlight);
+    const at = highlight === undefined ? -1 : frameLines.findIndex(line => line.id === highlight);
     const from = at === -1 ? 0 : at;
-    remembered[open].highlight = lineIds[(from + step + lineIds.length) % lineIds.length];
+    remembered[open].highlight = frameLines[(from + step + frameLines.length) % frameLines.length]?.id;
   };
 
   const onKey = (data: string): void => {
@@ -262,7 +261,7 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
       open = key;
       scroll = 0;
       sourceNames = [];
-      lineIds = [];
+      frameLines = [];
       return;
     }
     if (matchesKey(data, "tab")) {
@@ -303,12 +302,11 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
     // source that disappears falls back in the builder and the record follows (design D10).
     remembered[open].source = content.tab.source;
     sourceNames = content.sources.map((one: ReferenceSource) => one.name);
-    lineIds = content.tab.lines.filter(isLine).map(line => line.id);
-    if (remembered[open].highlight === undefined || !lineIds.includes(remembered[open].highlight!)) {
-      remembered[open].highlight = lineIds[0];
+    frameLines = content.tab.lines.filter(isLine);
+    if (!frameLines.some(line => line.id === remembered[open].highlight)) {
+      remembered[open].highlight = frameLines[0]?.id;
     }
     const highlight = remembered[open].highlight;
-    frameLines = content.tab.lines.filter(isLine);
     // The open section's own entry plans the table: its columns, their widths and their gap (D1).
     const spec = SECTIONS[open];
     const plan = spec.plan(Math.max(0, inner - GUTTER), factsOf(content.tab));

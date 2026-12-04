@@ -921,6 +921,37 @@ test("redgreen readiness-R5-2 a key pressed before the next frame cannot act on 
   assert.equal(strip.includes(`${accent}taiknr`), false, "and taiknr does not");
 });
 
+test("redgreen implement-R1-1 enter or c pressed before the next frame copies nothing from the last section", () => {
+  // In the same input chunk as a section's letter, the last frame's lines belong to the section being
+  // left, so neither copy key may read them, even where an identity is shared (design D10).
+  const clipboard = fakeCopy();
+  const lineOf = (id: string, name: string) => ({
+    kind: "line" as const, id, name, shownName: name, texts: [name, "", "", ""],
+  });
+  const content = (section: SectionKey): ReferenceContent => ({
+    sources: [{ name: "jefferson", label: "Jefferson" }],
+    tab: {
+      source: "jefferson", label: "Jefferson", sentence: undefined, lead: undefined,
+      lines: section === "instruments"
+        ? [lineOf("shared", "from-instruments")]
+        : [lineOf("$a", "$a"), lineOf("shared", "from-variables")],
+    },
+  });
+  const view = viewAt({ rows: 12, content, copy: clipboard.copy });
+  view.render(76);
+  view.handleInput("i");
+  view.render(76);
+  view.handleInput("v");
+  view.render(76);
+  view.handleInput("i");
+  view.handleInput("c");
+  view.handleInput("\r");
+  assert.deepEqual(clipboard.calls, [], "neither key reads the section that was left");
+  view.render(76);
+  view.handleInput("c");
+  assert.deepEqual(clipboard.calls, ["from-instruments"], "and after the frame, c copies Instruments' line");
+});
+
 
 // ---- Rows in the view: one page, its plan, its keys and what it remembers (task 8.3) ------------
 
