@@ -148,14 +148,14 @@ Each label `A<n>` that a task attaches to a new test names that test, whose titl
 
 ## 3. Shared reference constants and `writeNumber` relocation
 
-- [ ] 3.1 Update `reference-sections.ts` export pin and add `writeNumber` single-home pin (`tests/jefferson.test.ts`; `redgreen-derek.md` `A7`, `A16`, `A20`, Gap #5):
+- [x] 3.1 Update `reference-sections.ts` export pin and add `writeNumber` single-home pin (`tests/jefferson.test.ts`; `redgreen-derek.md` `A7`, `A16`, `A20`, Gap #5):
   - **Failing tests before code:**
     - In `tests/jefferson.test.ts`: update the pinned export array for `../extensions/jefferson/components/reference/reference-sections.ts` (`:689-690`, alphabetical order) to `["DRAWN_TEXT", "GAP", "MODIFIER_BAR_WIDTH", "NOT_DRAWN", "SECTIONS", "writeNumber"]` (`A7`, `A16`).
     - Add pin test `"redgreen M20 writeNumber has one home, and it is the reference's own table module"` scanning shipped files under `extensions/jefferson/` for `/\bfunction writeNumber\b/` (avoiding false matches like `function writeNumberOf`) and asserting it matches `["components/reference/reference-sections.ts"]` alone (`A20`, Gap #5).
   - **Boundary cases:** none.
   - **Verification:** Run `node --test tests/jefferson.test.ts`; confirm both tests fail at base (pointing at missing exports in `reference-sections.ts` and `function writeNumber` in `reference-variables.ts`).
 
-- [ ] 3.2 Move `writeNumber` and export `MODIFIER_BAR_WIDTH` (`extensions/jefferson/components/reference/reference-sections.ts`, `extensions/jefferson/reference-variables.ts`; `design.md` Module & File Placement, D5, D8; `redgreen-derek.md` `A16`, `A20`):
+- [x] 3.2 Move `writeNumber` and export `MODIFIER_BAR_WIDTH` (`extensions/jefferson/components/reference/reference-sections.ts`, `extensions/jefferson/reference-variables.ts`; `design.md` Module & File Placement, D5, D8; `redgreen-derek.md` `A16`, `A20`):
   - **Production change (relocation, with `return NOTHING;` written `return "";`, and `MODIFIER_BAR_WIDTH`; zero `Intl`, zero `format.ts` changes):**
     - In `extensions/jefferson/components/reference/reference-sections.ts`:
       - Update the file-header comment to note that builders import constants and `writeNumber` from it and that it admits the `Number` column's writing beside literals and arithmetic (`design.md` Module & File Placement).

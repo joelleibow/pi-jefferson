@@ -3,9 +3,13 @@
  * has sources, the texts of its column headers, and its own width rule with its own numbers. Literals
  * and arithmetic only, so adding a section is one entry in this record and one builder (design D1).
  *
- * It sits inside `components/reference/` because the view reads it every frame, and Rows' builder
- * imports constants from it: the grouping rule forbids a file here to import from
- * `extensions/jefferson/`, so nothing of Jefferson's outside this directory may appear (ADR 0009).
+ * It also holds the one plain writing of a number the reference draws, beside the `Number` column's
+ * width it belongs to, because two builders read it and neither may import the other (design D5).
+ *
+ * It sits inside `components/reference/` because the view reads it every frame, and the section
+ * builders import constants and that rule from it: the grouping rule forbids a file here to import
+ * from `extensions/jefferson/`, so nothing of Jefferson's outside this directory may appear (ADR
+ * 0009).
  */
 import { visibleWidth } from "@earendil-works/pi-tui";
 
@@ -20,6 +24,22 @@ const VARIABLES_HEADERS = ["Variable", "Shows", "Number", "Meaning"] as const;
 /** The `Number` column: ten columns of text and its two-column gap (part 1's D2). */
 const NUMBER_TEXT = 10;
 const NUMBER_WIDTH = NUMBER_TEXT + GAP;
+
+/**
+ * The reference's one plain writing of a number, read by Variables' `Number` column and by
+ * Modifiers' statement row: six decimals of rounding on the fraction alone, so an integer stays
+ * exact and a large non-integer never becomes a different integer. No `Intl`, so the pinned strings
+ * are the same on Node 22 and Node 26, and no rule of the format language, because `|decimal` is the
+ * language's own (design D5).
+ */
+export function writeNumber(number: number | undefined): string {
+  if (number === undefined) return "";
+  const fixed = number.toFixed(6);
+  // A string holding an `e` is `String`'s own writing of 10^21 and above: stripping its zeros would
+  // eat the exponent's last one and change the number.
+  const written = fixed.includes(".") && !fixed.includes("e") ? fixed.replace(/\.?0+$/, "") : fixed;
+  return written === "-0" ? "0" : written;
+}
 
 /** `Shows`' shortest and longest widths, and `Meaning`'s, which decide where each gives way (D2). */
 const SHOWS_MIN = 8;
@@ -127,6 +147,9 @@ function rowsPlan(shared: number, facts: SectionFacts): readonly number[] {
   format = grow(format, FORMAT_MAX);
   return [instrument, from + spare, draws, format];
 }
+
+/** The width Modifiers draws its live `$bar(contextPercent)` at, and its example column's floor (D8). */
+export const MODIFIER_BAR_WIDTH = 10;
 
 /** Every section the reference draws, by the key the view holds. */
 export const SECTIONS: Readonly<Record<SectionKey, SectionSpec>> = {

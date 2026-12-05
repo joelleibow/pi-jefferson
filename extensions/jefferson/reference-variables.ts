@@ -10,6 +10,7 @@ import { containVariable } from "./components/instruments/instrument-binding.ts"
 import type {
   ReferenceHeading, ReferenceLine, ReferenceSource, ReferenceTab,
 } from "./components/reference/reference-lines.ts";
+import { writeNumber } from "./components/reference/reference-sections.ts";
 import { OWN_EXTENSION, variableKey, type InternalVariable } from "./components/variables/variable.ts";
 import type { Readings } from "./data/session-data-store.ts";
 import type { Fault } from "./faults.ts";
@@ -165,18 +166,4 @@ function readVariable(
 function plainTexts(composed: ComposedSet<Readings>): Readonly<Record<string, FormatSegment[]>> {
   const names = Object.keys(composed.values);
   return Object.fromEntries(Object.entries(composed.formats).map(([kind, text]) => [kind, parsePlain(names, kind, text)]));
-}
-
-/**
- * The `Number` column's writing, and the one home of it: six decimals of rounding on the fraction
- * alone, so an integer stays exact and a large non-integer never becomes a different integer. No
- * `Intl`, so the pinned strings are the same on Node 22 and Node 26 (design D5).
- */
-function writeNumber(number: number | undefined): string {
-  if (number === undefined) return NOTHING;
-  const fixed = number.toFixed(6);
-  // A string holding an `e` is `String`'s own writing of 10^21 and above: stripping its zeros would
-  // eat the exponent's last one and change the number.
-  const written = fixed.includes(".") && !fixed.includes("e") ? fixed.replace(/\.?0+$/, "") : fixed;
-  return written === "-0" ? "0" : written;
 }

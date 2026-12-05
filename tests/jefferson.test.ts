@@ -687,7 +687,7 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/components/reference/reference-lines.ts", []],
     ["../extensions/jefferson/components/reference/reference-view.ts", ["createReferenceView"]],
     ["../extensions/jefferson/components/reference/reference-sections.ts",
-      ["DRAWN_TEXT", "GAP", "NOT_DRAWN", "SECTIONS"]],
+      ["DRAWN_TEXT", "GAP", "MODIFIER_BAR_WIDTH", "NOT_DRAWN", "SECTIONS", "writeNumber"]],
     ["../extensions/jefferson/components/reference/wordmark.ts", ["WORDMARK_COLUMNS", "WORDMARK_ROWS", "WORDMARK_STOPS"]],
     ["../extensions/jefferson/reference-content.ts", ["referenceContent"]],
     ["../extensions/jefferson/reference-variables.ts", ["variablesTab"]],
@@ -1587,4 +1587,17 @@ test("the declared runtime dependency is the one the string mutations come from"
   const packages = [...new Set(specifiers.map(specifier =>
     specifier.startsWith("lodash-es") ? "lodash-es" : specifier.split("/")[0]!))].sort();
   assert.deepEqual(Object.keys(manifest.dependencies ?? {}).sort(), packages);
+});
+
+test("redgreen M20 writeNumber has one home, and it is the reference's own table module", () => {
+  // Variables' `Number` column and Modifiers' statement row write a number the same way, so the rule
+  // lives in the one module both may import and nowhere else: a second copy would drift from it
+  // silently, and `components/reference/` cannot import a builder to reach the first (design D5).
+  const root = join(import.meta.dirname, "..", "extensions", "jefferson");
+  const files = sourceFiles(root);
+  assert.ok(files.length > 20, `the shipped files are read: ${files.length}`);
+  const holding = files
+    .filter(path => /\bfunction writeNumber\b/.test(readFileSync(path, "utf8")))
+    .map(path => path.slice(root.length + 1));
+  assert.deepEqual(holding, [join("components", "reference", "reference-sections.ts")]);
 });
