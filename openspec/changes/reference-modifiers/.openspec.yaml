@@ -1,0 +1,14 @@
+schema: marbleization
+created: 2026-12-04
+x-marbleization:
+  working_dir_state: existing_project
+  base_commit: 667a41f
+  branch: reference-modifiers
+  stacked_on: reference-instruments-and-rows
+  runs:
+    eleanor: f0098c5b-1ebf-4597-902c-899cabfa7e72
+    michael: 09b6421d-b462-499d-a3af-d5e820e92d27
+  gates:
+    council_owner: approved
+    design: approved
+    tasks: approved

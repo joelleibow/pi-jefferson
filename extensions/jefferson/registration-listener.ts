@@ -137,6 +137,8 @@ const VARIABLE_COPY = {
   number: kept,
   foreground: kept,
   composed: nestedCopied(COMPOSED_COPY),
+  group: kept,
+  meaning: kept,
 } as const satisfies Record<keyof VariableDeclaration, MemberCopy>;
 
 const DECLARATION_COPY = {
@@ -175,6 +177,10 @@ function variableMemberFault(variable: Record<string, unknown>): string | undefi
   const composed = variable.composed;
   for (const member of ["text", "number", "foreground"] as const) {
     if (variable[member] !== undefined && typeof variable[member] !== "function") return member;
+  }
+  // The two messages are optional text, so a `null` is refused rather than read as absent.
+  for (const member of ["group", "meaning"] as const) {
+    if (variable[member] !== undefined && typeof variable[member] !== "string") return member;
   }
   const forms = variable.forms;
   if (forms !== undefined && !(isPlainObject(forms) && Object.values(forms).every(form => typeof form === "function"))) {

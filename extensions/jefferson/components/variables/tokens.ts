@@ -6,6 +6,7 @@
  */
 import type { ResponseUsage, UsageTotals } from "../../data/session-data-store.ts";
 import { compactCount } from "./compact-count.ts";
+import { HEADINGS } from "./headings.ts";
 import { percentText } from "./number-text.ts";
 import type { InternalVariable } from "./variable.ts";
 
@@ -35,21 +36,29 @@ export const tokensVariables: Readonly<Record<string, InternalVariable>> = {
     text: ({ totals }) => totals === undefined ? undefined : compactCount(totals.input),
     number: ({ totals }) => totals?.input,
     changedAt: readings => readings.instants.inputTokens,
+    group: HEADINGS.tokensThisSession,
+    meaning: "input tokens sent this session",
   },
   outputTokens: {
     text: ({ totals }) => totals === undefined ? undefined : compactCount(totals.output),
     number: ({ totals }) => totals?.output,
     changedAt: readings => readings.instants.outputTokens,
+    group: HEADINGS.tokensThisSession,
+    meaning: "output tokens written this session",
   },
   cacheReadTokens: {
     text: ({ totals }) => totals === undefined ? undefined : compactCount(totals.cacheRead),
     number: ({ totals }) => totals?.cacheRead,
     changedAt: readings => readings.instants.cacheReadTokens,
+    group: HEADINGS.tokensThisSession,
+    meaning: "input read from the prompt cache this session",
   },
   cacheWriteTokens: {
     text: ({ totals }) => totals === undefined ? undefined : compactCount(totals.cacheWrite),
     number: ({ totals }) => totals?.cacheWrite,
     changedAt: readings => readings.instants.cacheWriteTokens,
+    group: HEADINGS.tokensThisSession,
+    meaning: "input written to the prompt cache this session",
   },
   totalTokens: {
     text: ({ totals }) => totals === undefined ? undefined : compactCount(sumOfCounts(totals)),
@@ -59,26 +68,36 @@ export const tokensVariables: Readonly<Record<string, InternalVariable>> = {
       readings.instants.inputTokens, readings.instants.outputTokens,
       readings.instants.cacheReadTokens, readings.instants.cacheWriteTokens,
     ),
+    group: HEADINGS.tokensThisSession,
+    meaning: "the session's four token counts added",
   },
   turnInputTokens: {
     text: ({ latestResponseUsage }) => latestResponseUsage === undefined ? undefined : compactCount(latestResponseUsage.input),
     number: ({ latestResponseUsage }) => latestResponseUsage?.input,
     changedAt: readings => readings.instants.turnInputTokens,
+    group: HEADINGS.tokensLastTurn,
+    meaning: "input tokens in the latest response",
   },
   turnOutputTokens: {
     text: ({ latestResponseUsage }) => latestResponseUsage === undefined ? undefined : compactCount(latestResponseUsage.output),
     number: ({ latestResponseUsage }) => latestResponseUsage?.output,
     changedAt: readings => readings.instants.turnOutputTokens,
+    group: HEADINGS.tokensLastTurn,
+    meaning: "output tokens in the latest response",
   },
   turnCacheReadTokens: {
     text: ({ latestResponseUsage }) => latestResponseUsage === undefined ? undefined : compactCount(latestResponseUsage.cacheRead),
     number: ({ latestResponseUsage }) => latestResponseUsage?.cacheRead,
     changedAt: readings => readings.instants.turnCacheReadTokens,
+    group: HEADINGS.tokensLastTurn,
+    meaning: "cache reads in the latest response",
   },
   turnCacheWriteTokens: {
     text: ({ latestResponseUsage }) => latestResponseUsage === undefined ? undefined : compactCount(latestResponseUsage.cacheWrite),
     number: ({ latestResponseUsage }) => latestResponseUsage?.cacheWrite,
     changedAt: readings => readings.instants.turnCacheWriteTokens,
+    group: HEADINGS.tokensLastTurn,
+    meaning: "cache writes in the latest response",
   },
   turnTotalTokens: {
     text: ({ latestResponseUsage }) => latestResponseUsage === undefined
@@ -92,6 +111,8 @@ export const tokensVariables: Readonly<Record<string, InternalVariable>> = {
       readings.instants.turnInputTokens, readings.instants.turnOutputTokens,
       readings.instants.turnCacheReadTokens, readings.instants.turnCacheWriteTokens,
     ),
+    group: HEADINGS.tokensLastTurn,
+    meaning: "the latest response's four counts added",
   },
   // A figure counts from the latest change among the totals its formula reads, as `$totalTokens` does.
   promptTokens: {
@@ -100,6 +121,8 @@ export const tokensVariables: Readonly<Record<string, InternalVariable>> = {
     changedAt: readings => Math.max(
       readings.instants.inputTokens, readings.instants.cacheReadTokens, readings.instants.cacheWriteTokens,
     ),
+    group: HEADINGS.tokensThisSession,
+    meaning: "every input token, cached or not",
   },
   cachedPercent: {
     // A ratio with nothing under it is unknown, so a format naming only this one blanks its row.
@@ -111,10 +134,14 @@ export const tokensVariables: Readonly<Record<string, InternalVariable>> = {
     changedAt: readings => Math.max(
       readings.instants.inputTokens, readings.instants.cacheReadTokens, readings.instants.cacheWriteTokens,
     ),
+    group: HEADINGS.tokensThisSession,
+    meaning: "the share of the prompt that came from cache",
   },
   uncachedTokens: {
     text: ({ totals }) => totals === undefined ? undefined : compactCount(uncachedTokensOf(totals)),
     number: ({ totals }) => totals === undefined ? undefined : uncachedTokensOf(totals),
     changedAt: readings => Math.max(readings.instants.inputTokens, readings.instants.cacheWriteTokens),
+    group: HEADINGS.tokensThisSession,
+    meaning: "input and cache writes, which no cache read supplied",
   },
 };

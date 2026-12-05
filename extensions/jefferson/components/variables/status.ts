@@ -1,6 +1,7 @@
 /** The status name: the statuses other extensions set, as pi's own footer shows them. */
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 
+import { HEADINGS } from "./headings.ts";
 import type { InternalVariable } from "./variable.ts";
 
 /**
@@ -27,5 +28,7 @@ export const statusVariables: Readonly<Record<string, InternalVariable>> = {
       return texts.length === 0 ? undefined : texts.join(" ");
     },
     changedAt: readings => readings.instants.statuses,
+    group: HEADINGS.status,
+    meaning: "the statuses other extensions have set",
   },
 };
