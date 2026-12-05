@@ -1726,11 +1726,7 @@ test("redgreen M17b a live example that changes length moves no column", () => {
   // shrinks while Modifiers is open leaves every label where it was (design D9; spec "A live example
   // that changes length").
   const headerAt = (example: string): string => {
-    const content = (): ReferenceContent => {
-      const base = modifiersContent(example);
-      return { sources: [], tab: { ...base.tab, lines: base.tab.lines } };
-    };
-    const view = viewAt({ rows: 12, content });
+    const view = viewAt({ rows: 12, content: () => modifiersContent(example) });
     view.render(76);
     view.handleInput("m");
     const header = view.render(76).find(line => visible(line).includes("Written"));

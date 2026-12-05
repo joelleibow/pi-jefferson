@@ -154,11 +154,11 @@ test("redgreen readiness-R2-4 a provider's throw while Rows draws is contained e
   assert.equal(rowsColumnOf(lines, "model", "Format"), "$taiknr.saved", "and the top level's format");
 });
 
-test("redgreen S9 the command's description names the three sections it shows", () => {
+test("redgreen S9 the command's description names the four sections it shows", () => {
   // The description says what the overlay shows now, so it names the sections rather than one of them
-  // (design D15; `michael-orientation.md` trap 17).
+  // (design D10; `michael-orientation.md` trap 17).
   assert.equal(harness().commands.get("jefferson")?.description,
-    "Show the footer's variables, instruments and rows, over the transcript");
+    "Show variables, instruments, rows and modifiers over the transcript");
 });
 
 test("E1 the jefferson command opens the reference overlay on Jefferson's tab", async (t) => {

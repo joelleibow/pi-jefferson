@@ -281,19 +281,19 @@ Each label `A<n>` that a task attaches to a new test names that test, whose titl
 
 ## 5. Command description, host pin comment, and final automated gate
 
-- [ ] 5.1 Update `redgreen S9` for the four-section command description (`tests/jefferson.test.ts`; `redgreen-derek.md` `A19`):
+- [x] 5.1 Update `redgreen S9` for the four-section command description (`tests/jefferson.test.ts`; `redgreen-derek.md` `A19`):
   - **Failing test before code in `tests/jefferson.test.ts`:**
     - Retitle `redgreen S9` (`:156-160`) to `"redgreen S9 the command's description names the four sections it shows"` and update its expected literal to `"Show variables, instruments, rows and modifiers over the transcript"` (`A19`).
   - **Boundary cases:** none.
   - **Verification:** Run `node --test tests/jefferson.test.ts` and confirm `redgreen S9` fails on the old description before updating `startup.ts`.
 
-- [ ] 5.2 Update `/jefferson` command description and theme pin comment (`extensions/jefferson/startup.ts`; `design.md` D7, D10; `redgreen-derek.md` `A19`):
+- [x] 5.2 Update `/jefferson` command description and theme pin comment (`extensions/jefferson/startup.ts`; `design.md` D7, D10; `redgreen-derek.md` `A19`):
   - **Production change:**
     - At `extensions/jefferson/startup.ts:134`, change `description` to `"Show variables, instruments, rows and modifiers over the transcript"`.
     - At `extensions/jefferson/startup.ts:75-78`, append `theme.colors` token enumeration (`theme.colors` enumerates all 56 tokens on pi `1.4.0`, `1.7.0`, and `1.8.0`) to the existing theme pin comment.
   - **Verification (Group 5 gate):** Run `pnpm typecheck` and full `pnpm test`; confirm `pnpm typecheck` is silent and every test passes (`A19` green).
 
-- [ ] 5.3 Run final automated verification across finished code (`design.md` Migration Plan step 3; `implementation-readiness-standard.md` §4):
+- [x] 5.3 Run final automated verification across finished code (`design.md` Migration Plan step 3; `implementation-readiness-standard.md` §4):
   - **Verification commands:**
     - Run `pnpm typecheck` -> must exit `0` with no diagnostics.
     - Run `pnpm test` on Node 26 -> all tests pass (including `tests/fixtures/machine-locale.ts` `C10`, `A1`–`A22`, `redgreen S4`, `redgreen S9`, and `tests/format.test.ts`).

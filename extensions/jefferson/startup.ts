@@ -77,6 +77,10 @@ export function startUp(pi: ExtensionAPI): void {
   // refuses a user theme that leaves a required token out or adds an unknown one. That is why a
   // format's colour needs no guard at render (design, "The theme's name set is invariant at the pin").
   //
+  // `theme.colors` enumerates all 56 tokens — the 49 foregrounds and the 7 backgrounds — on pi
+  // `1.4.0`, `1.7.0` and `1.8.0` (`theme.d.ts:67`), which is what the reference's Modifiers section
+  // reads to list the running theme's colours. Re-check it, and the 56, on every pi bump.
+  //
   // The pin: pi's `bindExtensions` emits `resources_discover` after every extension's `session_start`
   // handler, on every path that starts a session, and only when someone handles it, so handling it
   // is what makes it fire. No pi document promises that order (research-chidi.md §1; T4, corrected by
@@ -131,7 +135,7 @@ export function startUp(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("jefferson", {
-    description: "Show the footer's variables, instruments and rows, over the transcript",
+    description: "Show variables, instruments, rows and modifiers over the transcript",
     handler: async (_args, ctx) => {
       // The command's whole answer is the overlay, so no argument asks for anything else, and a
       // session whose store is released, or that never installed one, has none to draw

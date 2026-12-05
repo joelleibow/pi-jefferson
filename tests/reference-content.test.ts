@@ -1214,7 +1214,7 @@ test("redgreen M5 Modifiers draws five headings, and its three modifier groups i
     [...MEANINGS].sort(),
     "every line carries its modifier's own meaning",
   );
-  // Nothing of the table's payload reaches a line: no predicate, no `mutate`, no `fills`.
+  // Every line carries the three columns the section's headers name, and no fourth.
   for (const line of drawn(content)) assert.equal(line.texts.length, 3, `${line.name} has three columns`);
 });
 
