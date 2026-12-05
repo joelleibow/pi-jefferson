@@ -4217,3 +4217,28 @@ test("redgreen Q8 a pending entry carries the full name beside the spelling the 
   const settled = readDocument({ instruments: { pomodoro: { format: "$contextPercent" } }, rows: [[{ instrument: "pomodoro" }]] });
   assert.deepEqual(settled.pendingNamespaces, []);
 });
+
+test("A13 the read carries the locale it accepted, and none for a file it did not", () => {
+  // The reference's `Number` examples format in the locale that installed the footer, so the read
+  // answers it beside the rows: a file that names one, an accepted file that writes none, and the
+  // three states that bind no locale at all (design D6).
+  assert.equal(readDocument({ locale: "de-DE" }).locale, "de-DE", "an accepted file's own tag");
+  assert.equal(readDocument({ rows: [] }).locale, undefined, "an accepted file that writes none");
+  const dir = mkdtempSync(join(tmpdir(), "jefferson-config-test-"));
+  const absent = readConfiguration(configurationSource({
+    agentPath: join(dir, "missing-agent.json"),
+    projectPath: join(dir, "missing-project.json"),
+    projectTrusted: true,
+    theme: fakeTheme(),
+  }).source);
+  assert.equal(absent.file.kind, "none");
+  assert.equal(absent.locale, undefined, "no file at all");
+  const unreadable = readDocument("{");
+  assert.equal(unreadable.file.kind, "unreadable");
+  assert.equal(unreadable.locale, undefined, "a file that could not be parsed");
+  // A rejection discards the whole document, so a valid tag written beside the fault is not kept:
+  // the default row's instruments bind with no locale, and the examples must match them (D6).
+  const rejected = readDocument({ locale: "de-DE", rowGap: 99 });
+  assert.equal(rejected.file.kind, "rejected");
+  assert.equal(rejected.locale, undefined, "a rejected file's valid tag is not kept");
+});

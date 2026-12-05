@@ -180,6 +180,12 @@ export interface Configuration {
   unknownNames: readonly UnknownName[];
   /** Every namespace a placed instrument names that had not registered when the document was read. */
   pendingNamespaces: readonly PendingNamespace[];
+  /**
+   * The tag the accepted document named, canonicalized, or `undefined` when it named none or the
+   * document was not accepted. The reference's `Number` examples format in it, matching what a
+   * placed instrument writes in the same locale (design D6).
+   */
+  locale: string | undefined;
 }
 
 /**
@@ -907,6 +913,8 @@ interface NormalizedDocument {
   pendingNamespaces: readonly PendingNamespace[];
   /** Whether the document itself places rows, which `FileState` records beside its kind (D2). */
   rowsPlaced: boolean;
+  /** The tag the document named, canonicalized, which the read answers beside its rows (D6). */
+  locale: string | undefined;
 }
 
 /** Normalize the document: a retired top-level key refuses it; otherwise its rows come from `rows`, or the default row when it declares none. */
@@ -1044,7 +1052,7 @@ function normalizeDocument(
     }
   }
   return {
-    placed, rowGap, namesNotice, pendingNamespaces: reading.pendingNamespaces, rowsPlaced: rawRows.length > 0,
+    placed, rowGap, namesNotice, pendingNamespaces: reading.pendingNamespaces, rowsPlaced: rawRows.length > 0, locale,
   };
 }
 
@@ -1111,6 +1119,7 @@ export function readConfiguration(source: ConfigurationSource): Configuration {
       file: { kind: "none" },
       unknownNames: [],
       pendingNamespaces: [],
+      locale: undefined,
     };
   }
 
@@ -1128,6 +1137,7 @@ export function readConfiguration(source: ConfigurationSource): Configuration {
       file: { kind: "unreadable" },
       unknownNames: [],
       pendingNamespaces: [],
+      locale: undefined,
     };
   }
 
@@ -1149,6 +1159,7 @@ export function readConfiguration(source: ConfigurationSource): Configuration {
       file: { kind: "accepted", rows: normalized.rowsPlaced },
       unknownNames: reading.unknownNames,
       pendingNamespaces: normalized.pendingNamespaces,
+      locale: normalized.locale,
     };
   } catch (error) {
     if (error instanceof RejectedConfiguration) {
@@ -1162,6 +1173,7 @@ export function readConfiguration(source: ConfigurationSource): Configuration {
         file: { kind: "rejected", reason: error.message },
         unknownNames: [],
         pendingNamespaces: [],
+        locale: undefined,
       };
     }
     throw error;

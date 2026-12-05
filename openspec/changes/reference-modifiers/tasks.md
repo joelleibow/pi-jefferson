@@ -128,7 +128,7 @@ Each label `A<n>` that a task attaches to a new test names that test, whose titl
 
 ## 2. Configuration `locale` exposure
 
-- [ ] 2.1 Write failing test for `Configuration.locale` across the four `FileState` kinds and an accepted file with no `locale` (`redgreen-derek.md` `A13`):
+- [x] 2.1 Write failing test for `Configuration.locale` across the four `FileState` kinds and an accepted file with no `locale` (`redgreen-derek.md` `A13`):
   - **Failing test before code:**
     - In `tests/configuration.test.ts`: add a test asserting `configuration.locale` across the four `FileState` kinds and an accepted file with no `locale`, using `readDocument` (`:65`) for cases 1, 2, 4 (`readDocument("{")`, as `:4005`) and 5, and `readConfiguration(configurationSource({ agentPath: join(dir, "missing-agent.json"), projectPath: join(dir, "missing-project.json"), projectTrusted: true, theme: fakeTheme() }).source)` over a `mkdtempSync` directory for case 3 (as `:3997-4004` does):
       1. Accepted configuration setting `"locale": "de-DE"` (`readDocument`) -> `locale === "de-DE"`.
@@ -139,7 +139,7 @@ Each label `A<n>` that a task attaches to a new test names that test, whose titl
   - **Boundary cases:** absent file, unreadable JSON, rejected file carrying a valid `"locale"`, accepted file omitting `"locale"`, accepted file overriding `"locale"`.
   - **Verification:** Run `pnpm typecheck` and `node --test tests/configuration.test.ts`; confirm failure on missing `Configuration.locale` (`A13`).
 
-- [ ] 2.2 Expose required `locale: string | undefined` on `Configuration` (`extensions/jefferson/configuration.ts`; `design.md` D6; `redgreen-derek.md` `A13`):
+- [x] 2.2 Expose required `locale: string | undefined` on `Configuration` (`extensions/jefferson/configuration.ts`; `design.md` D6; `redgreen-derek.md` `A13`):
   - **Production change (zero new logging; existing warning/rejection boundary behavior unchanged):**
     - Add required `readonly locale: string | undefined` to `Configuration` (`:151-183`) and `NormalizedDocument` (`:902-911`).
     - Include `locale` (computed at `:957`) in `normalizeDocument`'s return object (`:1046-1048`).
