@@ -63,9 +63,9 @@ type NumberFilling = { readonly written: string } & {
 };
 
 type Modifier =
-  | { readonly style: StyleAttribute }
-  | { readonly mutate: (text: string) => string }
-  | NumberFilling;
+  | { readonly style: StyleAttribute; readonly meaning: string }
+  | { readonly mutate: (text: string) => string; readonly meaning: string }
+  | (NumberFilling & { readonly meaning: string });
 
 /**
  * The one table of every name a `|` may carry, with the slot and value each number name fills. A chain
@@ -73,29 +73,58 @@ type Modifier =
  * (design D1, D2; owner-rulings.md, R6).
  */
 const MODIFIERS: ReadonlyMap<string, Modifier> = new Map<string, Modifier>([
-  ["bold", { style: "bold" }],
-  ["dim", { style: "dim" }],
-  ["italic", { style: "italic" }],
-  ["underline", { style: "underline" }],
-  ["inverse", { style: "inverse" }],
-  ["strikethrough", { style: "strikethrough" }],
+  ["bold", { style: "bold", meaning: "Adds the bold text attribute" }],
+  ["dim", { style: "dim", meaning: "Adds the dim (faint) attribute" }],
+  ["italic", { style: "italic", meaning: "Adds the italic text attribute" }],
+  ["underline", { style: "underline", meaning: "Adds the underline attribute" }],
+  ["inverse", { style: "inverse", meaning: "Swaps foreground and background" }],
+  ["strikethrough", { style: "strikethrough", meaning: "Adds the strikethrough attribute" }],
   // lodash's `capitalize` lowercases the rest of the string; the ruling is first letter only,
   // which is `upperFirst`. Swapping these two silently breaks owner-rulings.md, 2026-11-06.
-  ["capitalize", { mutate: upperFirst }],
-  ["upper", { mutate: toUpper }],
-  ["lower", { mutate: toLower }],
-  ["group", { written: "group", fills: { slot: "grouping", value: "always" } }],
-  ["compact", { written: "compact", fills: { slot: "notation", value: "short" } }],
-  ["long", { written: "long", fills: { slot: "notation", value: "long" } }],
-  ["currency", { written: "currency", fills: { slot: "style", value: "currency" } }],
-  ["percent", { written: "percent", fills: { slot: "style", value: "percent" } }],
-  ["bytes", { written: "bytes", fills: { slot: "style", value: "bytes" } }],
-  ["duration", { written: "duration", fills: { slot: "style", value: "duration" } }],
-  ["round", { written: "round", fills: { slot: "digits", value: 0 } }],
-  ["decimal", { written: "decimal", fills: { slot: "digits", value: 2 } }],
-  ["sign", { written: "sign", fills: { slot: "plus", value: "always" } }],
-  ["accounting", { written: "accounting", fills: { slot: "accounting", value: "always" } }],
+  ["capitalize", { mutate: upperFirst, meaning: "Upper-cases the first character only" }],
+  ["upper", { mutate: toUpper, meaning: "Upper-cases the whole value" }],
+  ["lower", { mutate: toLower, meaning: "Lower-cases the whole value" }],
+  ["group", { written: "group", fills: { slot: "grouping", value: "always" }, meaning: "Adds locale separators to a number" }],
+  ["compact", { written: "compact", fills: { slot: "notation", value: "short" }, meaning: "Short compact form of a number" }],
+  ["long", { written: "long", fills: { slot: "notation", value: "long" }, meaning: "Long word form of a number" }],
+  ["currency", { written: "currency", fills: { slot: "style", value: "currency" }, meaning: "Formats US dollars in the locale" }],
+  ["percent", { written: "percent", fills: { slot: "style", value: "percent" }, meaning: "Formats a 0–100 number as %" }],
+  ["bytes", { written: "bytes", fills: { slot: "style", value: "bytes" }, meaning: "Formats bytes on a base-1000 scale" }],
+  ["duration", { written: "duration", fills: { slot: "style", value: "duration" }, meaning: "Formats seconds into d, h, m, s" }],
+  ["round", { written: "round", fills: { slot: "digits", value: 0 }, meaning: "Rounds a number to nearest whole" }],
+  ["decimal", { written: "decimal", fills: { slot: "digits", value: 2 }, meaning: "Fixes a number to two decimals" }],
+  ["sign", { written: "sign", fills: { slot: "plus", value: "always" }, meaning: "Shows + or - on a non-zero number" }],
+  ["accounting", { written: "accounting", fills: { slot: "accounting", value: "always" }, meaning: "Locale accounting form on a number" }],
 ]);
+
+/** The three kinds of modifier the table holds, in the order a reader groups them (design D3). */
+export type ModifierKind = "string" | "attribute" | "number";
+
+/** One entry of the table as a reader sees it: the name a format writes, its kind, and its meaning. */
+export interface ListedModifier {
+  readonly name: string;
+  readonly kind: ModifierKind;
+  readonly meaning: string;
+}
+
+/**
+ * Which kind one entry is, exhausted over `Modifier`: a fourth variant fails `pnpm typecheck` here
+ * until it is mapped, so a modifier added to the table cannot go ungrouped (design D3).
+ */
+function modifierKind(modifier: Modifier): ModifierKind {
+  if ("style" in modifier) return "attribute";
+  if ("mutate" in modifier) return "string";
+  if ("fills" in modifier) return "number";
+  return modifier satisfies never;
+}
+
+/**
+ * The table as a list, in table order: the one projection a reader outside this file gets, so the
+ * names, their kinds and their meanings have one home and no second list can drift from it (D3).
+ */
+export function listedModifiers(): readonly ListedModifier[] {
+  return [...MODIFIERS.entries()].map(([name, entry]) => ({ name, kind: modifierKind(entry), meaning: entry.meaning }));
+}
 
 /** What a slot is called in a refusal: the three a chain may fill twice, and every other slot's own name. */
 const SLOT_WORDS: Readonly<Partial<Record<NumberSlot, string>>> = {

@@ -88,7 +88,7 @@ Each label `A<n>` that a task attaches to a new test names that test, whose titl
 
 ## 1. Format table metadata and projection
 
-- [ ] 1.1 Write failing tests and stated pin updates for `format.ts` meanings and `listedModifiers` (`redgreen-derek.md` Base measurements / Gaps #1, `A5`, `A6`, `A7`):
+- [x] 1.1 Write failing tests and stated pin updates for `format.ts` meanings and `listedModifiers` (`redgreen-derek.md` Base measurements / Gaps #1, `A5`, `A6`, `A7`):
   - **Failing tests before code:**
     - In `tests/format.test.ts`: import `listedModifiers` from `../extensions/jefferson/format.ts`, define `const meaningOf = (name: string): string | undefined => listedModifiers().find(one => one.name === name)?.meaning;`, and update the three existing deep-equality parse expectations (`a literal the trim empties is dropped and the trim goes on to the next segment` at `:199-203`, `that name after another modifier is the colour, not the form` at `:430-435`, and `dim keeps its meaning where the theme carries a dim colour too` at `:468-472`) to include `meaning: meaningOf("dim")` / `meaningOf("bold")` / `meaningOf("dim")` (`redgreen-derek.md` Base measurements / Gaps #1).
     - In `tests/format.test.ts`: add a test asserting `listedModifiers()` returns all 20 modifiers in `MODIFIERS` table order with exact `(name, kind, meaning)` matching `design.md` D3, every `meaning` is non-empty and `<= 40` columns, no predicate or raw `MODIFIERS` map leaks, and mutating the returned array does not mutate subsequent `listedModifiers()` calls (`A5`; the typecheck half, `A6`, is 1.2's probes).
@@ -96,7 +96,7 @@ Each label `A<n>` that a task attaches to a new test names that test, whose titl
   - **Boundary cases:** none (all 20 static modifiers, returned array isolation).
   - **Verification:** Run `node --test tests/format.test.ts` and `node --test tests/jefferson.test.ts` and confirm the updated expectations, new `listedModifiers()` test, and export/mutation pins fail at base (`pnpm typecheck` also fails on `listedModifiers` missing).
 
-- [ ] 1.2 Add required `meaning` to `Modifier`/`MODIFIERS` and export `listedModifiers` in `extensions/jefferson/format.ts` (`design.md` D3; `redgreen-derek.md` `A5`, `A6`, `A7`):
+- [x] 1.2 Add required `meaning` to `Modifier`/`MODIFIERS` and export `listedModifiers` in `extensions/jefferson/format.ts` (`design.md` D3; `redgreen-derek.md` `A5`, `A6`, `A7`):
   - **Production change (zero new logging; boundary behavior unchanged):**
     - Add `readonly meaning: string` to the two inline variants of `Modifier` (`format.ts:65-68`), and make the third member `NumberFilling & { readonly meaning: string }`, leaving `NumberFilling` itself (`:59-63`) unchanged.
     - Add the exact `design.md` D3 `meaning` literal to each of the 20 pairs in `MODIFIERS` (`:75-98`), with each entry written on one line as `{ <existing payload>, meaning: "..." }` (for the three string mutations, that puts `mutate` first, as task 1.1's regex expects):

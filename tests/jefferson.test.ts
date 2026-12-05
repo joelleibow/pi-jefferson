@@ -668,9 +668,9 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/data/session-data-feed.ts", ["feedSessionData"]],
     ["../extensions/jefferson/data/session-data-store.ts", ["INSTANT_NAMES", "createSessionDataStore"]],
     ["../extensions/jefferson/format.ts",
-      ["collapse", "composeSelected", "foregroundCheck", "inspectFormats", "numberOf", "parseFormat",
-        "parsePlain", "plainText", "providerNameFault", "resolveFormat", "resolvePlain", "stateFormats",
-        "validateStyle"]],
+      ["collapse", "composeSelected", "foregroundCheck", "inspectFormats", "listedModifiers", "numberOf",
+        "parseFormat", "parsePlain", "plainText", "providerNameFault", "resolveFormat", "resolvePlain",
+        "stateFormats", "validateStyle"]],
     ["../extensions/jefferson/faults.ts", ["createFaultLedger"]],
     ["../extensions/jefferson/instrument-contract.ts", []],
     ["../extensions/jefferson/registration.ts",
@@ -1560,7 +1560,7 @@ test("every string mutation a modifier performs is a call into the declared depe
   const root = join(import.meta.dirname, "..", "extensions", "jefferson");
   const format = readFileSync(join(root, "format.ts"), "utf8");
   for (const [name, binding] of [["capitalize", "upperFirst"], ["upper", "toUpper"], ["lower", "toLower"]] as const) {
-    assert.match(format, new RegExp(`\\["${name}", \\{ mutate: ${binding} \\}\\]`), name);
+    assert.match(format, new RegExp(`\\["${name}", \\{ mutate: ${binding}, meaning: "[^"]+" \\}\\]`), name);
     assert.ok(new RegExp(`import ${binding} from`).test(format), `${binding} is imported`);
   }
   const files = sourceFiles(root);
