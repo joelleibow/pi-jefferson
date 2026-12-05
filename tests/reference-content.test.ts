@@ -1328,7 +1328,7 @@ test("redgreen M12 with no live sample Modifiers reads no example and draws ever
 test("redgreen M13b the number examples format in the configuration's locale, as a placed instrument does", () => {
   // The examples bind through the same `instrumentBindings` a placed instrument does, so the check is
   // parity with a placed `$totalTokens|<name>` rather than a pinned ICU string: `de-DE` and `en-US`
-  // are compared against their own bindings, and the three states that bind no locale against a
+  // are compared against their own bindings, and the four states that bind no locale against a
   // binding built with none (design D4, D6; `tests/fixtures/machine-locale.ts` C10).
   const registry = registryOf(...own);
   const theme = themeFor("truecolor");
@@ -1342,11 +1342,12 @@ test("redgreen M13b the number examples format in the configuration's locale, as
     groupLines(modifiersPage(numbered, registry, configuration)).get("Number")!;
   const german = readThroughSource({ locale: "de-DE" });
   const american = readThroughSource({ locale: "en-US" });
+  const unwritten = readThroughSource({ rows: [] });
   const absent = readThroughSource(undefined);
   const unreadable = readThroughSource("{");
   const rejected = readThroughSource({ locale: "de-DE", rowGap: 99 });
-  assert.deepEqual([german, american, absent, unreadable, rejected].map(read => read.configuration.file.kind),
-    ["accepted", "accepted", "none", "unreadable", "rejected"], "the five reads the cases compare");
+  assert.deepEqual([german, american, unwritten, absent, unreadable, rejected].map(read => read.configuration.file.kind),
+    ["accepted", "accepted", "accepted", "none", "unreadable", "rejected"], "the six reads the cases compare");
   assert.equal(numberLines(german.configuration).length, 11, "all eleven number modifiers are compared");
   for (const line of numberLines(german.configuration)) {
     assert.equal(line.texts[1], placed(line.name.slice(1), "de-DE"), `${line.name} in de-DE`);
@@ -1357,9 +1358,9 @@ test("redgreen M13b the number examples format in the configuration's locale, as
   // The differential is not vacuous: the two locales write the grouped number differently.
   assert.equal(lineNamed(modifiersPage(numbered, registry, german.configuration), "|group").texts[1], "125.000");
   assert.equal(lineNamed(modifiersPage(numbered, registry, american.configuration), "|group").texts[1], "125,000");
-  // No file, an unreadable file and a rejected file that wrote a valid tag all bind with no locale,
-  // which is the platform's default.
-  for (const read of [absent, unreadable, rejected]) {
+  // An accepted file that writes none, no file, an unreadable file and a rejected file that wrote a
+  // valid tag all bind with no locale, which is the platform's default.
+  for (const read of [unwritten, absent, unreadable, rejected]) {
     for (const line of numberLines(read.configuration)) {
       assert.equal(line.texts[1], placed(line.name.slice(1), undefined), `${line.name} with no locale`);
     }
@@ -1370,30 +1371,33 @@ test("redgreen M14 Colours lists the running theme's foreground names, minus the
   // The group is the theme's own answer, filtered the way the parse filters it and sorted by code
   // unit, so no list of pi's names lives in the builder and no theme's enumeration order shows
   // (design D7; specs "Foreground colours without modifier collisions", "Colours matches parsed theme
-  // foreground modifiers").
-  const theme = themeFor("truecolor");
-  const modifierNames = new Set(listedModifiers().map(one => one.name));
-  const expected = Object.keys(FOREGROUNDS).filter(name => !modifierNames.has(name)).sort();
-  const lines = groupLines(modifiersPage(numbered, registryOf(...own), undefined, theme)).get("Colours")!;
-  assert.deepEqual(lines.map(line => line.name), expected.map(name => `|${name}`));
-  assert.equal(lines.length, 48, "49 foreground tokens less `dim`, which stays under Text attributes");
-  // The same set the parse resolves as a colour, key by key: the filter is the language's own rule.
-  const lookup = (name: string) => registryOf(...own).variable(name);
-  const check = foregroundCheck(theme);
-  const parsed = Object.keys(theme.colors).filter(key => check(key)).filter(key => {
-    const segments = parseFormat(lookup, `$model|${key}`, check).segments;
-    return segments.some(segment => "colour" in segment && segment.colour === key);
-  });
-  assert.deepEqual(parsed.sort(), expected, "every foreground key the parse resolves as a colour, and no other");
-  // A colour's name and its example both carry that colour, and the meaning is blank.
-  const accent = lineNamed(modifiersPage(numbered, registryOf(...own), undefined, theme), "|accent");
-  assert.equal(accent.texts[0], theme.style("|accent", { fg: "accent" }));
-  assert.equal(accent.texts[1], theme.style("claude-opus-4", { fg: "accent" }));
-  assert.equal(accent.texts[2], "", "a colour carries no meaning of its own");
-  assert.equal(lines.some(line => line.name === "|selectedBg"), false, "no background token is listed");
-  assert.equal(lines.filter(line => line.name === "|dim").length, 0, "`dim` is listed once, as an attribute");
-  assert.equal(drawn(modifiersPage(numbered, registryOf(...own), undefined, theme))
-    .filter(line => line.name === "|dim").length, 1);
+  // foreground modifiers"). The mode decides what each colour's bytes are, and the group must be the
+  // same set of names whichever one is running.
+  for (const mode of ["truecolor", "256color"] as const) {
+    const theme = themeFor(mode);
+    const modifierNames = new Set(listedModifiers().map(one => one.name));
+    const expected = Object.keys(FOREGROUNDS).filter(name => !modifierNames.has(name)).sort();
+    const lines = groupLines(modifiersPage(numbered, registryOf(...own), undefined, theme)).get("Colours")!;
+    assert.deepEqual(lines.map(line => line.name), expected.map(name => `|${name}`), mode);
+    assert.equal(lines.length, 48, `${mode}: 49 foreground tokens less \`dim\`, which stays under Text attributes`);
+    // The same set the parse resolves as a colour, key by key: the filter is the language's own rule.
+    const lookup = (name: string) => registryOf(...own).variable(name);
+    const check = foregroundCheck(theme);
+    const parsed = Object.keys(theme.colors).filter(key => check(key)).filter(key => {
+      const segments = parseFormat(lookup, `$model|${key}`, check).segments;
+      return segments.some(segment => "colour" in segment && segment.colour === key);
+    });
+    assert.deepEqual(parsed.sort(), expected, `${mode}: each foreground key the parse resolves as a colour`);
+    // A colour's name and its example both carry that colour, and the meaning is blank.
+    const accent = lineNamed(modifiersPage(numbered, registryOf(...own), undefined, theme), "|accent");
+    assert.equal(accent.texts[0], theme.style("|accent", { fg: "accent" }), mode);
+    assert.equal(accent.texts[1], theme.style("claude-opus-4", { fg: "accent" }), mode);
+    assert.equal(accent.texts[2], "", `${mode}: a colour carries no meaning of its own`);
+    assert.equal(lines.some(line => line.name === "|selectedBg"), false, `${mode}: no background token is listed`);
+    assert.equal(lines.filter(line => line.name === "|dim").length, 0, `${mode}: \`dim\` is an attribute only`);
+    assert.equal(drawn(modifiersPage(numbered, registryOf(...own), undefined, theme))
+      .filter(line => line.name === "|dim").length, 1);
+  }
 });
 
 test("redgreen M14b two themes that enumerate their keys differently draw one order", () => {

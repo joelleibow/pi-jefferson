@@ -4218,7 +4218,7 @@ test("redgreen Q8 a pending entry carries the full name beside the spelling the 
   assert.deepEqual(settled.pendingNamespaces, []);
 });
 
-test("A13 the read carries the locale it accepted, and none for a file it did not", () => {
+test("redgreen M13 the read carries the locale it accepted, and none for a file it did not", () => {
   // The reference's `Number` examples format in the locale that installed the footer, so the read
   // answers it beside the rows: a file that names one, an accepted file that writes none, and the
   // three states that bind no locale at all (design D6).

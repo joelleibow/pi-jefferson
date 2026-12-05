@@ -1500,7 +1500,11 @@ function modifiersContent(example = "claude-opus-4"): ReferenceContent {
         { kind: "heading", text: "Number" },
         line("|group", "125,000", "Adds locale separators to a number"),
         { kind: "heading", text: "Colours" },
-        line("|accent", modifiersTheme.style(example, { fg: "accent" }), ""),
+        // A colour's name and its example both carry that colour (design D2).
+        {
+          kind: "line", id: "|accent", name: "|accent", shownName: "|accent",
+          texts: [modifiersTheme.style("|accent", { fg: "accent" }), modifiersTheme.style(example, { fg: "accent" }), ""],
+        },
         { kind: "heading", text: "Visuals" },
         line("$bar(contextPercent)", "████░░░░░░", "Fills to the number's share"),
         line("$timed(notice, 8)", "shows 8s, then hides", "Shows after each change"),
@@ -1606,9 +1610,6 @@ test("redgreen M2 Modifiers is one page: no tab keys, no letter of its own, and 
     view.handleInput("j");
   }
   assert.deepEqual(visited, modifierLines);
-  for (const heading of ["String", "Text attributes", "Number", "Colours", "Visuals"]) {
-    assert.equal(visited.includes(heading), false, `${heading} is skipped`);
-  }
   // And walking back crosses the same headings the other way.
   const back: string[] = [];
   for (let step = 0; step < 5; step++) {
@@ -1633,16 +1634,16 @@ test("redgreen M21 Modifiers remembers the line it was left on, and a switch res
   view.render(76);
   view.handleInput("m");
   assert.equal(marked(view.render(76)), "|dim", "Modifiers is left on the line it was left on");
-  // A remembered identity that the next frame no longer draws falls back to the first line.
-  const shrinking = viewAt({ rows: 12, content: (section) => section === "modifiers"
-    ? { sources: [], tab: { ...modifiersContent().tab, lines: modifiersContent().tab.lines.slice(0, 2) } }
-    : probeContent({ name: "$model" }) });
-  shrinking.render(76);
-  shrinking.handleInput("m");
-  shrinking.render(76);
-  shrinking.handleInput("j");
-  shrinking.handleInput("j");
-  assert.equal(marked(shrinking.render(76)), "|capitalize", "the first line of what is drawn");
+  // A switch does not carry the offset: with Variables scrolled deep, Modifiers draws its own top.
+  const scrolled = viewAt({ rows: 10, content: (section, source) => section === "modifiers"
+    ? modifiersContent()
+    : frames({ jefferson: longTab(20) }, ["jefferson"])(section, source) });
+  scrolled.render(76);
+  for (let step = 0; step < 6; step++) scrolled.handleInput("j");
+  assert.equal(marked(scrolled.render(76)), "$v6", "Variables scrolled with its highlight");
+  scrolled.handleInput("m");
+  assert.equal(visible(scrolled.render(76)[5]!).includes("String"), true,
+    "the body starts at Modifiers' first row, not at the offset Variables was scrolled to");
 });
 
 test("redgreen M4 a styled example keeps the selection open, and inverse swaps the pair in its span", () => {

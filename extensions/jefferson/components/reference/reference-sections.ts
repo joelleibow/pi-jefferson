@@ -160,7 +160,10 @@ const WRITTEN_MIN = 12;
 /** `Example`'s floor: the bar's own columns and its gap, which also fits the header (design D9). */
 const EXAMPLE_FLOOR = MODIFIER_BAR_WIDTH + GAP;
 
-/** `Example`'s cap: the timed description's own width, plus the gap that follows it (design D9). */
+/**
+ * `Example`'s cap: at least as wide as the bar and the timed description (20 columns), plus the gap
+ * that follows it (design D9).
+ */
 const EXAMPLE_TEXT = 24;
 const EXAMPLE_MAX = EXAMPLE_TEXT + GAP;
 

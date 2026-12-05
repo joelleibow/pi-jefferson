@@ -1585,7 +1585,7 @@ test("K2 the state at two widths", () => {
 
 // ---- The modifier table's projection: one list of names, kinds and meanings (design D3) ---------
 
-test("A5 listedModifiers answers the table's twenty entries, in table order, with their kinds and meanings", () => {
+test("redgreen M5 listedModifiers answers the table's twenty entries, in table order, with their kinds and meanings", () => {
   // The reference's Modifiers section groups these, so the projection is the table's own order and
   // its own words: the oracle below is design D3's table written out, not read back from the code, so
   // a modifier added to the table appears in the section with no second list to keep in step.
