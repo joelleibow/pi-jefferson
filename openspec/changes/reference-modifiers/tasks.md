@@ -166,7 +166,7 @@ Each label `A<n>` that a task attaches to a new test names that test, whose titl
 
 ## 4. Modifiers section wiring, view memory fix, and builder
 
-- [ ] 4.1 Write failing builder, pin, and end-to-end tests and export theme token tables (`tests/fake-theme.ts`, `tests/reference-content.test.ts`, `tests/jefferson.test.ts`; `redgreen-derek.md` `A5`, `A7`, `A8`, `A9`, `A10`, `A11`, `A12`, `A13b`, `A14`, `A14b`, `A15`, `A16`; `A22`):
+- [x] 4.1 Write failing builder, pin, and end-to-end tests and export theme token tables (`tests/fake-theme.ts`, `tests/reference-content.test.ts`, `tests/jefferson.test.ts`; `redgreen-derek.md` `A5`, `A7`, `A8`, `A9`, `A10`, `A11`, `A12`, `A13b`, `A14`, `A14b`, `A15`, `A16`; `A22`):
   - **Test fixture change:**
     - In `tests/fake-theme.ts`: export existing `FOREGROUNDS` and `BACKGROUNDS` constants without modifying their keys/values or `fakeTheme()`/`themeFor()`.
   - **Failing tests before code in `tests/reference-content.test.ts`:**
@@ -212,7 +212,7 @@ Each label `A<n>` that a task attaches to a new test names that test, whose titl
   - **Boundary cases:** empty `createRegistry()`, `OWN_EXTENSION` only, `model: undefined`, `model: ""`, `totals: undefined`, `totals` at `0` (`text === number`), `sampledAt: undefined`, `contextUsage: undefined`, `percent: null`, `69`/`70`/`89`/`90` thresholds, showing `notice` at `0` and `8_000` ms, `de-DE`/`en-US`/absent/unreadable/rejected/no-locale files, `256color`/`truecolor`/reordered `Theme`, configured `"de-DE"` override at 100 terminal rows, live re-render after host state change.
   - **Verification:** Run `node --test tests/reference-content.test.ts` and `node --test tests/jefferson.test.ts` and confirm the new `tests/reference-content.test.ts` tests fail at the content seam before implementation, the export pin and `A7`/`A15` fail while `reference-modifiers.ts` is missing, and `A22` fails at base with `every heading is drawn`.
 
-- [ ] 4.2 Write failing view tests and update `redgreen S4` (`tests/reference-view.test.ts`; `redgreen-derek.md` `redgreen S4`, `A1`, `A2`, `A4`, `A17`, `A17b`, `A18`; `A21`):
+- [x] 4.2 Write failing view tests and update `redgreen S4` (`tests/reference-view.test.ts`; `redgreen-derek.md` `redgreen S4`, `A1`, `A2`, `A4`, `A17`, `A17b`, `A18`; `A21`):
   - **Failing tests before code in `tests/reference-view.test.ts`:**
     - Keep imports confined to `./components/reference/` and `./fake-theme.ts` (matching `tests/reference-view.test.ts` boundaries).
     - Update `redgreen S4` (`:737`) expected menu bar string to `"v variables · i instruments · r rows · m modifiers"` and extend its mark-movement assertions to handle `"m"` (`accent` on `m modifiers`, `muted` on the other three).
@@ -242,7 +242,7 @@ Each label `A<n>` that a task attaches to a new test names that test, whose titl
   - **Boundary cases:** widths `120`, `94`, `90`, `76`, `74`, `61`/`60`/`59`, `41`/`40`/`39`, `28`/`27`, `tab`/`shift+tab`/`M`/`m`/`x` keys, `|inverse` escape boundaries.
   - **Verification:** Run `pnpm typecheck` and `node --test tests/reference-view.test.ts`; confirm failures on missing `SECTIONS.modifiers` and updated `redgreen S4`.
 
-- [ ] 4.3 Wire `"modifiers"` in `SectionKey` and `SECTIONS`, and build `remembered` from `SECTIONS` (`extensions/jefferson/components/reference/reference-lines.ts`, `extensions/jefferson/components/reference/reference-sections.ts`, `extensions/jefferson/components/reference/reference-view.ts`; `design.md` D1, D9; `redgreen-derek.md` `A1`, `A3`, `A17`):
+- [x] 4.3 Wire `"modifiers"` in `SectionKey` and `SECTIONS`, and build `remembered` from `SECTIONS` (`extensions/jefferson/components/reference/reference-lines.ts`, `extensions/jefferson/components/reference/reference-sections.ts`, `extensions/jefferson/components/reference/reference-view.ts`; `design.md` D1, D9; `redgreen-derek.md` `A1`, `A3`, `A17`):
   - **Production changes:**
     - In `extensions/jefferson/components/reference/reference-lines.ts:10`: update `SectionKey` to `"variables" | "instruments" | "rows" | "modifiers"`.
     - In `extensions/jefferson/components/reference/reference-sections.ts`:
@@ -255,7 +255,7 @@ Each label `A<n>` that a task attaches to a new test names that test, whose titl
     2. `pnpm typecheck` must add `TS2741` naming `modifiers` at `remembered`'s declaration in `reference-view.ts` (`:174` at base). That error is in addition to `reference-content.ts`'s `BUILDERS` error, which 4.4 closes.
     3. Restore D1's `Object.keys(SECTIONS)` record, and confirm that only the `reference-content.ts` error remains.
 
-- [ ] 4.4 Create `extensions/jefferson/reference-modifiers.ts` and wire `BUILDERS` (`extensions/jefferson/reference-content.ts`; `design.md` Module & File Placement, D2, D4, D5, D7, D8; `redgreen-derek.md` `A1`–`A18`, Gap #5):
+- [x] 4.4 Create `extensions/jefferson/reference-modifiers.ts` and wire `BUILDERS` (`extensions/jefferson/reference-content.ts`; `design.md` Module & File Placement, D2, D4, D5, D7, D8; `redgreen-derek.md` `A1`–`A18`, Gap #5):
   - **Production changes (boundary behavior & zero new logging):**
     - Create `extensions/jefferson/reference-modifiers.ts` exporting `modifiersPage: SectionBuilder`:
       - Imports: `OFFERED_OPTIONS` from `./components/instruments/instrument.ts`; `instrumentBindings` from `./components/instruments/instrument-binding.ts`; `import type { ReferenceHeading, ReferenceLine } from "./components/reference/reference-lines.ts"`; `MODIFIER_BAR_WIDTH`, `writeNumber` from `./components/reference/reference-sections.ts`; `foregroundCheck`, `listedModifiers`, `numberOf`, `plainText`, `type ModifierKind` from `./format.ts`; `import type { SectionBuilder } from "./reference-content.ts"` (add `ReferenceInputs` to the same type-only import if a private helper takes the inputs).
@@ -276,7 +276,7 @@ Each label `A<n>` that a task attaches to a new test names that test, whose titl
     - `import { readFileSync } from "node:fs";` turns `A15` red;
     - add `| "probe"` to `ModifierKind` in `extensions/jefferson/format.ts`: `pnpm typecheck` must fail with `TS2741` at both `GROUP_HEADINGS` and `EXAMPLE_VARIABLE` in `reference-modifiers.ts`.
 
-- [ ] 4.5 Verify Group 4 against the full suite:
+- [x] 4.5 Verify Group 4 against the full suite:
   - **Verification (Group 4 gate):** Run `pnpm typecheck` and full `pnpm test`; confirm `pnpm typecheck` is silent and every test passes (`A1`–`A18`, `A20`, `A21`, `A22`, `redgreen S4`, and all existing tests green).
 
 ## 5. Command description, host pin comment, and final automated gate

@@ -148,8 +148,42 @@ function rowsPlan(shared: number, facts: SectionFacts): readonly number[] {
   return [instrument, from + spare, draws, format];
 }
 
+/** Modifiers' column headers, in drawing order: never `Shows`, which no column here is (design D9). */
+const MODIFIERS_HEADERS = ["Written", "Example", "Meaning"] as const;
+
 /** The width Modifiers draws its live `$bar(contextPercent)` at, and its example column's floor (D8). */
 export const MODIFIER_BAR_WIDTH = 10;
+
+/** The narrowest the `Written` column is ever drawn, which is Instruments' own floor (design D9). */
+const WRITTEN_MIN = 12;
+
+/** `Example`'s floor: the bar's own columns and its gap, which also fits the header (design D9). */
+const EXAMPLE_FLOOR = MODIFIER_BAR_WIDTH + GAP;
+
+/** `Example`'s cap: the timed description's own width, plus the gap that follows it (design D9). */
+const EXAMPLE_TEXT = 24;
+const EXAMPLE_MAX = EXAMPLE_TEXT + GAP;
+
+/** `Meaning`'s cap, which every drafted meaning fits inside (design D9). */
+const MEANING_MAX = 40;
+
+/** The width left over from which `Meaning` shows beside `Example`: both floors together (D9). */
+const MODIFIERS_MEANING_FROM = EXAMPLE_FLOOR + MEANING_MIN;
+
+/**
+ * Modifiers' rule (design D9): the written text takes its longest line plus its gap and gives way
+ * last, `Meaning` gives way first, and `Example` next. Both caps are honoured, so a wide render
+ * leaves the spare columns to the frame. A zero is a column that gives way.
+ */
+function modifiersPlan(shared: number, facts: SectionFacts): readonly number[] {
+  const written = Math.min(shared, Math.max(WRITTEN_MIN, facts.widest + GAP));
+  const rest = shared - written;
+  if (rest >= MODIFIERS_MEANING_FROM) {
+    const example = Math.min(EXAMPLE_MAX, rest - MEANING_MIN);
+    return [written, example, Math.min(MEANING_MAX, rest - example)];
+  }
+  return [written, rest >= EXAMPLE_FLOOR ? Math.min(EXAMPLE_MAX, rest) : 0, 0];
+}
 
 /** Every section the reference draws, by the key the view holds. */
 export const SECTIONS: Readonly<Record<SectionKey, SectionSpec>> = {
@@ -173,5 +207,12 @@ export const SECTIONS: Readonly<Record<SectionKey, SectionSpec>> = {
     hasSources: false,
     headers: ROWS_HEADERS,
     plan: rowsPlan,
+  },
+  modifiers: {
+    letter: "m",
+    label: "modifiers",
+    hasSources: false,
+    headers: MODIFIERS_HEADERS,
+    plan: modifiersPlan,
   },
 };

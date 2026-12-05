@@ -171,11 +171,11 @@ function fitColumns(text: string, width: number, marker: string): string {
 export function createReferenceView(options: ReferenceViewOptions): ReferenceView {
   /** The section the next frame draws, and where each section was left (design D1, D10). */
   let open: SectionKey = "variables";
-  const remembered: Record<SectionKey, Remembered> = {
-    variables: { source: undefined, highlight: undefined },
-    instruments: { source: undefined, highlight: undefined },
-    rows: { source: undefined, highlight: undefined },
-  };
+  // One record entry per section, read off the record itself: a section added there is remembered
+  // here with no edit, which is what makes adding one four places and not five (design D1).
+  const remembered = Object.fromEntries(
+    (Object.keys(SECTIONS) as SectionKey[]).map(key => [key, { source: undefined, highlight: undefined }]),
+  ) as Record<SectionKey, Remembered>;
   let scroll = 0;
   /** What the hints row draws instead of the hints: a copy's outcome, until the next key. */
   let confirmation: { readonly text: string; readonly refusal: boolean } | undefined;

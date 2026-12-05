@@ -6,11 +6,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { createEventBus } from "@earendil-works/pi-coding-agent";
+import { createEventBus, Theme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 
 import {
-  adaptProvidedVariables, containVariable,
+  adaptProvidedVariables, containVariable, instrumentBindings,
 } from "../extensions/jefferson/components/instruments/instrument-binding.ts";
 import type { ReferenceContent, ReferenceLine } from "../extensions/jefferson/components/reference/reference-lines.ts";
 import { branchVariables } from "../extensions/jefferson/components/variables/branch.ts";
@@ -31,11 +31,15 @@ import {
 } from "../extensions/jefferson/components/variables/variable.ts";
 import type { ReadingsView } from "../extensions/jefferson/data/field-value.ts";
 import { createProviderFields } from "../extensions/jefferson/data/provider-fields.ts";
-import { DEFAULT_CELL_TEXT, FOUNDATIONAL_OPTIONS } from "../extensions/jefferson/components/instruments/instrument.ts";
-import { DRAWN_TEXT } from "../extensions/jefferson/components/reference/reference-sections.ts";
+import {
+  DEFAULT_CELL_TEXT, FOUNDATIONAL_OPTIONS, OFFERED_OPTIONS,
+} from "../extensions/jefferson/components/instruments/instrument.ts";
+import { DRAWN_TEXT, MODIFIER_BAR_WIDTH } from "../extensions/jefferson/components/reference/reference-sections.ts";
 import { INSTANT_NAMES, type Instants, type Readings } from "../extensions/jefferson/data/session-data-store.ts";
 import { createFaultLedger, type Fault } from "../extensions/jefferson/faults.ts";
-import { collapse, numberOf } from "../extensions/jefferson/format.ts";
+import {
+  collapse, foregroundCheck, listedModifiers, numberOf, parseFormat,
+} from "../extensions/jefferson/format.ts";
 import type { VariableDeclaration } from "../extensions/jefferson/instrument-contract.ts";
 import type { Configuration } from "../extensions/jefferson/configuration.ts";
 import { referenceContent, type ReferenceInputs } from "../extensions/jefferson/reference-content.ts";
@@ -43,7 +47,7 @@ import { createRegistry, writtenName, type Registry, type VariableSet } from "..
 import { createRegistrationListener } from "../extensions/jefferson/registration-listener.ts";
 import { SHIPPED } from "../extensions/jefferson/shipped.ts";
 import { readThroughSource } from "./configuration-source.ts";
-import { fakeTheme } from "./fake-theme.ts";
+import { BACKGROUNDS, FOREGROUNDS, fakeTheme, themeFor } from "./fake-theme.ts";
 
 /** An adapted provider set, as the listener adapts one at a registration (design D9). */
 function adapted(variables: Readonly<Record<string, VariableDeclaration>>) {
@@ -1100,4 +1104,347 @@ test("redgreen C1 homeRelative spells a path under home the way the path variabl
   const readings: Readings = { ...live, cwd: "/home/joel/projects", home: "/home/joel" };
   assert.equal(variable.forms?.relative?.(readings), "~/projects");
   assert.equal(variable.forms?.relative?.({ ...readings, home: undefined }), "/home/joel/projects");
+});
+
+// ---- The Modifiers section: five groups, live examples, and the running theme (design D2, D4–D8) --
+
+/**
+ * One frame's inputs for Modifiers: a real `Theme` rather than `fakeTheme()`, because `Colours` reads
+ * `theme.colors` and the fake carries none (design D7). The configuration defaults to a read that
+ * found no file, as `inputsOf` does.
+ */
+function modifiersInputs(
+  sample: Readings,
+  registry: Registry,
+  configuration: Configuration = readThroughSource(undefined).configuration,
+  theme: Theme = themeFor("truecolor"),
+): ReferenceInputs {
+  return { sample, registry, configuration, theme, record: () => {} };
+}
+
+/** The sample the number examples read: four counts summing to 125,000, which `|group` separates. */
+const numbered: Readings = {
+  ...live,
+  totals: { input: 100_000, output: 20_000, cacheRead: 5_000, cacheWrite: 0, cost: 0.5 },
+};
+
+/** Modifiers' page for one frame, built from the sample, registry, read and theme a case decides. */
+function modifiersPage(
+  sample: Readings = numbered,
+  registry: Registry = registryOf(...own),
+  configuration?: Configuration,
+  theme?: Theme,
+): ReferenceContent {
+  return referenceContent(modifiersInputs(sample, registry, configuration, theme), "modifiers", undefined);
+}
+
+/** The lines under each heading, in drawing order, keyed by the heading's own text. */
+function groupLines(content: ReferenceContent): Map<string, ReferenceLine[]> {
+  const groups = new Map<string, ReferenceLine[]>();
+  let heading: string | undefined;
+  for (const entry of content.tab.lines) {
+    if (entry.kind === "heading") {
+      heading = entry.text;
+      groups.set(heading, []);
+      continue;
+    }
+    if (heading !== undefined) groups.get(heading)!.push(entry);
+  }
+  return groups;
+}
+
+/** One line by the text it copies, which is its identity and its written column too. */
+function lineNamed(content: ReferenceContent, written: string): ReferenceLine {
+  const found = drawn(content).find(line => line.name === written);
+  assert.ok(found, `no line named ${written} in ${JSON.stringify(drawn(content).map(line => line.name))}`);
+  return found;
+}
+
+/** The 20 meanings design D3 gives the table, in table order: the oracle the section draws. */
+const MEANINGS: ReadonlyArray<readonly [string, string]> = [
+  ["bold", "Adds the bold text attribute"],
+  ["dim", "Adds the dim (faint) attribute"],
+  ["italic", "Adds the italic text attribute"],
+  ["underline", "Adds the underline attribute"],
+  ["inverse", "Swaps foreground and background"],
+  ["strikethrough", "Adds the strikethrough attribute"],
+  ["capitalize", "Upper-cases the first character only"],
+  ["upper", "Upper-cases the whole value"],
+  ["lower", "Lower-cases the whole value"],
+  ["group", "Adds locale separators to a number"],
+  ["compact", "Short compact form of a number"],
+  ["long", "Long word form of a number"],
+  ["currency", "Formats US dollars in the locale"],
+  ["percent", "Formats a 0–100 number as %"],
+  ["bytes", "Formats bytes on a base-1000 scale"],
+  ["duration", "Formats seconds into d, h, m, s"],
+  ["round", "Rounds a number to nearest whole"],
+  ["decimal", "Fixes a number to two decimals"],
+  ["sign", "Shows + or - on a non-zero number"],
+  ["accounting", "Locale accounting form on a number"],
+];
+
+test("redgreen M5 Modifiers draws five headings, and its three modifier groups in the table's order", () => {
+  // The groups come from `format.ts`'s one table through its projection, so a modifier added there
+  // appears here with no builder edit; the oracle is design D3's table, written out rather than read
+  // back from the code (design D3; spec "Five groups in order", "The three modifier groups").
+  const content = modifiersPage();
+  assert.deepEqual(headings(content), ["String", "Text attributes", "Number", "Colours", "Visuals"]);
+  const groups = groupLines(content);
+  const kinds = { String: "string", "Text attributes": "attribute", Number: "number" } as const;
+  const drawnNames: string[] = [];
+  for (const [heading, kind] of Object.entries(kinds)) {
+    const expected = listedModifiers().filter(one => one.kind === kind);
+    const lines = groups.get(heading)!;
+    assert.deepEqual(lines.map(line => line.name), expected.map(one => `|${one.name}`),
+      `${heading} lists the table's members of its kind, in table order`);
+    for (const line of lines) {
+      assert.equal(line.id, line.name, `${line.name}'s identity is the text it copies`);
+      assert.equal(line.shownName, line.name, "and the confirmation draws the same text");
+      assert.equal(line.texts[0], line.name, "the written column is that text");
+      drawnNames.push(line.name.slice(1));
+    }
+  }
+  assert.deepEqual([...drawnNames].sort(), MEANINGS.map(([name]) => name).sort(),
+    "the table's twenty names, and no other");
+  assert.deepEqual(
+    [...groups.get("String")!, ...groups.get("Text attributes")!, ...groups.get("Number")!]
+      .map(line => [line.name.slice(1), line.texts[2]] as const)
+      .sort(),
+    [...MEANINGS].sort(),
+    "every line carries its modifier's own meaning",
+  );
+  // Nothing of the table's payload reaches a line: no predicate, no `mutate`, no `fills`.
+  for (const line of drawn(content)) assert.equal(line.texts.length, 3, `${line.name} has three columns`);
+});
+
+test("redgreen M8 a modifier's example is the format language's own output over a Jefferson variable", () => {
+  // Each example is `|<name>` applied through the format language to `$model` or `$totalTokens`, so
+  // the column shows what a format would draw rather than a hand-applied modifier (design D4, D5).
+  const read = readThroughSource({ locale: "en-US" });
+  const content = modifiersPage(numbered, registryOf(...own), read.configuration);
+  assert.equal(lineNamed(content, "|capitalize").texts[1], "Claude-opus-4");
+  assert.equal(lineNamed(content, "|upper").texts[1], "CLAUDE-OPUS-4");
+  assert.equal(lineNamed(content, "|lower").texts[1], "claude-opus-4");
+  assert.equal(lineNamed(content, "|group").texts[1], "125,000");
+  assert.equal(lineNamed(content, "|percent").texts[1], "125000%");
+  // An attribute's example is the theme's own styling of the model id, and nothing else.
+  const theme = themeFor("truecolor");
+  for (const one of listedModifiers().filter(entry => entry.kind === "attribute")) {
+    assert.equal(lineNamed(content, `|${one.name}`).texts[1],
+      theme.style("claude-opus-4", { [one.name]: true }), `|${one.name}`);
+  }
+  // No example writes a background code or a full reset: the selection stays open across every span
+  // the row draws (design D2; spec "Highlighting a styled example").
+  for (const line of drawn(content)) {
+    assert.equal(/\x1b\[(0|4[89])[;m]/.test(line.texts.join("")), false, `${line.name}: ${JSON.stringify(line.texts)}`);
+  }
+});
+
+test("redgreen M9 no provider variable, and nothing registered, still draw every example", () => {
+  // The examples read Jefferson's own variables, so a session with no extension registered draws
+  // them all; and a registry holding nothing at all draws empty examples without throwing, because
+  // the builder asks the registry before it parses (design D4; specs "No provider variable",
+  // "Nothing has registered").
+  const alone = modifiersPage(numbered, registryOf(...own));
+  assert.equal(lineNamed(alone, "|upper").texts[1], "CLAUDE-OPUS-4");
+  assert.equal(lineNamed(alone, "|group").texts[1], "125,000");
+  assert.notEqual(lineNamed(alone, "|accent").texts[1], "", "a colour's example draws too");
+  assert.notEqual(lineNamed(alone, "$bar(contextPercent)").texts[1], "", "and the bar fills");
+
+  const empty = modifiersPage(numbered, createRegistry());
+  assert.deepEqual(headings(empty), ["String", "Text attributes", "Number", "Colours", "Visuals"],
+    "every group is still drawn");
+  for (const line of drawn(empty)) {
+    if (line.name.startsWith("$timed")) continue;
+    assert.equal(line.texts[1], "", `${line.name}'s example is empty`);
+  }
+  // The static visual keeps its constant description and meaning, and the statement names the
+  // variables it would have read.
+  assert.equal(lineNamed(empty, "$timed(notice, 8)").texts[1], "shows 8s, then hides");
+  assert.equal(lineNamed(empty, "$timed(notice, 8)").texts[2], "Shows after each change");
+  assert.equal(empty.tab.lead, "Examples: $totalTokens · $model");
+});
+
+test("redgreen M10 an example variable with no value leaves its own group empty and the rest drawing", () => {
+  // A live sample whose model is unknown draws the string, attribute and colour examples empty while
+  // the number group still reads its own variable; the reverse leaves the number group empty and the
+  // model's groups drawing (design D4; spec "An example variable with no value").
+  const noModel: Readings = { ...numbered, model: undefined };
+  const withoutModel = modifiersPage(noModel);
+  const groups = groupLines(withoutModel);
+  for (const heading of ["String", "Text attributes", "Colours"]) {
+    for (const line of groups.get(heading)!) assert.equal(line.texts[1], "", `${heading}: ${line.name}`);
+  }
+  assert.equal(lineNamed(withoutModel, "|group").texts[1], "125,000", "the number group reads its own variable");
+  assert.equal(withoutModel.tab.lead, "Examples: $totalTokens: 125k (125000) · $model");
+
+  const noTotals: Readings = { ...numbered, totals: undefined };
+  const withoutTotals = modifiersPage(noTotals);
+  for (const line of groupLines(withoutTotals).get("Number")!) assert.equal(line.texts[1], "", line.name);
+  assert.equal(lineNamed(withoutTotals, "|upper").texts[1], "CLAUDE-OPUS-4", "the model's groups still draw");
+  assert.equal(withoutTotals.tab.lead, "Examples: $totalTokens · $model: claude-opus-4");
+});
+
+test("redgreen M11 the statement row names each group's variable once, with its unmodified text", () => {
+  // The number reaches the page only on this row, so the row writes `$totalTokens` first and the
+  // model second: a clip at the row's right edge takes the end of the model id (design D5).
+  const live = modifiersPage(numbered);
+  assert.equal(live.tab.sentence, undefined, "one statement row, and it is the tab strip's");
+  assert.equal(live.tab.lead, "Examples: $totalTokens: 125k (125000) · $model: claude-opus-4");
+  assert.ok(live.tab.lead!.indexOf("$totalTokens") < live.tab.lead!.indexOf("$model"), "the number comes first");
+  // A number whose own writing is its text carries no parenthetical, so the row stays short.
+  const zero = modifiersPage({ ...numbered, totals: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 } });
+  assert.equal(zero.tab.lead, "Examples: $totalTokens: 0 · $model: claude-opus-4");
+  // A variable with no text is named alone, and no number is read for it.
+  const blank = modifiersPage({ ...numbered, model: "", totals: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 } });
+  assert.equal(blank.tab.lead, "Examples: $totalTokens: 0 · $model");
+  // Nothing registered: both are named, and neither is read.
+  assert.equal(modifiersPage(numbered, createRegistry()).tab.lead, "Examples: $totalTokens · $model");
+});
+
+test("redgreen M12 with no live sample Modifiers reads no example and draws everything else", () => {
+  // A released store reads nothing: every live example is empty, the statement names only the
+  // variables, and the groups, meanings, colour names, timed description and copy texts draw as they
+  // do with a sample (design D4, D8; spec "No live sample").
+  const released: Readings = {
+    ...numbered, sampledAt: undefined, totals: undefined, contextUsage: undefined, model: undefined,
+  };
+  const content = modifiersPage(released);
+  assert.equal(content.tab.lead, "Examples: $totalTokens · $model");
+  for (const line of drawn(content)) {
+    if (line.name.startsWith("$timed")) continue;
+    assert.equal(line.texts[1], "", `${line.name}'s example is empty`);
+  }
+  const alive = modifiersPage(numbered);
+  assert.deepEqual(headings(content), headings(alive));
+  assert.deepEqual(
+    drawn(content).map(line => [line.id, line.name, line.shownName, line.texts[0], line.texts[2]]),
+    drawn(alive).map(line => [line.id, line.name, line.shownName, line.texts[0], line.texts[2]]),
+    "every copy text, written column and meaning is the live frame's",
+  );
+});
+
+test("redgreen M13b the number examples format in the configuration's locale, as a placed instrument does", () => {
+  // The examples bind through the same `instrumentBindings` a placed instrument does, so the check is
+  // parity with a placed `$totalTokens|<name>` rather than a pinned ICU string: `de-DE` and `en-US`
+  // are compared against their own bindings, and the three states that bind no locale against a
+  // binding built with none (design D4, D6; `tests/fixtures/machine-locale.ts` C10).
+  const registry = registryOf(...own);
+  const theme = themeFor("truecolor");
+  const check = foregroundCheck(theme);
+  const placed = (name: string, locale: string | undefined): string => {
+    const bind = instrumentBindings(check, key => registry.variable(key), () => {}, new Map(), locale);
+    return bind({ name: `probe-${name}`, defaultFormat: `$totalTokens|${name}`, options: OFFERED_OPTIONS })
+      .drawn(numbered, 0, theme).text;
+  };
+  const numberLines = (configuration: Configuration): ReferenceLine[] =>
+    groupLines(modifiersPage(numbered, registry, configuration)).get("Number")!;
+  const german = readThroughSource({ locale: "de-DE" });
+  const american = readThroughSource({ locale: "en-US" });
+  const absent = readThroughSource(undefined);
+  const unreadable = readThroughSource("{");
+  const rejected = readThroughSource({ locale: "de-DE", rowGap: 99 });
+  assert.deepEqual([german, american, absent, unreadable, rejected].map(read => read.configuration.file.kind),
+    ["accepted", "accepted", "none", "unreadable", "rejected"], "the five reads the cases compare");
+  assert.equal(numberLines(german.configuration).length, 11, "all eleven number modifiers are compared");
+  for (const line of numberLines(german.configuration)) {
+    assert.equal(line.texts[1], placed(line.name.slice(1), "de-DE"), `${line.name} in de-DE`);
+  }
+  for (const line of numberLines(american.configuration)) {
+    assert.equal(line.texts[1], placed(line.name.slice(1), "en-US"), `${line.name} in en-US`);
+  }
+  // The differential is not vacuous: the two locales write the grouped number differently.
+  assert.equal(lineNamed(modifiersPage(numbered, registry, german.configuration), "|group").texts[1], "125.000");
+  assert.equal(lineNamed(modifiersPage(numbered, registry, american.configuration), "|group").texts[1], "125,000");
+  // No file, an unreadable file and a rejected file that wrote a valid tag all bind with no locale,
+  // which is the platform's default.
+  for (const read of [absent, unreadable, rejected]) {
+    for (const line of numberLines(read.configuration)) {
+      assert.equal(line.texts[1], placed(line.name.slice(1), undefined), `${line.name} with no locale`);
+    }
+  }
+});
+
+test("redgreen M14 Colours lists the running theme's foreground names, minus the table's", () => {
+  // The group is the theme's own answer, filtered the way the parse filters it and sorted by code
+  // unit, so no list of pi's names lives in the builder and no theme's enumeration order shows
+  // (design D7; specs "Foreground colours without modifier collisions", "Colours matches parsed theme
+  // foreground modifiers").
+  const theme = themeFor("truecolor");
+  const modifierNames = new Set(listedModifiers().map(one => one.name));
+  const expected = Object.keys(FOREGROUNDS).filter(name => !modifierNames.has(name)).sort();
+  const lines = groupLines(modifiersPage(numbered, registryOf(...own), undefined, theme)).get("Colours")!;
+  assert.deepEqual(lines.map(line => line.name), expected.map(name => `|${name}`));
+  assert.equal(lines.length, 48, "49 foreground tokens less `dim`, which stays under Text attributes");
+  // The same set the parse resolves as a colour, key by key: the filter is the language's own rule.
+  const lookup = (name: string) => registryOf(...own).variable(name);
+  const check = foregroundCheck(theme);
+  const parsed = Object.keys(theme.colors).filter(key => check(key)).filter(key => {
+    const segments = parseFormat(lookup, `$model|${key}`, check).segments;
+    return segments.some(segment => "colour" in segment && segment.colour === key);
+  });
+  assert.deepEqual(parsed.sort(), expected, "every foreground key the parse resolves as a colour, and no other");
+  // A colour's name and its example both carry that colour, and the meaning is blank.
+  const accent = lineNamed(modifiersPage(numbered, registryOf(...own), undefined, theme), "|accent");
+  assert.equal(accent.texts[0], theme.style("|accent", { fg: "accent" }));
+  assert.equal(accent.texts[1], theme.style("claude-opus-4", { fg: "accent" }));
+  assert.equal(accent.texts[2], "", "a colour carries no meaning of its own");
+  assert.equal(lines.some(line => line.name === "|selectedBg"), false, "no background token is listed");
+  assert.equal(lines.filter(line => line.name === "|dim").length, 0, "`dim` is listed once, as an attribute");
+  assert.equal(drawn(modifiersPage(numbered, registryOf(...own), undefined, theme))
+    .filter(line => line.name === "|dim").length, 1);
+});
+
+test("redgreen M14b two themes that enumerate their keys differently draw one order", () => {
+  // pi appends terminal-default tokens after concrete ones, so a theme overriding `accent` with `""`
+  // enumerates it last: the sort, not the enumeration, is what the group draws (design D7).
+  const themeA = themeFor("truecolor");
+  const themeB = new Theme({ ...FOREGROUNDS, accent: "" }, BACKGROUNDS, "truecolor");
+  assert.notDeepEqual(Object.keys(themeA.colors), Object.keys(themeB.colors),
+    "the two themes enumerate differently, so the equality below cannot pass vacuously");
+  const coloursOf = (theme: Theme): string[] =>
+    groupLines(modifiersPage(numbered, registryOf(...own), undefined, theme)).get("Colours")!.map(line => line.name);
+  assert.deepEqual(coloursOf(themeB), coloursOf(themeA));
+});
+
+test("redgreen M16 Visuals draws a live bar at one fixed width and describes the timed piece", () => {
+  // `$bar(contextPercent)` is the placed instrument's own draw at the design's bar width, so the
+  // thresholds and the empty track come from the one rule; `$timed(notice, 8)` is built from
+  // constants and never bound or resolved (design D8).
+  assert.equal(MODIFIER_BAR_WIDTH, 10, "the design's one bar width");
+  const registry = registryOf(...own);
+  const theme = themeFor("truecolor");
+  const placedBar = (sample: Readings): string => {
+    const bind = instrumentBindings(foregroundCheck(theme), name => registry.variable(name), () => {}, new Map());
+    return bind({ name: "probe-bar", defaultFormat: "$bar(contextPercent)", options: OFFERED_OPTIONS })
+      .drawn(sample, MODIFIER_BAR_WIDTH, theme).text;
+  };
+  const usage = (percent: number | null): Readings => ({ ...numbered, contextUsage: { tokens: 1, percent, contextWindow: 200_000 } });
+  for (const sample of [usage(43.2), usage(69), usage(70), usage(89), usage(90), { ...numbered, contextUsage: undefined }]) {
+    const line = lineNamed(modifiersPage(sample), "$bar(contextPercent)");
+    assert.equal(line.texts[1], placedBar(sample), JSON.stringify(sample.contextUsage));
+    assert.equal(line.texts[2], "Fills to the number's share");
+  }
+  // A compacted session reports no percentage: the bar draws the dim empty track a placed one does.
+  const empty = lineNamed(modifiersPage(usage(null)), "$bar(contextPercent)");
+  assert.equal(empty.texts[1], "\x1b[2m░░░░░░░░░░\x1b[22m");
+  assert.equal(empty.texts[1], placedBar(usage(null)));
+  // The timed line is a description: its written text, description and meaning are the same before a
+  // notice arrives and eight seconds after one does, because nothing resolves it.
+  const showing: Readings = { ...numbered, notice: { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" } } };
+  const before = lineNamed(modifiersPage(showing), "$timed(notice, 8)");
+  const after = lineNamed(modifiersPage({
+    ...showing, sampledAt: 8_000, instants: { ...showing.instants, notice: 0 },
+  }), "$timed(notice, 8)");
+  assert.deepEqual(after, before, "the same line eight seconds later");
+  assert.equal(before.name, "$timed(notice, 8)");
+  assert.equal(before.texts[0], "$timed(notice, 8)");
+  assert.equal(before.texts[1], "shows 8s, then hides");
+  assert.equal(before.texts[2], "Shows after each change");
+  // Both visual formats are valid: the parser accepts each with no error.
+  const lookup = (name: string) => registry.variable(name);
+  for (const format of ["$bar(contextPercent)", "$timed(notice, 8)"]) {
+    assert.doesNotThrow(() => parseFormat(lookup, format, foregroundCheck(theme)), format);
+  }
 });

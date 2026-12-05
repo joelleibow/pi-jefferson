@@ -7,7 +7,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { createReferenceView } from "../extensions/jefferson/components/reference/reference-view.ts";
-import type { ReferenceContent, SectionKey } from "../extensions/jefferson/components/reference/reference-lines.ts";
+import type {
+  ReferenceContent, ReferenceLine, SectionKey,
+} from "../extensions/jefferson/components/reference/reference-lines.ts";
 import { GAP, SECTIONS } from "../extensions/jefferson/components/reference/reference-sections.ts";
 import { themeFor } from "./fake-theme.ts";
 
@@ -734,9 +736,12 @@ test("redgreen S4 the menu bar reads the sections with their letters, the open o
   const rendered = view.render(76);
   const menuRow = rendered.find(line => visible(line).includes("i instruments"));
   assert.ok(menuRow !== undefined, "the menu bar is drawn");
-  assert.equal(visible(menuRow).slice(2, -2).trimEnd(), "v variables · i instruments · r rows");
+  assert.equal(visible(menuRow).slice(2, -2).trimEnd(), "v variables · i instruments · r rows · m modifiers");
   assert.ok(menuRow.includes(`${theme.getFgAnsi("accent")}v variables`), "the open section wears the accent");
   assert.ok(menuRow.includes(`${theme.getFgAnsi("muted")}i instruments`), "and the rest are muted");
+  for (const label of ["r rows", "m modifiers"]) {
+    assert.ok(menuRow.includes(`${theme.getFgAnsi("muted")}${label}`), `${label} is muted too`);
+  }
   const artAt = rendered.findIndex(line => /[█▀▄]/.test(visible(line)));
   const menuAt = rendered.indexOf(menuRow);
   const tabsAt = rendered.findIndex(line => visible(line).includes("Jefferson"));
@@ -752,6 +757,13 @@ test("redgreen S4 the menu bar reads the sections with their letters, the open o
   const rows = view.render(76).find(line => visible(line).includes("r rows"));
   assert.ok(rows !== undefined);
   assert.ok(rows.includes(`${theme.getFgAnsi("accent")}r rows`), "and then Rows");
+  view.handleInput("m");
+  const modifiers = view.render(76).find(line => visible(line).includes("m modifiers"));
+  assert.ok(modifiers !== undefined);
+  assert.ok(modifiers.includes(`${theme.getFgAnsi("accent")}m modifiers`), "and then Modifiers");
+  for (const label of ["v variables", "i instruments", "r rows"]) {
+    assert.ok(modifiers.includes(`${theme.getFgAnsi("muted")}${label}`), `${label} is no longer marked`);
+  }
 });
 
 test("redgreen S5 pressing i opens Instruments, i again changes nothing, and I does nothing", () => {
@@ -1454,4 +1466,324 @@ test("V39 a copy that settles while open requests exactly one frame", async () =
     assert.equal(repaints, 2, "each settled copy asks for its own frame");
     repaints = 1;
   }
+});
+
+// ---- Modifiers in the view: one page, its plan, its keys and its styling (design D1, D2, D9) -----
+
+/** The theme the Modifiers cases style their examples with, so a span is the theme's own bytes. */
+const modifiersTheme = themeFor("truecolor");
+
+/**
+ * One hand-built Modifiers tab, so a case reads the frame rather than the builder: five headings and
+ * the eleven lines a case needs, with `id`, `name` and `shownName` all the written text (design D4).
+ */
+function modifiersContent(example = "claude-opus-4"): ReferenceContent {
+  const line = (written: string, exampleText: string, meaning: string): ReferenceLine => ({
+    kind: "line", id: written, name: written, shownName: written, texts: [written, exampleText, meaning],
+  });
+  const attribute = (name: "bold" | "dim" | "italic" | "underline" | "inverse" | "strikethrough"): ReferenceLine =>
+    line(`|${name}`, modifiersTheme.style(example, { [name]: true }), `Adds the ${name} attribute`);
+  return {
+    sources: [],
+    tab: {
+      source: undefined, label: undefined, sentence: undefined, lead: "Examples: $totalTokens · $model",
+      lines: [
+        { kind: "heading", text: "String" },
+        line("|capitalize", "Claude-opus-4", "Upper-cases the first character only"),
+        { kind: "heading", text: "Text attributes" },
+        attribute("bold"),
+        attribute("dim"),
+        attribute("italic"),
+        attribute("underline"),
+        attribute("inverse"),
+        attribute("strikethrough"),
+        { kind: "heading", text: "Number" },
+        line("|group", "125,000", "Adds locale separators to a number"),
+        { kind: "heading", text: "Colours" },
+        line("|accent", modifiersTheme.style(example, { fg: "accent" }), ""),
+        { kind: "heading", text: "Visuals" },
+        line("$bar(contextPercent)", "████░░░░░░", "Fills to the number's share"),
+        line("$timed(notice, 8)", "shows 8s, then hides", "Shows after each change"),
+      ],
+    },
+  };
+}
+
+/** The content function the Modifiers cases read: each section's own table, and Modifiers' page. */
+function sectionContent(section: SectionKey): ReferenceContent {
+  if (section === "instruments") return instrumentsContent(["model"]);
+  if (section === "rows") return rowsContent();
+  if (section === "modifiers") return modifiersContent();
+  return probeContent({ name: "$model" });
+}
+
+/** Modifiers' eleven selectable lines, in drawing order, as the written column spells them. */
+const modifierLines: readonly string[] = [
+  "|capitalize", "|bold", "|dim", "|italic", "|underline", "|inverse", "|strikethrough",
+  "|group", "|accent", "$bar(contextPercent)", "$timed(notice, 8)",
+];
+
+/** The written text of the row the frame marks, matched against the lines a case knows. */
+function markedLine(rendered: readonly string[], known: readonly string[]): string | undefined {
+  const row = rendered.find(line => visible(line).includes("→ "));
+  if (row === undefined) return undefined;
+  const text = visible(row).slice(2, -2).trimStart().replace(/^→ /, "");
+  return known.find(one => text.startsWith(`${one} `));
+}
+
+/** The rendered frame with the highlight walked onto `written`, so a case reads that line. */
+function walkTo(view: ReturnType<typeof viewAt>, written: string, width = 76): string[] {
+  let rendered = view.render(width);
+  for (let step = 0; step < 40 && markedLine(rendered, [written]) === undefined; step++) {
+    view.handleInput("j");
+    rendered = view.render(width);
+  }
+  assert.equal(markedLine(rendered, [written]), written, `the highlight reached ${written}`);
+  return rendered;
+}
+
+/** The row a written text starts, as the frame drew it. */
+function rowOf(rendered: readonly string[], written: string): string {
+  const row = rendered.find(line => visible(line).slice(2, -2).trimStart().replace(/^→ /, "").startsWith(`${written} `));
+  assert.ok(row !== undefined, `no row for ${written} in ${JSON.stringify(rendered.map(visible))}`);
+  return row;
+}
+
+test("redgreen M1 m opens Modifiers, whose three columns sit under a four-section menu bar", () => {
+  // The section is one entry in the record and one builder: its letter, its label, no sources, and
+  // its three headers, none of them `Shows` (design D1, D9; specs "A section is chosen by a letter
+  // key", "The header shows the sections with their letters", "One table's header").
+  assert.equal(SECTIONS.modifiers.letter, "m");
+  assert.equal(SECTIONS.modifiers.label, "modifiers");
+  assert.equal(SECTIONS.modifiers.hasSources, false, "Modifiers is one page with no tabs");
+  assert.deepEqual(SECTIONS.modifiers.headers, ["Written", "Example", "Meaning"]);
+  const view = viewAt({ rows: 12, content: sectionContent });
+  assert.equal(visible(view.render(76)[4]!).includes("Variable"), true, "the overlay opens on Variables");
+  view.handleInput("i");
+  assert.equal(visible(view.render(76)[4]!).includes("Instrument"), true, "i draws Instruments' header");
+  assert.equal(visible(view.render(76)[4]!).includes("Variable"), false, "and Variables' table is gone");
+  view.handleInput("r");
+  assert.equal(visible(view.render(76)[4]!).includes("Draws"), true, "r draws Rows' header");
+  view.handleInput("m");
+  const rendered = view.render(76);
+  const header = rendered.find(line => visible(line).includes("Written"));
+  assert.ok(header !== undefined, "the Modifiers header row is drawn");
+  for (const name of ["Written", "Example", "Meaning"]) {
+    assert.equal(visible(header).split(name).length - 1, 1, `${name} appears once`);
+  }
+  assert.equal(visible(header).includes("Shows"), false, "and no column is headed Shows");
+  assert.equal(marked(rendered), "|capitalize", "the first selectable line is highlighted");
+  // The menu bar lists all four sections with their letters, and marks the one in view.
+  const menu = rendered.find(line => visible(line).includes("m modifiers"));
+  assert.ok(menu !== undefined, "the menu bar is drawn");
+  assert.equal(visible(menu).slice(2, -2).trimEnd(), "v variables · i instruments · r rows · m modifiers");
+  assert.ok(menu.includes(`${modifiersTheme.getFgAnsi("accent")}m modifiers`), "Modifiers wears the accent");
+});
+
+test("redgreen M2 Modifiers is one page: no tab keys, no letter of its own, and every heading skipped", () => {
+  // `tab`, `shift+tab`, `m` when open, `M` and a letter no section takes all change nothing, the
+  // hints name no source key, and a move steps over every heading (design D1; specs "The tab keys in
+  // Modifiers", "Headings are skipped", "The hints in Modifiers").
+  const view = viewAt({ rows: 30, content: sectionContent });
+  view.render(76);
+  view.handleInput("m");
+  const before = view.render(76);
+  for (const key of ["\t", "\u001b[Z", "m", "M", "x"]) {
+    view.handleInput(key);
+    assert.deepEqual(view.render(76), before, `${JSON.stringify(key)} changes nothing`);
+  }
+  assert.equal(hintRow(before).trimEnd(), "esc close · j k arrows move · enter copy",
+    "the hints name no key that does nothing here");
+  // Rows' hints are the same row, so the source key is absent there too.
+  view.handleInput("r");
+  assert.equal(hintRow(view.render(76)).trimEnd(), "esc close · j k arrows move · enter copy");
+  view.handleInput("m");
+  view.render(76);
+  // Walking forward visits every line and no heading, across all five group boundaries.
+  const visited: string[] = [];
+  for (let step = 0; step < 11; step++) {
+    visited.push(markedLine(view.render(76), modifierLines)!);
+    view.handleInput("j");
+  }
+  assert.deepEqual(visited, modifierLines);
+  for (const heading of ["String", "Text attributes", "Number", "Colours", "Visuals"]) {
+    assert.equal(visited.includes(heading), false, `${heading} is skipped`);
+  }
+  // And walking back crosses the same headings the other way.
+  const back: string[] = [];
+  for (let step = 0; step < 5; step++) {
+    view.handleInput("k");
+    back.push(markedLine(view.render(76), modifierLines)!);
+  }
+  // Eleven moves wrap back to the first line, so the walk back starts at the last.
+  assert.deepEqual(back, ["$timed(notice, 8)", "$bar(contextPercent)", "|accent", "|group", "|strikethrough"]);
+});
+
+test("redgreen M21 Modifiers remembers the line it was left on, and a switch resets the offset", () => {
+  // The section's own record holds its highlight, so leaving and coming back restores it, and the
+  // scroll offset is the frame's alone (design D1, D10).
+  const view = viewAt({ rows: 12, content: sectionContent });
+  view.render(76);
+  view.handleInput("m");
+  view.render(76);
+  view.handleInput("j");
+  view.handleInput("j");
+  assert.equal(marked(view.render(76)), "|dim", "the highlight moved inside Modifiers");
+  view.handleInput("v");
+  view.render(76);
+  view.handleInput("m");
+  assert.equal(marked(view.render(76)), "|dim", "Modifiers is left on the line it was left on");
+  // A remembered identity that the next frame no longer draws falls back to the first line.
+  const shrinking = viewAt({ rows: 12, content: (section) => section === "modifiers"
+    ? { sources: [], tab: { ...modifiersContent().tab, lines: modifiersContent().tab.lines.slice(0, 2) } }
+    : probeContent({ name: "$model" }) });
+  shrinking.render(76);
+  shrinking.handleInput("m");
+  shrinking.render(76);
+  shrinking.handleInput("j");
+  shrinking.handleInput("j");
+  assert.equal(marked(shrinking.render(76)), "|capitalize", "the first line of what is drawn");
+});
+
+test("redgreen M4 a styled example keeps the selection open, and inverse swaps the pair in its span", () => {
+  // Every example span is the theme's own styling of the example and nothing more, so it writes no
+  // background code and no full reset; on the highlighted row every reset reopens the selection, and
+  // `inverse` keeps `selectedBg` in force across the marker, the pads and the neighbouring columns
+  // (design D2; spec "Highlighting a styled example").
+  const view = viewAt({ rows: 30, content: sectionContent });
+  view.render(76);
+  view.handleInput("m");
+  const selection = `${modifiersTheme.getFgAnsi("text")}${modifiersTheme.getBgAnsi("selectedBg")}`;
+  const spans: ReadonlyArray<readonly [string, string]> = [
+    ["|bold", modifiersTheme.style("claude-opus-4", { bold: true })],
+    ["|dim", modifiersTheme.style("claude-opus-4", { dim: true })],
+    ["|italic", modifiersTheme.style("claude-opus-4", { italic: true })],
+    ["|underline", modifiersTheme.style("claude-opus-4", { underline: true })],
+    ["|inverse", modifiersTheme.style("claude-opus-4", { inverse: true })],
+    ["|strikethrough", modifiersTheme.style("claude-opus-4", { strikethrough: true })],
+    ["|accent", modifiersTheme.style("claude-opus-4", { fg: "accent" })],
+  ];
+  for (const [written, span] of spans) {
+    const rendered = walkTo(view, written);
+    const row = rowOf(rendered, written);
+    // The span is the theme's own bytes: no background code, no full reset, nothing added.
+    assert.equal(/\x1b\[(0|4[89])[;m]/.test(span), false, `${written}: the theme writes no background or reset`);
+    assert.ok(row.includes(span), `${written}: the example is that span`);
+    // Every reset inside the row is followed by the selection again, so no column loses it.
+    for (const match of row.matchAll(/\x1b\[0m/g)) {
+      assert.equal(row.slice(match.index! + 4, match.index! + 4 + selection.length), selection,
+        `${written}: the reset at ${match.index} reopens the selection`);
+    }
+    // Every visible cell of the row is drawn on the selection's background.
+    const cells = cellsOf(row).slice(2, -2);
+    for (const cell of cells) {
+      assert.equal(cell.bg, modifiersTheme.getBgAnsi("selectedBg").slice(2, -1), `${written}: ${JSON.stringify(cell.char)}`);
+    }
+  }
+  // `inverse` writes the pair's own codes inside its span, which is what swaps them visually.
+  const inverse = modifiersTheme.style("claude-opus-4", { inverse: true });
+  assert.ok(inverse.includes("\x1b[7m") && inverse.includes("\x1b[27m"), "inverse opens and closes in its span");
+  assert.ok(rowOf(walkTo(view, "|inverse"), "|inverse").includes(inverse));
+});
+
+test("redgreen M17 Modifiers' width table, and the two columns that give way", () => {
+  // D9's own arithmetic, read off the plan: the meaning column drops first at 59, the example column
+  // next at 39, and the written column clips below 28 (design D9; specs "The width where the meaning
+  // column drops" and its three siblings).
+  // `6` is the frame's four columns plus the gutter's two, which this file cannot import.
+  const plan = (render: number): readonly number[] => SECTIONS.modifiers.plan(render - 6, { widest: 20 });
+  assert.deepEqual(plan(120), [22, 26, 40]);
+  assert.deepEqual(plan(94), [22, 26, 40]);
+  assert.deepEqual(plan(90), [22, 26, 36]);
+  assert.deepEqual(plan(76), [22, 26, 22]);
+  assert.deepEqual(plan(74), [22, 26, 20]);
+  assert.deepEqual(plan(61), [22, 13, 20]);
+  assert.deepEqual(plan(60), [22, 12, 20], "the narrowest width showing Meaning");
+  assert.deepEqual(plan(59), [22, 26, 0], "one column narrower: Meaning is gone");
+  assert.deepEqual(plan(41), [22, 13, 0]);
+  assert.deepEqual(plan(40), [22, 12, 0], "the narrowest width showing Example");
+  assert.deepEqual(plan(39), [22, 0, 0], "one column narrower: Example is gone");
+  assert.deepEqual(plan(28), [22, 0, 0], "Written whole");
+  assert.deepEqual(plan(27), [21, 0, 0], "and Written clips one column below");
+  // The drawn header agrees one column either side of each threshold.
+  const headerAt = (width: number): string => {
+    const view = viewAt({ rows: 12, content: () => modifiersContent() });
+    view.render(width);
+    view.handleInput("m");
+    const header = view.render(width).find(line => visible(line).includes("Written"));
+    assert.ok(header !== undefined, `${width}: the header row is drawn`);
+    return visible(header).slice(2, -2);
+  };
+  for (const width of [61, 60]) assert.ok(headerAt(width).includes("Meaning"), `${width}: Meaning is drawn`);
+  assert.equal(headerAt(59).includes("Meaning"), false, "59: and gone");
+  for (const width of [41, 40]) assert.ok(headerAt(width).includes("Example"), `${width}: Example is drawn`);
+  assert.equal(headerAt(39).includes("Example"), false, "39: and gone");
+  for (const width of [61, 60, 59, 41, 40, 39]) assert.ok(headerAt(width).includes("Written"), `${width}: Written`);
+});
+
+test("redgreen M17b a live example that changes length moves no column", () => {
+  // The plan reads the written column's widest text and nothing else, so a model id that grows or
+  // shrinks while Modifiers is open leaves every label where it was (design D9; spec "A live example
+  // that changes length").
+  const headerAt = (example: string): string => {
+    const content = (): ReferenceContent => {
+      const base = modifiersContent(example);
+      return { sources: [], tab: { ...base.tab, lines: base.tab.lines } };
+    };
+    const view = viewAt({ rows: 12, content });
+    view.render(76);
+    view.handleInput("m");
+    const header = view.render(76).find(line => visible(line).includes("Written"));
+    assert.ok(header !== undefined);
+    return visible(header).slice(2, -2);
+  };
+  const long = "a".repeat(48);
+  assert.equal(headerAt(long), headerAt("x"), "a 48-column example and a one-column one plan the same columns");
+});
+
+test("redgreen M18 each line copies the text a format writes, whatever the width draws", async () => {
+  // A copy takes the line's own name, never a drawn cell, so the clipboard receives the whole text
+  // even where the written column clips (design D8, D9; specs "Copying a modifier", "Copying a theme
+  // colour", "Copying each visual", "Copying when the written column clips").
+  const clipboard = fakeCopy();
+  const view = viewAt({ rows: 30, content: sectionContent, copy: clipboard.copy });
+  view.render(76);
+  view.handleInput("m");
+  walkTo(view, "|group");
+  view.handleInput("\r");
+  assert.deepEqual(clipboard.calls, ["|group"]);
+  clipboard.pending[0]!.resolve();
+  await flushed();
+  assert.equal(hintRow(view.render(76)).trimEnd(), "copied |group");
+  walkTo(view, "|accent");
+  view.handleInput("c");
+  assert.deepEqual(clipboard.calls, ["|group", "|accent"]);
+  clipboard.pending[1]!.resolve();
+  await flushed();
+  assert.equal(hintRow(view.render(76)).trimEnd(), "copied |accent");
+  walkTo(view, "$bar(contextPercent)");
+  view.handleInput("\r");
+  assert.deepEqual(clipboard.calls.at(-1), "$bar(contextPercent)");
+  clipboard.pending[2]!.resolve();
+  await flushed();
+  walkTo(view, "$timed(notice, 8)");
+  view.handleInput("c");
+  assert.deepEqual(clipboard.calls.at(-1), "$timed(notice, 8)");
+  clipboard.pending[3]!.resolve();
+  await flushed();
+  assert.equal(hintRow(view.render(76)).trimEnd(), "copied $timed(notice, 8)");
+  // At the width D9 names, the written column clips and the copy is still whole.
+  const narrow = fakeCopy();
+  const clipped = viewAt({ rows: 12, content: () => modifiersContent(), copy: narrow.copy });
+  clipped.render(27);
+  clipped.handleInput("m");
+  clipped.render(27);
+  // Nine moves from `|capitalize` reach the bar; the written column cannot spell it whole here.
+  for (let step = 0; step < 9; step++) clipped.handleInput("j");
+  const walked = clipped.render(27);
+  const markedRow = walked.find(line => visible(line).includes("→ "));
+  assert.ok(markedRow !== undefined, "the bar line is highlighted");
+  assert.ok(visible(markedRow).includes("$bar(contextPercen…"), "the written column draws the clip");
+  clipped.handleInput("c");
+  assert.deepEqual(narrow.calls, ["$bar(contextPercent)"], "and the clipboard holds it whole");
 });

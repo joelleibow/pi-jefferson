@@ -10,8 +10,9 @@ import type { ReadingsView } from "../extensions/jefferson/data/field-value.ts";
 import { stripTerminalSequences, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
 import { DEFAULT_CELL_TEXT } from "../extensions/jefferson/components/instruments/instrument.ts";
+import { listedModifiers } from "../extensions/jefferson/format.ts";
 import { VERSION } from "../extensions/jefferson.ts";
-import { fakeTheme } from "./fake-theme.ts";
+import { FOREGROUNDS, fakeTheme, themeFor } from "./fake-theme.ts";
 import {
   blankRows, harness, useTempAgentDir, writeAgentDocument, writeProjectDocument,
   type FakeSession, type Harness,
@@ -693,6 +694,7 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/reference-variables.ts", ["variablesTab"]],
     ["../extensions/jefferson/reference-instruments.ts", ["instrumentsTab"]],
     ["../extensions/jefferson/reference-rows.ts", ["rowsPage"]],
+    ["../extensions/jefferson/reference-modifiers.ts", ["modifiersPage"]],
     ["../extensions/jefferson/components/variables/compact-count.ts", ["compactCount"]],
     ["../extensions/jefferson/components/variables/messages.ts", ["messagesVariables"]],
     ["../extensions/jefferson/components/variables/rebilling.ts", ["rebillingVariables"]],
@@ -1600,4 +1602,98 @@ test("redgreen M20 writeNumber has one home, and it is the reference's own table
     .filter(path => /\bfunction writeNumber\b/.test(readFileSync(path, "utf8")))
     .map(path => path.slice(root.length + 1));
   assert.deepEqual(holding, [join("components", "reference", "reference-sections.ts")]);
+});
+
+test("redgreen M7 the Modifiers builder spells no modifier name of its own", () => {
+  // The table in `format.ts` is the one home of the names, so the builder groups what it is handed:
+  // a name written here would be a second list that a modifier added to the table would not reach
+  // (design D3; spec "One home for modifier names").
+  const builder = join(import.meta.dirname, "..", "extensions", "jefferson", "reference-modifiers.ts");
+  assert.ok(existsSync(builder), "the Modifiers builder is a shipped file");
+  const source = readFileSync(builder, "utf8");
+  for (const one of listedModifiers()) {
+    for (const quoted of [`"${one.name}"`, `'${one.name}'`]) {
+      assert.equal(source.includes(quoted), false, `${one.name} is quoted in the builder`);
+    }
+  }
+});
+
+test("redgreen M15 the Modifiers builder holds no list of pi's colour names and reads no theme file", () => {
+  // `Colours` is the running theme's own answer, so the builder names no token of it and opens no
+  // file: a name written here would be a list that a pi release could make wrong (design D7; spec
+  // "Modifiers holds no list of pi's colour names").
+  const builder = join(import.meta.dirname, "..", "extensions", "jefferson", "reference-modifiers.ts");
+  assert.ok(existsSync(builder), "the Modifiers builder is a shipped file");
+  const source = readFileSync(builder, "utf8");
+  assert.equal(/from "(node:)?fs(\/promises)?"/.test(source), false,
+    "the builder imports no file reader, so it reads no theme file");
+  for (const name of Object.keys(FOREGROUNDS)) {
+    for (const quoted of [`"${name}"`, `'${name}'`]) {
+      assert.equal(source.includes(quoted), false, `${name} is quoted in the builder`);
+    }
+  }
+});
+
+/** One column's text on the line a written text starts, read at the header's own label columns. */
+function cellUnder(lines: readonly string[], written: string, label: string, next?: string): string {
+  const header = lines.map(inside).find(text => text.includes("Written"));
+  assert.ok(header !== undefined, "the column header is drawn");
+  const from = header.indexOf(label);
+  assert.notEqual(from, -1, `the ${label} column is drawn`);
+  const to = next === undefined ? undefined : header.indexOf(next);
+  const line = lines.find(one => inside(one).trimStart().replace(/^→ /, "").startsWith(`${written} `));
+  assert.ok(line !== undefined, `no line named ${written} in ${JSON.stringify(lines.map(inside))}`);
+  return inside(line).slice(from, to).trim();
+}
+
+test("redgreen M22 /jefferson draws Modifiers from the file's own locale, and follows the session live", async (t) => {
+  // The whole path: the file's `locale` reaches the number examples through the read that installed
+  // the footer, and a host change redraws the bar and the model examples with no key pressed
+  // (design D4, D6, D7; spec "A configured locale override").
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    locale: "de-DE",
+    instruments: { tokens: { format: "$totalTokens|group", label: "" } },
+    rows: [[{ instrument: "tokens" }]],
+  });
+  const h = harness();
+  const session = await h.start({
+    model: { provider: "anthropic", id: "claude-opus-4" },
+    contextUsage: { tokens: 140_000, contextWindow: 200_000, percent: 70 },
+    entries: [usageEntry(125_000, 0)],
+    terminal: { rows: 100, columns: 120 },
+  });
+  // The footer's own `$totalTokens|group` in this file's locale: the oracle, so no ICU string is pinned.
+  const placed = stripTerminalSequences(session.lines(120)[0] ?? "").trim();
+  await session.command("");
+  const overlay = onlyOverlay(session);
+  overlay.component!.render(120);
+  overlay.component!.handleInput("m");
+  let lines = overlay.component!.render(120);
+  const written = lines.map(inside);
+  const headingOrder = ["String", "Text attributes", "Number", "Colours", "Visuals"]
+    .map(heading => written.findIndex(text => text.trim() === heading));
+  assert.deepEqual(headingOrder.filter(at => at !== -1).length, 5, "every heading is drawn");
+  assert.deepEqual([...headingOrder].sort((a, b) => a - b), headingOrder, "in the design's order");
+  assert.ok(written.some(text => text.includes("Examples: $totalTokens")), "the statement names the variables");
+  assert.equal(cellUnder(lines, "|group", "Example", "Meaning"), placed,
+    "the grouped number is the footer's own, in the file's locale");
+  assert.ok(written.some(text => text.includes("|accent")), "a theme colour is listed");
+  assert.equal(written.filter(text => text.trimStart().replace(/^→ /, "").startsWith("|dim ")).length, 1,
+    "`dim` is written once, under Text attributes");
+  assert.equal(written.some(text => text.includes("|selectedBg")), false, "and no background token is listed");
+  const bar = lines.find(one => inside(one).includes("$bar(contextPercent)"));
+  assert.ok(bar !== undefined, "the bar line is drawn");
+  assert.ok(bar.includes(themeFor("truecolor").getFgAnsi("warning")), "filled in the 70% state's warning colour");
+  assert.equal(cellUnder(lines, "$timed(notice, 8)", "Example", "Meaning"), "shows 8s, then hides");
+  // The host changes under the open overlay: the next frame draws the new state with no key pressed.
+  session.host.contextUsage = { tokens: 180_000, contextWindow: 200_000, percent: 90 };
+  h.dispatch({ type: "model_select", model: { provider: "anthropic", id: "claude-sonnet-4" } });
+  lines = overlay.component!.render(120);
+  const nextBar = lines.find(one => inside(one).includes("$bar(contextPercent)"));
+  assert.ok(nextBar !== undefined);
+  assert.ok(nextBar.includes(themeFor("truecolor").getFgAnsi("error")), "the bar follows the new percentage");
+  assert.equal(cellUnder(lines, "|upper", "Example", "Meaning"), "CLAUDE-SONNET-4",
+    "and the model examples follow the new model");
+  assert.deepEqual(session.notified, [], "and nothing was warned about");
 });

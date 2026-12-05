@@ -7,7 +7,7 @@
 import type { KeyId } from "@earendil-works/pi-tui";
 
 /** The reference's sections, by the key the view holds and asks for. Each has its own letter. */
-export type SectionKey = "variables" | "instruments" | "rows";
+export type SectionKey = "variables" | "instruments" | "rows" | "modifiers";
 
 /**
  * What one section's own width rule reads off the tab it plans: the widest first-column text, which

@@ -39,7 +39,7 @@ export function fakeTheme(foregroundOverrides: Readonly<Record<string, string>> 
  * pi exports no token list, so the names are written here: a token pi adds, drops or renames fails
  * `pnpm typecheck` at the two `satisfies` clauses, which is the pin this helper carries.
  */
-const FOREGROUNDS = {
+export const FOREGROUNDS = {
   accent: "#010203",
   border: "#010405",
   borderAccent: "#010607",
@@ -91,7 +91,7 @@ const FOREGROUNDS = {
   bashMode: "#016263",
 } as const satisfies Record<ThemeColor, string>;
 
-const BACKGROUNDS = {
+export const BACKGROUNDS = {
   selectedBg: "#016465",
   searchMatchBg: "#016667",
   userMessageBg: "#016869",
