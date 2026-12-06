@@ -18,8 +18,7 @@ import {
 import { createPalette, type Palette } from "./palette.ts";
 import type {
   ReferenceCell, ReferenceContent, ReferencePictureBody, ReferencePictureItem, ReferencePictureRow,
-  ReferenceSource, ReferenceTab, ReferenceTableBody, ReferenceTableLine, SectionColumns, SectionFacts,
-  SectionKey, TextRun,
+  ReferenceSource, ReferenceTableBody, ReferenceTableLine, SectionFacts, SectionKey, TextRun,
 } from "./reference-lines.ts";
 import {
   GAP, HEADER_INSET, REASON_ROW_CAP, SECTIONS, SENTENCE_ROW_CAP,
@@ -700,14 +699,17 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
       `${spaces(HEADER_INSET)}${palette.role("quieter", picture.caption, false, { italic: true })}`;
 
     /** One picture line: its `row N` label and the footer's own text between the picture's edges. */
-    const pictureRow = (picture: ReferencePictureBody, line: ReferencePictureRow, active: boolean): string => {
+    const pictureRow = (
+      picture: ReferencePictureBody, line: ReferencePictureRow, active: boolean,
+      anchor: { readonly start: number; readonly width: number } | undefined,
+    ): string => {
       const label = line.label === undefined
         ? spaces(picture.labelWidth)
         : active
           ? palette.painting("pink", fitColumns(line.label, picture.labelWidth, ""), { bold: true })
           : palette.role("quieter", fitColumns(line.label, picture.labelWidth, ""));
-      const text = active && picked !== undefined && picked.anchor !== undefined
-        ? pickedSpan(line.text, picked.anchor.start, picked.anchor.width, palette)
+      const text = active && anchor !== undefined
+        ? pickedSpan(line.text, anchor.start, anchor.width, palette)
         : line.text;
       return `${spaces(HEADER_INSET)}${label}${palette.border(`${PICTURE_LEFT} `)}${
         fitColumns(text, picture.pictureWidth, "")}${palette.border(` ${PICTURE_RIGHT}`)}`;
@@ -761,10 +763,8 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
       return rows;
     };
 
-    let picked: ReferencePictureItem | undefined;
-
     /** Rows' body: the picture, its pointer, its card and its statement, filled in D7's order. */
-    const pictureBody = (picture: ReferencePictureBody): string[] => {
+    const pictureBody = (picture: ReferencePictureBody, picked: ReferencePictureItem | undefined): string[] => {
       const cardWidth = Math.max(0, inner - 2 * HEADER_INSET);
       const lines = picture.pictureLines;
       const pickedLine = picked?.lineIndex;
@@ -843,7 +843,7 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
       for (const index of shown) {
         const line = lines[index];
         if (line === undefined) continue;
-        rows.push(pictureRow(picture, line, index === pickedLine));
+        rows.push(pictureRow(picture, line, index === pickedLine, picked?.anchor));
       }
       if (joined) rows.push(pictureEdge(picture, BOTTOM_LEFT, BOTTOM_RIGHT));
       if (joined && picked !== undefined) {
@@ -899,8 +899,7 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
       }
       for (const row of tableBody(body)) lines.push(framed(row));
     } else {
-      picked = body.items.find(item => item.id === frameHighlight);
-      for (const row of pictureBody(body)) lines.push(framed(row));
+      for (const row of pictureBody(body, body.items.find(item => item.id === frameHighlight))) lines.push(framed(row));
     }
     if (layout.hints) lines.push(framed(hintsRow()));
     if (layout.framed) lines.push(edgeRow(BOTTOM_LEFT, BOTTOM_RIGHT));
