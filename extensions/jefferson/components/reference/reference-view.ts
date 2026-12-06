@@ -98,10 +98,10 @@ const HINT_JOIN = "   ";
 const HINT_GAP = " ";
 
 /** The hints, literal: the section's keys, then the copy, the sources, and the close (design D8). */
-const HINTS: readonly (readonly [string, string])[] = [["j k", "move"], ["⏎", "copy"], ["esc", "close"]];
-const HINTS_WITH_SOURCES: readonly (readonly [string, string])[] = [
+const HINTS: readonly (readonly [string, string])[] = [
   ["j k", "move"], ["⏎", "copy"], ["⇥", "sources"], ["esc", "close"],
 ];
+const HINTS_WITHOUT_SOURCES: readonly (readonly [string, string])[] = [["j k", "move"], ["⏎", "copy"], ["esc", "close"]];
 
 /** The frame's characters: the rounded corners, the edge, and the sides (design D1). */
 const TOP_LEFT = "╭";
@@ -630,7 +630,7 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
           ? `${spaces(TABLE_INSET)}${palette.refusal(confirmation.text)}`
           : `${spaces(TABLE_INSET)}${palette.painting("teal", POINTER)} ${palette.role("star", confirmation.text)}`;
       }
-      const hints = spec.hasSources ? HINTS_WITH_SOURCES : HINTS;
+      const hints = spec.hasSources ? HINTS : HINTS_WITHOUT_SOURCES;
       return `${spaces(TABLE_INSET)}${hints.map(([key, label]) => hint(key, label)).join(HINT_JOIN)}`;
     };
 
@@ -732,10 +732,13 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
       anchor: { readonly start: number; readonly width: number } | undefined,
     ): string => {
       // The picked row's label is the `name` role picked, which is the painting's pink on a dark
-      // terminal and the theme's own text on a light one (design D1; owner-rulings.md R4 Q1 B).
+      // terminal and the theme's own text on a light one; every other row's is `quieter`, which is
+      // the mock's `dim` on dark and the theme's muted on light (design D1; owner-rulings.md R4 Q1 B).
       const label = line.label === undefined
         ? spaces(picture.labelWidth)
-        : palette.role("name", fitColumns(line.label, picture.labelWidth, ""), active);
+        : active
+          ? palette.role("name", fitColumns(line.label, picture.labelWidth, ""), true)
+          : palette.role("quieter", fitColumns(line.label, picture.labelWidth, ""));
       const text = active && anchor !== undefined
         ? pickedSpan(line.text, anchor.start, anchor.width, palette)
         : line.text;

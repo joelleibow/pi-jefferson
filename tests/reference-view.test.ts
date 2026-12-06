@@ -1360,11 +1360,17 @@ test("redgreen S7 a first visit to Rows opens at its top, and Rows remembers its
 test("redgreen look-E2 the picked instrument is underlined on the band, and the star points to its card", () => {
   // The picked placement is underlined inside the band, the star drops from its middle, and the card
   // names it, frames it in its own colour, and says where it is and where it comes from (design D7).
-  const content = (): ReferenceContent => rowsContent({ names: ["path"], anchors: [[4, 10]], format: "$path" });
+  const content = (): ReferenceContent => rowsContent({
+    names: ["path", "other"], anchors: [[4, 10], [4, 10]], format: "$path",
+  });
   const rendered = viewAt({ rows: 34, content }).render(78);
   const drawn = rendered.map(visible);
   assert.ok(drawn.some(line => line.includes("row 1")), "the picture's label is drawn");
-  const banded = rendered.filter(line => line.includes(createPalette(themeFor("truecolor")).bandBg));
+  // The picked row's label is the painting's pink, and the other's is the quieter role (design D1).
+  const paints = createPalette(themeFor("truecolor"));
+  assert.ok(rendered.some(line => line.includes(paints.role("name", "row 1 ", true))), "the picked row's label is the pink name");
+  assert.ok(rendered.some(line => line.includes(paints.role("quieter", "row 2 "))), "and an unpicked row's is quieter");
+  const banded = rendered.filter(line => line.includes(paints.bandBg));
   assert.equal(banded.length, 1, "one picture line carries the band");
   assert.ok(banded[0]!.includes("\x1b[4m"), "and the underline inside it");
   const star = rendered.find(line => visible(line).includes("✦ path"));
@@ -1584,7 +1590,7 @@ test("redgreen look-picture-light on a light theme every Rows element draws desi
   // title name is the theme's text, the border its own colour, and the band the theme's selection.
   const light = themeFor("truecolor", "light");
   const content = (): ReferenceContent => rowsContent({
-    names: ["path"], anchors: [[0, 8]], format: "$path", cardColour: "sea",
+    names: ["path", "other"], anchors: [[0, 8], [0, 8]], format: "$path", cardColour: "sea",
   });
   const view = createReferenceView({
     theme: light,
@@ -1611,6 +1617,10 @@ test("redgreen look-picture-light on a light theme every Rows element draws desi
   const label = rendered.find(line => innerOf(line).trimStart().startsWith("row 1"));
   assert.ok(label !== undefined, "the picked row's label is drawn");
   assert.ok(label.includes(`${light.getFgAnsi("text")}\x1b[1mrow 1`), "and it is the theme's own text, bold");
+  // An unpicked label is quieter than any readable text, so on light it takes the theme's muted.
+  const unpicked = rendered.find(line => innerOf(line).trimStart().startsWith("row 2"));
+  assert.ok(unpicked !== undefined, "the unpicked row's label is drawn");
+  assert.ok(unpicked.includes(`${light.getFgAnsi("muted")}row 2`), "and it is the theme's muted");
 });
 
 /**

@@ -959,6 +959,13 @@ test("redgreen look-E1 Rows' body is the live picture, with its statement in eve
   const rejected = rowsOf(readThroughSource({ rows: "not a list" }));
   assert.equal(pictureOf(rejected).statement.label, "rejected; the default row draws");
   assert.equal(pictureOf(rejected).statement.detail, "the rows value is not a list");
+  // A rejection reason carrying a C1 sequence draws as spaces, and stays free of control bytes
+  // (`specs/reference-overlay/spec.md`, "A rejection reason carrying a C1 sequence").
+  const c1Read = readThroughSource({ rows: [[{ instrument: "model", "wi\u009bdth": 1 }]] });
+  assert.equal(c1Read.configuration.file.kind, "rejected");
+  const c1Detail = pictureOf(rowsOf(c1Read)).statement.detail ?? "";
+  assert.equal(/[\u0000-\u001f\u007f-\u009f]/.test(c1Detail), false, JSON.stringify(c1Detail));
+  assert.ok(c1Detail.includes("wi dth"), "a space where the C1 byte was");
   const rowless = rowsOf(readThroughSource({ instruments: { pomodoro: { format: "$contextPercent" } } }));
   assert.equal(pictureOf(rowless).statement.label, "no rows; the default row draws");
   assert.equal(pictureOf(rowless).statement.detail, undefined);
