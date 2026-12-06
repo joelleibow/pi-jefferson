@@ -4242,3 +4242,26 @@ test("redgreen M13 the read carries the locale it accepted, and none for a file 
   assert.equal(rejected.file.kind, "rejected");
   assert.equal(rejected.locale, undefined, "a rejected file's valid tag is not kept");
 });
+
+test("redgreen look-B5 every placement carries the alignment its row wrote, past the tenth included", () => {
+  // The card says where a placement sits, so the read hands the alignment on beside the row and the
+  // position, and an entry past its row's tenth keeps the alignment the document wrote (design D4).
+  const read = readDocument({
+    rows: [
+      [{ instrument: "blank" }, { instrument: "blank", align: "right" }, { instrument: "blank", align: "center" }],
+      Array.from({ length: 11 }, () => ({ instrument: "blank", align: "center" })),
+    ],
+  });
+  assert.deepEqual(read.placements.filter(one => one.row === 1).map(one => one.align), ["left", "right", "center"]);
+  assert.equal(read.placements.find(one => one.row === 2 && one.position === 11)?.align, "center",
+    "an eleventh placement keeps the alignment the document wrote");
+  // An omitted alignment is the left one, and the no-file default row places ten of them.
+  const dir = mkdtempSync(join(tmpdir(), "jefferson-config-test-"));
+  const absent = readConfiguration(configurationSource({
+    agentPath: join(dir, "missing-agent.json"),
+    projectPath: join(dir, "missing-project.json"),
+    projectTrusted: true,
+    theme: fakeTheme(),
+  }).source);
+  assert.deepEqual(absent.placements.map(one => one.align), Array.from({ length: DEFAULT_CELLS }, () => "left"));
+});

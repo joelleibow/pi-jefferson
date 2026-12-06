@@ -130,6 +130,8 @@ export interface Placement {
   readonly written: string;
   readonly full: string;
   readonly holder: { readonly current: DrawnInstrument } | undefined;
+  /** The alignment the document wrote for it, `left` when it wrote none (design D4). */
+  readonly align: CellAlign;
 }
 
 /**
@@ -144,12 +146,12 @@ export interface Definition {
 
 /** One row as it was read, with the placements it wrote, so `rows` and `placements` come from one walk. */
 interface PlacedRow {
-  readonly row: Row;
+  readonly row: Row<DrawnInstrument>;
   readonly placements: readonly Placement[];
 }
 
 export interface Configuration {
-  rows: Row[];
+  rows: Row<DrawnInstrument>[];
   /**
    * Every instrument every row writes, including the entries past each row's tenth, in row order and
    * then the row's order: one list the reference reads for the whole page (design D2).
@@ -774,18 +776,20 @@ function readInstruments(
  */
 function defaultRow(bind: BindInstrument, source: ConfigurationSource): PlacedRow {
   const written = writtenName(source.fallback.name);
-  const cells: Cell[] = [];
+  const cells: Cell<DrawnInstrument>[] = [];
   const placements: Placement[] = [];
   for (let position = 1; position <= DEFAULT_CELLS; position++) {
     const holder: { current: DrawnInstrument } = { current: bind(source.fallback) };
     cells.push({ holder, align: ALIGNMENTS[0] });
-    placements.push({ row: 1, position, written, full: source.fallback.name, holder });
+    placements.push({ row: 1, position, written, full: source.fallback.name, holder, align: ALIGNMENTS[0] });
   }
   return { row: { distribution: DISTRIBUTIONS[0], cells }, placements };
 }
 
 /** One read's rows and placements together, built from the one list of placed rows (design D2). */
-function assembled(placed: readonly PlacedRow[]): { rows: Row[]; placements: readonly Placement[] } {
+function assembled(
+  placed: readonly PlacedRow[],
+): { rows: Row<DrawnInstrument>[]; placements: readonly Placement[] } {
   return { rows: placed.map(one => one.row), placements: placed.flatMap(one => one.placements) };
 }
 
@@ -806,7 +810,7 @@ function normalizeRow(
     throw new RejectedConfiguration(`${place} is empty; a row lists the instruments it renders`);
   }
 
-  const cells: Cell[] = [];
+  const cells: Cell<DrawnInstrument>[] = [];
   const placements: Placement[] = [];
   for (const [position, entry] of raw.entries()) {
     const at = `row ${index + 1}, instrument ${position + 1}:`;
@@ -878,7 +882,7 @@ function normalizeRow(
       }
     }
     placements.push({
-      row: index + 1, position: position + 1, written: instrumentValue, full: normalized, holder,
+      row: index + 1, position: position + 1, written: instrumentValue, full: normalized, holder, align,
     });
   }
   return { row: { distribution: DISTRIBUTIONS[0], cells }, placements };

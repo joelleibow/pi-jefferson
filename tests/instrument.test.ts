@@ -7,6 +7,7 @@ import {
   DEFAULT_CELL_TEXT, type InstrumentDeclaration,
 } from "../extensions/jefferson/components/instruments/instrument.ts";
 import type { BoundInstrument } from "../extensions/jefferson/components/instruments/instrument-binding.ts";
+import type { Row } from "../extensions/jefferson/components/row/row.ts";
 import type { InternalVariable } from "../extensions/jefferson/components/variables/variable.ts";
 import { blank } from "../extensions/jefferson/components/instruments/blank.ts";
 import { SHIPPED } from "../extensions/jefferson/shipped.ts";
@@ -423,7 +424,9 @@ test("a footer's bound cost and tokens read one identical totals object from one
   const configuration = readConfiguration(configurationSource({
     agentPath, projectPath: join(dir, "missing.json"), projectTrusted: false, theme: fakeTheme(),
   }).source);
-  const { rows } = configuration;
+  // Written into each cell's holder below, so the rows are the plain instrument type rather than the
+  // read's drawn one (design D10).
+  const rows: Row[] = configuration.rows;
   assert.equal(fileStateWarning(configuration.path, configuration.file), undefined);
   let scans = 0;
   const store = createSessionDataStore({

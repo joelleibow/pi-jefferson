@@ -645,7 +645,7 @@ test("every shipped file's exported keys are pinned, and registration is the onl
   // One row per shipped source file that holds an export: the file, and its exact runtime keys.
   const pinned: Array<[string, string[]]> = [
     ["../extensions/jefferson.ts", ["VERSION", "default"]],
-    ["../extensions/jefferson/components/row/row-renderer.ts", ["createFooter"]],
+    ["../extensions/jefferson/components/row/row-renderer.ts", ["createFooter", "renderFooterPicture"]],
     [
       "../extensions/jefferson/configuration.ts",
       ["DEFAULT_CELLS", "MAX_CELLS", "UNREADABLE", "acceptedWarning", "configurationPaths", "fileStateWarning",

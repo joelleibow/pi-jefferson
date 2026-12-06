@@ -286,7 +286,7 @@ Every scenario across `specs/reference-overlay`, `specs/statusline`, and `specs/
 
 ## 2. Footer Picture Seam and Placement Alignment
 
-- [ ] 2.1 Parameterize `Cell` and `Row`, and add `Placement.align`.
+- [x] 2.1 Parameterize `Cell` and `Row`, and add `Placement.align`.
   - **Failing behavioral test first:** In `tests/configuration.test.ts`, add `redgreen look-B5 every placement carries the alignment its row wrote, past the tenth included` (`redgreen-derek.md` `B5`) before editing `configuration.ts` (asserting `placements.map(p => p.align)` returns `["left", "right", "center"]`, includes `"center"` on an eleventh placement past a row's tenth, and returns ten `"left"` values for the no-file default row; fails at base with `align === undefined` per `redgreen-derek.md` `B5`). Boundary cases: omitted `align` defaults to `"left"`, explicit `"right"`/`"center"` preserved past the tenth, empty/no-file default row (`10` `"left"` placements).
   - **Implementation:**
     - In `extensions/jefferson/components/row/row.ts`, parameterize `Cell<T extends Instrument = Instrument>` and `Row<T extends Instrument = Instrument>`, keeping imports limited to `type Instrument` from `../instruments/instrument.ts` and runtime exports limited to `ALIGNMENTS` and `DISTRIBUTIONS`.
@@ -294,7 +294,7 @@ Every scenario across `specs/reference-overlay`, `specs/statusline`, and `specs/
     - In `tests/instrument.test.ts:426`, annotate `const rows: Row[] = configuration.rows` (importing `type { Row }` from `../extensions/jefferson/components/row/row.ts`, per `design D10` and `design-review.md` `S3-1`).
   - **Verification:** `pnpm typecheck` is clean with zero casts; `node --test tests/configuration.test.ts tests/instrument.test.ts` passes (`redgreen look-B5 every placement carries the alignment its row wrote, past the tenth included` green).
 
-- [ ] 2.2 Add stateless `renderFooterPicture` to `components/row/row-renderer.ts` without changing `createFooter`.
+- [x] 2.2 Add stateless `renderFooterPicture` to `components/row/row-renderer.ts` without changing `createFooter`.
   - **Failing behavioral tests first:** Create `tests/footer-picture.test.ts` with tests titled `redgreen look-B1`–`redgreen look-B4` (`redgreen-derek.md` `B1`–`B4`) before editing `row-renderer.ts` (failing with `SyntaxError` on missing export `renderFooterPicture` per `redgreen-derek.md` `B1`–`B4`):
     - `redgreen look-B1 the picture's lines are the footer's own, at 78, 100 and 140`: `renderFooterPicture` lines `deepEqual` `createFooter(...).render(w)` at `78`, `100`, and `140` (with `rowGap` `0` and `1`); `createFooter(...).render` output before and after `renderFooterPicture` is identical.
     - `redgreen look-B2 an anchor is exactly the columns its instrument's own text takes`: each anchor's `line` equals `(placement.row - 1) * (1 + rowGap)`; `sliceByColumn(lines[anchor.line], anchor.start, anchor.width)` has `visibleWidth === anchor.width`, stripped text equals `truncateToWidth(drawnText, anchor.width)` (not the full padded slot), right-aligned pad sits outside `anchor`, and allocated slots tile each row's width.
@@ -308,7 +308,7 @@ Every scenario across `specs/reference-overlay`, `specs/statusline`, and `specs/
     - Update the `row-renderer.ts` pin row in `"every shipped file's exported keys are pinned, and registration is the only contribution surface"` in `tests/jefferson.test.ts` to sorted `["createFooter", "renderFooterPicture"]` (`design D10`).
   - **Verification:** `node --test tests/footer-picture.test.ts` passes; verify mutation checks: the shared tree reads `cell.holder.current.render` instead of the `readText` it was handed and `redgreen look-B4 the picture hands the store no instant while the footer still hands its own` fails at its zero-instant assertion, then restore; recording slot width in place of text width fails `redgreen look-B2 an anchor is exactly the columns its instrument's own text takes`, then restore.
 
-- [ ] 2.3 Verify Group 2 clean build, unchanged footer suites, and import pins.
+- [x] 2.3 Verify Group 2 clean build, unchanged footer suites, and import pins.
   - **Failing behavioral test first:** `none` (verification gate over Tasks 2.1–2.2).
   - **Verification:** Run `pnpm typecheck`, `node --test tests/row-renderer.test.ts tests/footer-setup.test.ts` (both unmodified, passing all tests including `"S13b the callback requests the one repaint that hides the piece"`), and full `pnpm test` — all green with `"L1 the reference's drawing imports only its own directory…"` and `"every shipped file's exported keys are pinned…"` clean.
 
