@@ -78,6 +78,31 @@ function cellsOf(line: string): Cell[] {
   return cells;
 }
 
+/** One line's cells, with the underline and the background in force over each of them. */
+function stylesOf(line: string): Array<{ readonly underline: boolean; readonly bg: string | undefined }> {
+  const marks: Array<{ underline: boolean; bg: string | undefined }> = [];
+  let underline = false;
+  let bg: string | undefined;
+  for (let at = 0; at < line.length; at++) {
+    if (line[at] !== "\x1b") {
+      marks.push({ underline, bg });
+      continue;
+    }
+    const end = line.indexOf("m", at);
+    assert.notEqual(end, -1, `an unterminated escape in ${JSON.stringify(line)}`);
+    const sgr = line.slice(at + 2, end);
+    if (sgr === "4") underline = true;
+    else if (sgr === "24") underline = false;
+    else if (sgr === "0") {
+      underline = false;
+      bg = undefined;
+    } else if (sgr.startsWith("48;")) bg = sgr;
+    else if (sgr === "49") bg = undefined;
+    at = end;
+  }
+  return marks;
+}
+
 /** One line's visible text, with every escape dropped. */
 function visible(line: string): string {
   return cellsOf(line).map(cell => cell.char).join("");
@@ -1258,7 +1283,9 @@ test("redgreen look-E3 a picked instrument's own background covers its columns a
   const pictureWidth = 60;
   const anchor = { start: 4, width: 12 };
   const open = "\x1b[48;2;0;48;96m";
-  const text = `${" ".repeat(anchor.start)}${open}${"S".repeat(anchor.width)}\x1b[49m${" ".repeat(pictureWidth - anchor.start - anchor.width)}`;
+  // The instrument fills its first half and closes its own background halfway across its span.
+  const half = Math.floor(anchor.width / 2);
+  const text = `${" ".repeat(anchor.start)}${open}${"S".repeat(half)}\x1b[49m${"T".repeat(anchor.width - half)}${" ".repeat(pictureWidth - anchor.start - anchor.width)}`;
   const content = (): ReferenceContent => {
     const base = rowsContent({ names: ["saved"], anchors: [[anchor.start, anchor.width]], format: "$taiknr.saved" });
     const body = pictureIn(base);
@@ -1267,15 +1294,22 @@ test("redgreen look-E3 a picked instrument's own background covers its columns a
   const rendered = viewAt({ rows: 34, content }).render(78);
   const row = rendered.find(line => line.includes(createPalette(themeFor("truecolor")).bandBg));
   assert.ok(row !== undefined, "the picked row is drawn");
-  const cells = cellsOf(row);
-  const inside = cells.slice(4 + anchor.start, 4 + anchor.start + anchor.width);
-  for (const cell of inside) {
-    assert.ok(cell.char !== undefined, "every column of the anchor is drawn");
-    assert.ok(row.includes("\x1b[4m"), "and the underline is open");
+  // The picture's own inset, label and left border come before its text, inside the frame's `│ `.
+  const textAt = 2 + 2 + 6 + 2;
+  const paints = createPalette(themeFor("truecolor"));
+  const band = paints.bandBg.slice(2, -1);
+  const styles = stylesOf(row).slice(textAt + anchor.start, textAt + anchor.start + anchor.width);
+  assert.equal(styles.length, anchor.width, "the anchor's own columns are drawn");
+  for (const [at, style] of styles.entries()) {
+    assert.equal(style.underline, true, `the underline holds on the anchor's column ${at}`);
+    // The instrument's own fill covers its own columns until its close, and the band reopens there.
+    assert.equal(style.bg, at < half ? "48;2;0;48;96" : band,
+      `the fill is in force on the anchor's column ${at}`);
   }
   assert.ok(row.includes(open), "the instrument's own background is drawn in its columns");
   // Outside the anchor nothing is underlined: the underline closes at the anchor's last column.
-  assert.ok(row.includes("\x1b[24m"), "the underline closes");
+  const after = stylesOf(row).slice(textAt + anchor.start + anchor.width, textAt + anchor.start + anchor.width + 4);
+  for (const style of after) assert.equal(style.underline, false, "and closes past the anchor");
 });
 
 test("redgreen look-E4 a placement with no drawn columns drops its pointer from row N, and the card says why", () => {
@@ -1441,6 +1475,16 @@ test("redgreen look-picture-window Rows windows tall pictures and drops below fl
   assert.ok(floorDrawn.some(line => line.includes("✦ line0")), "and its card");
   assert.ok(floorDrawn.some(line => line.includes("rejected; the default row draws")), "and the statement");
   assert.equal(floorDrawn.some(line => line.includes("row 12")), false, "the far rows give way first");
+  // A body that holds only the core drops the connectors: the picked row, its card and the statement
+  // draw, and the caption and the picture's edges do not.
+  const core = viewAt({ rows: 11, content });
+  core.render(78);
+  core.handleInput("r");
+  const coreDrawn = core.render(78).map(innerOf);
+  assert.ok(coreDrawn.some(line => line.includes("✦ line0")), "the card is drawn");
+  assert.ok(coreDrawn.some(line => line.includes("row 1")), "and the picked row");
+  assert.equal(coreDrawn.some(line => line.includes("this is your footer")), false,
+    "while the caption gives way first");
   // One usable row below the floor drops the picture's edges before its window rows.
   const smaller = viewAt({ rows: 33, content });
   smaller.render(78);

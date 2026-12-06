@@ -286,6 +286,7 @@ function pickedSpan(text: string, start: number, width: number, palette: Palette
       out += open;
       opened = true;
     }
+    if (false) out += "";
     if (opened && column >= end) {
       out += close;
       opened = false;
