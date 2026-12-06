@@ -12,15 +12,19 @@ import {
   GROUP_COLOURS, PALETTE, colourFor, createPalette,
 } from "../extensions/jefferson/components/reference/palette.ts";
 import { createReferenceView } from "../extensions/jefferson/components/reference/reference-view.ts";
+import { createFooter } from "../extensions/jefferson/components/row/row-renderer.ts";
+import { referenceContent } from "../extensions/jefferson/reference-content.ts";
+import { INSTANT_NAMES, type Instants, type Readings } from "../extensions/jefferson/data/session-data-store.ts";
+import { readThroughSource } from "./configuration-source.ts";
 import type {
   ReferenceContent, ReferencePictureBody, ReferencePictureItem, ReferenceTableBody, ReferenceTableLine,
   SectionColumns, SectionKey,
 } from "../extensions/jefferson/components/reference/reference-lines.ts";
 import {
   CARD_FIELD_ROW_CAP, GAP, INSTRUMENTS_COLUMNS, MEANING_ROW_CAP, MODIFIERS_COLUMNS, ROWS_BODY_FLOOR,
-  SECTIONS, TABLE_BODY_FLOOR, VARIABLES_COLUMNS, pictureWidthOf,
+  SECTIONS, SENTENCE_ROW_CAP, TABLE_BODY_FLOOR, VARIABLES_COLUMNS, pictureWidthOf,
 } from "../extensions/jefferson/components/reference/reference-sections.ts";
-import { WORDMARK_STOPS } from "../extensions/jefferson/components/reference/wordmark.ts";
+import { WORDMARK_ROWS, WORDMARK_STOPS } from "../extensions/jefferson/components/reference/wordmark.ts";
 import { themeFor } from "./fake-theme.ts";
 
 test("V0 the theme helper renders in either colour mode, and its tokens are distinct", () => {
@@ -52,28 +56,57 @@ interface Cell {
   readonly bg: string | undefined;
 }
 
+/**
+ * One escape sequence's end by its grammar: a CSI runs to its final byte, and an OSC or an APC to BEL
+ * or to `ESC \`. The host frames every cell of a table row in `\x1b[0m\x1b]8;;\x07`, so a reader that
+ * ran every escape to its next `m` would read that frame as swallowing the cell's own text (D4, D10).
+ */
+function escapeEnd(line: string, at: number): number {
+  const lead = line[at + 1];
+  if (lead === "[") {
+    let end = at + 2;
+    while (end < line.length && (line.charCodeAt(end) < 0x40 || line.charCodeAt(end) > 0x7e)) end++;
+    return Math.min(end + 1, line.length);
+  }
+  if (lead === "]" || lead === "_") {
+    for (let end = at + 2; end < line.length; end++) {
+      if (line[end] === "\x07") return end + 1;
+      if (line[end] === "\x1b" && line[end + 1] === "\\") return end + 2;
+    }
+    return line.length;
+  }
+  return Math.min(at + 2, line.length);
+}
+
+/** The parameters of the SGR code at one byte, or nothing for any other escape. */
+function sgrAt(line: string, at: number): string | undefined {
+  const code = line.slice(at, escapeEnd(line, at));
+  return code.startsWith("\x1b[") && code.endsWith("m") ? code.slice(2, -1) : undefined;
+}
+
 /** A line's cells: each visible character beside the codes that opened it, if any. */
 function cellsOf(line: string): Cell[] {
   const cells: Cell[] = [];
   let fg: string | undefined;
   let bg: string | undefined;
-  for (let at = 0; at < line.length; at++) {
+  for (let at = 0; at < line.length;) {
     if (line[at] !== "\x1b") {
       cells.push({ char: line[at]!, fg, bg });
+      at += 1;
       continue;
     }
-    const end = line.indexOf("m", at);
-    assert.notEqual(end, -1, `an unterminated escape in ${JSON.stringify(line)}`);
-    const sgr = line.slice(at + 2, end);
-    if (sgr.startsWith("38;")) fg = sgr;
-    else if (sgr.startsWith("48;")) bg = sgr;
-    else if (sgr === "39") fg = undefined;
-    else if (sgr === "49") bg = undefined;
-    else if (sgr === "0") {
-      fg = undefined;
-      bg = undefined;
+    const sgr = sgrAt(line, at);
+    if (sgr !== undefined) {
+      if (sgr.startsWith("38;")) fg = sgr;
+      else if (sgr.startsWith("48;")) bg = sgr;
+      else if (sgr === "39") fg = undefined;
+      else if (sgr === "49") bg = undefined;
+      else if (sgr === "0") {
+        fg = undefined;
+        bg = undefined;
+      }
     }
-    at = end;
+    at = escapeEnd(line, at);
   }
   return cells;
 }
@@ -83,22 +116,21 @@ function stylesOf(line: string): Array<{ readonly underline: boolean; readonly b
   const marks: Array<{ underline: boolean; bg: string | undefined }> = [];
   let underline = false;
   let bg: string | undefined;
-  for (let at = 0; at < line.length; at++) {
+  for (let at = 0; at < line.length;) {
     if (line[at] !== "\x1b") {
       marks.push({ underline, bg });
+      at += 1;
       continue;
     }
-    const end = line.indexOf("m", at);
-    assert.notEqual(end, -1, `an unterminated escape in ${JSON.stringify(line)}`);
-    const sgr = line.slice(at + 2, end);
+    const sgr = sgrAt(line, at);
     if (sgr === "4") underline = true;
     else if (sgr === "24") underline = false;
     else if (sgr === "0") {
       underline = false;
       bg = undefined;
-    } else if (sgr.startsWith("48;")) bg = sgr;
+    } else if (sgr !== undefined && sgr.startsWith("48;")) bg = sgr;
     else if (sgr === "49") bg = undefined;
-    at = end;
+    at = escapeEnd(line, at);
   }
   return marks;
 }
@@ -137,6 +169,7 @@ function tabOf(names: readonly string[], options: { label?: string; source?: str
 function viewAt(options: {
   rows?: number | undefined;
   mode?: "truecolor" | "256color";
+  appearance?: "dark" | "light";
   content?: (section: SectionKey, source: string | undefined, width: number) => ReferenceContent;
   copy?: (text: string) => Promise<void>;
   requestRender?: () => void;
@@ -147,7 +180,7 @@ function viewAt(options: {
     tab: tabOf(["$model"]),
   }));
   return createReferenceView({
-    theme: themeFor(options.mode ?? "truecolor"),
+    theme: themeFor(options.mode ?? "truecolor", options.appearance ?? "dark"),
     rows: () => options.rows,
     requestRender: options.requestRender ?? (() => {}),
     content,
@@ -455,7 +488,7 @@ test("V12 the sentence wraps whole to its cap at 78 and 76, and taiknr's takes o
   const at78 = rowsOfSentence(name, name, 78);
   const at76 = rowsOfSentence(name, name, 76);
   assert.equal(at78.length, 2, "two rows at 78");
-  assert.ok(at76.length >= at78.length && at76.length <= 3, `and no more than the cap at 76: ${at76.length}`);
+  assert.equal(at76.length, 3, "and three at 76, whole within the cap");
   for (const [width, rows] of [[78, at78], [76, at76]] as const) {
     const joined = rows.map(line => line.slice(2, -2)).join("");
     assert.ok(joined.includes(`$${name}.‹variable›`), `${width}: the whole way to write a name survives`);
@@ -463,6 +496,12 @@ test("V12 the sentence wraps whole to its cap at 78 and 76, and taiknr's takes o
   }
   // taiknr's own sentence takes one row at the same width.
   assert.equal(rowsOfSentence("taiknr", "taiknr", 78).length, 1);
+  // A name longer than the cap can hold takes exactly SENTENCE_ROW_CAP rows, the last ending in `…`
+  // (design D5; spec "A very long extension name hits the sentence cap").
+  const longName = "a".repeat(120);
+  const capped = rowsOfSentence(longName, longName, 78);
+  assert.equal(capped.length, SENTENCE_ROW_CAP, "the sentence caps at its own row count");
+  assert.ok(capped.at(-1)!.slice(2, -2).trimEnd().endsWith("…"), "and its last kept row marks the cut");
 });
 
 test("V13 a number wider than its column clips with an ellipsis", () => {
@@ -488,6 +527,33 @@ type Entry = { heading: string } | { line: string };
 /** The label a source is drawn under, as the builder labels it. */
 function labelOf(name: string): string {
   return name === "jefferson" ? "Jefferson" : name;
+}
+
+/**
+ * One hand-built table tab: a name per line and a meaning per line, so a case can give a line the
+ * height it needs, under one source and with the extension sentence it names (design D5, D6).
+ */
+function handTab(options: {
+  lines: readonly string[]; meanings: readonly string[]; sentence?: string;
+}): ReferenceContent {
+  return {
+    sources: [{ name: "jefferson", label: "Jefferson" }],
+    tab: {
+      source: "jefferson", label: "Jefferson",
+      body: {
+        kind: "table",
+        columns: VARIABLES_COLUMNS,
+        sentence: options.sentence === undefined ? undefined : [{ text: options.sentence, role: "meaning" as const }],
+        entries: options.lines.map((name, at) => ({
+          kind: "line" as const,
+          id: name,
+          name,
+          shownName: name,
+          cells: [{ text: name }, { text: "" }, { text: "" }, { text: options.meanings[at] ?? "" }],
+        })),
+      },
+    },
+  };
 }
 
 /** A content function over fixed tabs, answering one source's tab and Jefferson's for no source. */
@@ -1158,6 +1224,38 @@ function rowsOnly(body: () => ReferenceContent): (section: SectionKey, source: s
   return (section) => (section === "rows" ? body() : probeContent({ name: "$model" }));
 }
 
+// ---- The shipped tree's own content, through its real builders (design D1, D5, D7, D10) ---------
+
+/** Every instant a store created at 0 holds: these cases read values, not times. */
+const zeroInstants = Object.fromEntries(INSTANT_NAMES.map(name => [name, 0])) as Instants;
+
+/** One live sample with a value in every part these cases read (design D1). */
+const live: Readings = {
+  provider: "anthropic", model: "claude-opus-4", thinkingLevel: "high",
+  cwd: "/home/joel/projects/pi-jefferson", home: "/home/joel", branch: "reference-look",
+  sessionName: "demo", statuses: new Map<string, string>([["job", "running"]]),
+  contextUsage: { tokens: 86_400, contextWindow: 200_000, percent: 43.2 },
+  totals: { input: 1_200, output: 340, cacheRead: 20_400, cacheWrite: 3, cost: 0.042 },
+  latestResponseUsage: { input: 4_000, output: 1_200, cacheRead: 22_000, cacheWrite: 800 },
+  messageCounts: { total: 67, user: 7, assistant: 32, toolCalls: 5, toolResults: 27 },
+  cacheRebilling: { cost: 0.051, tokens: 10_697, misses: 3 },
+  notice: { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" } },
+  instants: zeroInstants,
+  sampledAt: 0,
+};
+
+/** A content function over the shipped tree: one written document, and the read it left behind. */
+function builtContent(written?: unknown, sample: Readings = live) {
+  const read = readThroughSource(written);
+  return {
+    read,
+    content: (section: SectionKey, source: string | undefined, width: number): ReferenceContent =>
+      referenceContent({
+        sample, registry: read.registry, configuration: read.configuration, theme: themeFor("truecolor"), record: () => {},
+      }, section, source, width),
+  };
+}
+
 /** One picture body from a content function, or a failure naming the shape it answered instead. */
 function pictureIn(content: ReferenceContent): ReferencePictureBody {
   assert.equal(content.tab.body.kind, "picture", "the tab answers a picture");
@@ -1278,38 +1376,40 @@ test("redgreen look-E2 the picked instrument is underlined on the band, and the 
 
 test("redgreen look-E3 a picked instrument's own background covers its columns and the underline holds", () => {
   // An instrument may draw its own background: the band reopens after every code that closes it, so
-  // the underline holds across the whole anchor and the instrument's own fill stays in its columns
-  // (design D4; `prototype-p1-derek.md` Result 4).
-  const pictureWidth = 60;
-  const anchor = { start: 4, width: 12 };
-  const open = "\x1b[48;2;0;48;96m";
-  // The instrument fills its first half and closes its own background halfway across its span.
-  const half = Math.floor(anchor.width / 2);
-  const text = `${" ".repeat(anchor.start)}${open}${"S".repeat(half)}\x1b[49m${"T".repeat(anchor.width - half)}${" ".repeat(pictureWidth - anchor.start - anchor.width)}`;
-  const content = (): ReferenceContent => {
-    const base = rowsContent({ names: ["saved"], anchors: [[anchor.start, anchor.width]], format: "$taiknr.saved" });
-    const body = pictureIn(base);
-    return { ...base, tab: { ...base.tab, body: { ...body, pictureLines: [{ label: "row 1", text }] } } };
-  };
-  const rendered = viewAt({ rows: 34, content }).render(78);
-  const row = rendered.find(line => line.includes(createPalette(themeFor("truecolor")).bandBg));
+  // the underline holds across the whole anchor and the instrument's own fill stays in its columns.
+  // The picture is the footer's own, through the row's real builder (design D4, D7, D10;
+  // `prototype-p1-derek.md` Result 4).
+  const { content } = builtContent({
+    instruments: {
+      saved: { format: "$model|underline $model", label: "", style: { bg: "#003060" } },
+      trail: { format: "trail", label: "" },
+    },
+    rows: [[{ instrument: "saved" }, { instrument: "trail" }]],
+  });
+  const view = viewAt({ rows: 34, content });
+  view.render(78);
+  view.handleInput("r");
+  const rendered = view.render(78);
+  const row = rendered.find(line => line.includes(BAND));
   assert.ok(row !== undefined, "the picked row is drawn");
+  const body = pictureIn(content("rows", undefined, 74));
+  const item = body.items[0]!;
+  assert.ok(item.anchor !== undefined, "the styled placement has an anchor");
   // The picture's own inset, label and left border come before its text, inside the frame's `│ `.
-  const textAt = 2 + 2 + 6 + 2;
+  const textAt = 2 + 2 + body.labelWidth + 2;
   const paints = createPalette(themeFor("truecolor"));
-  const band = paints.bandBg.slice(2, -1);
-  const styles = stylesOf(row).slice(textAt + anchor.start, textAt + anchor.start + anchor.width);
-  assert.equal(styles.length, anchor.width, "the anchor's own columns are drawn");
+  const styles = stylesOf(row).slice(textAt + item.anchor.start, textAt + item.anchor.start + item.anchor.width);
+  assert.equal(styles.length, item.anchor.width, "the anchor's own columns are drawn");
   for (const [at, style] of styles.entries()) {
     assert.equal(style.underline, true, `the underline holds on the anchor's column ${at}`);
-    // The instrument's own fill covers its own columns until its close, and the band reopens there.
-    assert.equal(style.bg, at < half ? "48;2;0;48;96" : band,
-      `the fill is in force on the anchor's column ${at}`);
+    assert.equal(style.bg, "48;2;0;48;96", `the instrument's own fill is in force on its column ${at}`);
   }
-  assert.ok(row.includes(open), "the instrument's own background is drawn in its columns");
-  // Outside the anchor nothing is underlined: the underline closes at the anchor's last column.
-  const after = stylesOf(row).slice(textAt + anchor.start + anchor.width, textAt + anchor.start + anchor.width + 4);
+  assert.ok(row.includes("\x1b[48;2;0;48;96m"), "the instrument's own background is drawn in its columns");
+  // Outside the anchor nothing is underlined: the underline closes at the anchor's last column, and
+  // the neighbouring cell draws as it does unpicked.
+  const after = stylesOf(row).slice(textAt + item.anchor.start + item.anchor.width, textAt + item.anchor.start + item.anchor.width + 5);
   for (const style of after) assert.equal(style.underline, false, "and closes past the anchor");
+  assert.ok(row.includes("trail"), "the neighbour keeps its own text");
 });
 
 test("redgreen look-E4 a placement with no drawn columns drops its pointer from row N, and the card says why", () => {
@@ -1317,7 +1417,7 @@ test("redgreen look-E4 a placement with no drawn columns drops its pointer from 
   // and no live sample (design D4, D7).
   const cases: ReadonlyArray<readonly [string, ReferenceContent]> = [
     ["past the tenth", rowsContent({ names: ["spacer"], anchors: [undefined], draws: "not drawn (past the tenth)" })],
-    ["spacer", rowsContent({ names: ["spacer"], anchors: [undefined] })],
+    ["spacer", rowsContent({ names: ["spacer"], anchors: [undefined], format: "(draws nothing)" })],
     ["squeezed", rowsContent({ names: ["spacer"], anchors: [undefined], draws: "not drawn (no columns left in this row)", squeezed: true })],
     ["no sample", rowsContent({ names: ["blank"], anchors: [undefined], format: "(draws nothing)" })],
   ];
@@ -1331,16 +1431,26 @@ test("redgreen look-E4 a placement with no drawn columns drops its pointer from 
     const at = visible(pointer).indexOf("✦");
     assert.ok(at >= 2 && at <= 2 + 6, `${name}: the pointer drops from the label's own columns: ${at}`);
   }
-  // A card says why only for the two ways the footer's own columns are the reason.
-  const past = pictureIn(rowsContent({ names: ["spacer"], anchors: [undefined], draws: "not drawn (past the tenth)" }));
-  assert.deepEqual(past.items[0]!.fields.map(field => field.label), ["from", "where", "draws"]);
-  const spacer = pictureIn(rowsContent({ names: ["spacer"], anchors: [undefined], format: "(draws nothing)" }));
-  assert.deepEqual(spacer.items[0]!.fields.map(field => field.label), ["from", "where", "format"]);
+  // The card says why only for the two ways the footer's own columns are the reason: the reader sees
+  // a `draws` line for a placement past the tenth and none for an empty draw, whose card says what
+  // it draws instead (design D7).
+  const cardOf = (content: ReferenceContent): string[] =>
+    viewAt({ rows: 34, content: () => content }).render(78).map(innerOf);
+  /** Whether a card draws the field a key names, in the card's own key column. */
+  const hasField = (lines: readonly string[], key: string): boolean =>
+    lines.some(line => line.trimStart().replace(/^│\s*/, "").startsWith(`${key} `));
+  const pastDrawn = cardOf(cases[0]![1]);
+  assert.ok(hasField(pastDrawn, "draws"), "the past-tenth card says why it is not drawn");
+  assert.ok(pastDrawn.some(line => line.includes("not drawn (past the tenth)")), "in the rule's own words");
+  const emptyDrawn = cardOf(cases[1]![1]);
+  assert.equal(hasField(emptyDrawn, "draws"), false, "an empty draw gets no `draws` field");
+  assert.ok(emptyDrawn.some(line => line.includes("(draws nothing)")), "and its `format` field says it draws nothing");
 });
 
 test("redgreen look-picture-walk Rows frames the live picture, walks placements in row order, and copies the written name", async () => {
-  // The picture is framed by its own edges, the highlight walks the placements in row and written
-  // order, and `c` copies the spelling the row wrote (design D7).
+  // The picture is framed by its own edges and labelled `row N`, the highlight walks the placements
+  // in row and written order so `c` copies each spelling as the row wrote it, and the statement is a
+  // wrapped reason under an italic `read from` (design D1, D7).
   const clipboard = fakeCopy();
   const content = (): ReferenceContent => rowsContent({
     names: ["spacer", "spacer", "context"], anchors: [[0, 4], [20, 4], [40, 4]],
@@ -1350,13 +1460,56 @@ test("redgreen look-picture-walk Rows frames the live picture, walks placements 
   view.render(78);
   view.handleInput("r");
   const rendered = view.render(78);
-  const drawn = rendered.map(visible);
-  assert.equal(drawn.filter(line => line.includes("╭")).length >= 2, true, "the picture is framed");
+  const drawn = rendered.map(innerOf);
+  assert.ok(drawn.some(line => line.includes("╭")), "the picture is framed");
   assert.ok(drawn.some(line => line.includes("row 1")), "with its row labels");
-  assert.ok(drawn.some(line => line.includes("read from") || line.includes("no configuration file")),
-    "and the statement under the card");
-  view.handleInput("c");
-  assert.deepEqual(clipboard.calls, ["spacer"], "the written name is copied");
+  assert.ok(drawn.some(line => line.includes("this is your footer")), "the caption above it");
+  assert.ok(drawn.some(line => line.includes("no configuration file")), "and the statement under the card");
+  // The highlight walks the placements in written order, and each copy carries that placement's own
+  // spelling, so two placements carrying one name are both reachable in turn.
+  const written = ["spacer", "spacer", "context"];
+  for (const [step, expected] of written.entries()) {
+    view.handleInput("c");
+    assert.deepEqual(clipboard.calls.at(-1), expected, `step ${step} copies ${expected}`);
+    clipboard.pending.at(-1)!.resolve();
+    await flushed();
+    if (step < written.length - 1) view.handleInput("j");
+  }
+  assert.deepEqual(clipboard.calls, written, "every placement copied its own spelling, in written order");
+});
+
+test("redgreen look-picture-card a card's title clips inside its border, and its fields and reason wrap to their caps", () => {
+  // The card's title is one-row text inside its own border: both corners stay and the name ends in
+  // `…`; a wrapped field and a wrapped reason stop at their caps, each last row ending in `…`; and
+  // the statement's `read from` label is italic when the statement says so (design D5, D7).
+  const name = `context${"x".repeat(90)}`;
+  const format = "$contextPercent ".repeat(14).trim();
+  const reason = "the rows value is not a list, and this reason runs on far enough to take three whole rows of the body and then some more words so that the cap is reached and passed";
+  const content = (): ReferenceContent => rowsContent({
+    names: [name], anchors: [[0, 8]], format,
+    statement: { label: "read from", separator: " ", path: "~/pi-jefferson.json", italicLabel: true, detail: reason },
+  });
+  const rendered = viewAt({ rows: 34, content }).render(78);
+  const drawn = rendered.map(innerOf);
+  // The card's own colour is `colourFor` of the placement's name, so the case reads it off the body.
+  const body = pictureIn(content());
+  const title = rendered.find(line => innerOf(line).trimStart().startsWith("╭─") && innerOf(line).includes("✦"));
+  assert.ok(title !== undefined, "the card's title row is drawn");
+  const paints = createPalette(themeFor("truecolor"));
+  assert.ok(title.includes(paints.painting(body.items[0]!.cardColour, "╭─")), "with its left corner in the card's colour");
+  assert.ok(innerOf(title).trimEnd().endsWith("╮"), "and its right corner drawn");
+  assert.ok(innerOf(title).includes("…"), `the long name clips with a mark: ${JSON.stringify(innerOf(title))}`);
+  // The wrapped `format` field takes its cap of rows and marks the cut.
+  const formatRows = drawn.filter(line => line.includes("$contextPercent"));
+  assert.equal(formatRows.length, CARD_FIELD_ROW_CAP, "the format field takes its two rows");
+  assert.ok(formatRows.at(-1)!.includes("…"), `and its last marks the cut: ${JSON.stringify(formatRows.at(-1))}`);
+  // The reason wraps under the statement's own lead to its cap, the last row marked.
+  const reasonRows = drawn.filter(line => line.includes("the rows value is not a list") || line.includes("rows of the body"));
+  assert.equal(reasonRows.length, 2, "the reason takes its two rows");
+  assert.ok(reasonRows.at(-1)!.includes("…"), `and its last marks the cut: ${JSON.stringify(reasonRows.at(-1))}`);
+  const label = rendered.find(line => line.includes("read from"));
+  assert.ok(label !== undefined, "the statement's label draws");
+  assert.ok(label.includes(paints.role("quieter", "read from", false, { italic: true })), "and it is italic");
 });
 
 test("redgreen look-picture-empty an empty picture body draws caption, picture, and statement with no pointer or card", () => {
@@ -1453,45 +1606,150 @@ test("redgreen look-picture-light on a light theme every Rows element draws desi
   assert.ok(from !== undefined && from.includes(light.getFgAnsi("text")), "`from` takes the theme's text");
   const keys = rendered.find(line => visible(line).includes("format"));
   assert.ok(keys !== undefined && keys.includes(light.getFgAnsi("muted")), "the card's keys are muted");
+  // The picked row's own `row N` label is readable text like any other, so it takes the theme's text
+  // rather than the painting's pink (design D1's light column; owner-rulings.md R4 Q1 B).
+  const label = rendered.find(line => innerOf(line).trimStart().startsWith("row 1"));
+  assert.ok(label !== undefined, "the picked row's label is drawn");
+  assert.ok(label.includes(`${light.getFgAnsi("text")}\x1b[1mrow 1`), "and it is the theme's own text, bold");
 });
 
-test("redgreen look-picture-window Rows windows tall pictures and drops below floor in design D7 order", () => {
-  // A picture taller than the body is windowed around the picked row, and a body below the core's
-  // height loses the reason, the outcome, the card's borders and its fields in that order (D7).
-  const names = Array.from({ length: 12 }, (_, at) => `line${at}`);
-  const content = (): ReferenceContent => rowsContent({
+/**
+ * One rejected Rows picture of `count` labelled rows with a card under every placement: at six rows
+ * the body's core is eight rows (the picked row, a five-row card, and a two-row statement), which is
+ * design D7's own floor arithmetic.
+ */
+function rejectedPicture(count: number): ReferenceContent {
+  const names = Array.from({ length: count }, (_, at) => `line${at}`);
+  return rowsContent({
     names,
     anchors: names.map((_, at) => [at * 4, 4] as const),
-    statement: { label: "rejected; the default row draws", separator: " · ", path: "~/pi-jefferson.json", italicLabel: false, detail: "a reason that wraps onto a second row so the statement takes three" },
+    format: "$model",
+    statement: {
+      label: "rejected; the default row draws", separator: " · ", path: "~/pi-jefferson.json",
+      italicLabel: false, detail: "the rows value is not a list",
+    },
   });
-  const view = viewAt({ rows: 34, content });
+}
+
+/** One render of that picture at a body height, at 78 columns, with Rows open and row 1 picked. */
+function pictureAt(body: number, count = 6): string[] {
+  const view = viewAt({ rows: body + 4, content: () => rejectedPicture(count) });
   view.render(78);
   view.handleInput("r");
-  // At the body's floor the picture's other rows give way, and the picked row, its card and the
-  // statement all draw.
-  const atFloor = view.render(78);
-  const floorDrawn = atFloor.map(visible);
-  assert.ok(floorDrawn.some(line => line.includes("row 1")), "the picked row draws");
-  assert.ok(floorDrawn.some(line => line.includes("✦ line0")), "and its card");
-  assert.ok(floorDrawn.some(line => line.includes("rejected; the default row draws")), "and the statement");
-  assert.equal(floorDrawn.some(line => line.includes("row 12")), false, "the far rows give way first");
-  // A body that holds only the core drops the connectors: the picked row, its card and the statement
-  // draw, and the caption and the picture's edges do not.
-  const core = viewAt({ rows: 11, content });
-  core.render(78);
-  core.handleInput("r");
-  const coreDrawn = core.render(78).map(innerOf);
-  assert.ok(coreDrawn.some(line => line.includes("✦ line0")), "the card is drawn");
-  assert.ok(coreDrawn.some(line => line.includes("row 1")), "and the picked row");
-  assert.equal(coreDrawn.some(line => line.includes("this is your footer")), false,
-    "while the caption gives way first");
-  // One usable row below the floor drops the picture's edges before its window rows.
-  const smaller = viewAt({ rows: 33, content });
-  smaller.render(78);
-  smaller.handleInput("r");
-  const dropped = smaller.render(78).map(visible);
-  assert.ok(dropped.some(line => line.includes("row 1")), "the picked row still draws");
-  assert.ok(dropped.some(line => line.includes("✦ line0")), "and the card");
+  return view.render(78).map(innerOf);
+}
+
+/** The picture rows a body draws, as the row numbers its own labels name. */
+function rowsDrawn(drawn: readonly string[]): number[] {
+  return drawn.flatMap(line => {
+    const match = /^row (\d+) /.exec(line.trimStart());
+    return match === null ? [] : [Number(match[1])];
+  });
+}
+
+test("redgreen look-picture-floor connectors take five rows when something is picked, so the core survives the floor", () => {
+  // The core is the picked row, its card and the statement (eight rows here), and the connectors are
+  // the picture's two edges, the pointer's two rows and the blank above the statement: five rows
+  // with something picked and three without. A four-row block left one row of surplus that
+  // `rows.slice` then took from the statement's own bottom, losing the file's reason (design D7).
+  const core = 8;
+  for (const body of [ROWS_BODY_FLOOR, ROWS_BODY_FLOOR - 1, core + 6, core + 5, core + 4]) {
+    const drawn = pictureAt(body);
+    assert.ok(drawn.some(line => line.trimStart().startsWith("row 1")), `body ${body}: the picked row draws`);
+    assert.ok(drawn.some(line => line.includes("✦ line0")), `body ${body}: its card draws`);
+    assert.ok(drawn.some(line => line.includes("rejected; the default row draws")), `body ${body}: the outcome draws`);
+    assert.ok(drawn.some(line => line.includes("the rows value is not a list")), `body ${body}: and the reason`);
+  }
+  // The caption takes the row under the connectors, and the pointer's own rows the row below it.
+  assert.equal(pictureAt(core + 6).some(line => line.includes("this is your footer")), true,
+    "the caption draws at core + 6");
+  assert.equal(pictureAt(core + 5).some(line => line.includes("this is your footer")), false,
+    "and not at core + 5");
+  const pointer = (body: number): boolean => pictureAt(body).some(line => line.trim() === "✦");
+  assert.equal(pointer(core + 5), true, "the pointer's own rows draw at core + 5");
+  assert.equal(pointer(core + 4), false, "and are the connector that gives way below it");
+});
+
+test("redgreen look-picture-parity an unpicked picture row is the footer's own row, byte for byte", () => {
+  // The picture is the footer's own lines at the picture's width, so an unpicked row sits inside the
+  // frame exactly as the footer drew it: that is what makes Rows "your footer, just as it sits under
+  // the editor" (spec "The footer's own output stays identical"; design D4, D7, D10).
+  const written = {
+    instruments: {
+      alpha: { format: "alpha", label: "" },
+      wide: { format: "\u{1F469}\u200D\u{1F4BB}", label: "" },
+      styled: { format: "styled", label: "", style: { bg: "#003060" } },
+      done: { format: "done", label: "" },
+    },
+    rowGap: 1,
+    rows: [
+      [{ instrument: "alpha" }, { instrument: "styled" }],
+      [{ instrument: "done", align: "right" }],
+      [{ instrument: "wide", align: "center" }],
+    ],
+  };
+  for (const width of [78, 100, 140]) {
+    const { read, content } = builtContent(written);
+    const view = viewAt({ rows: 60, content });
+    view.render(width);
+    view.handleInput("r");
+    const body = pictureIn(content("rows", undefined, width - 4));
+    const footer = createFooter(read.configuration.rows, () => live, themeFor("truecolor"), read.configuration.rowGap)
+      .render(body.pictureWidth);
+    /** The rendered line a `row N` label opens, or nothing when that row does not draw. */
+    const rowLine = (rendered: readonly string[], label: string): string | undefined =>
+      rendered.find(line => innerOf(line).trimStart().startsWith(`${label} `));
+    /** Every labelled picture row that is not the picked one is the footer's own line. */
+    const unpicked = (rendered: readonly string[], pickedLine: number | undefined): void => {
+      let checked = 0;
+      for (const [index, line] of body.pictureLines.entries()) {
+        if (line.label === undefined || index === pickedLine) continue;
+        const drawnRow = rowLine(rendered, line.label);
+        assert.ok(drawnRow !== undefined, `${width}: ${line.label} draws`);
+        assert.ok(drawnRow.includes(footer[index]!), `${width}: ${line.label} is the footer's own line`);
+        checked += 1;
+      }
+      assert.ok(checked >= 1, `${width}: at least one unpicked row was compared`);
+    };
+    unpicked(view.render(width), body.items[0]!.lineIndex);
+    // Walking the pick off row 1 makes row 1 an unpicked row like any other.
+    view.handleInput("j");
+    view.handleInput("j");
+    assert.equal(body.items[2]!.lineIndex, 2, "the third placement sits on row 2");
+    unpicked(view.render(width), body.items[2]!.lineIndex);
+  }
+});
+
+test("redgreen look-picture-window Rows windows tall pictures and drops below its floor in design D7 order", () => {
+  // A picture taller than the body is windowed around the picked row, nearest first, and a body
+  // below the core's height loses the reason, the outcome, the card's borders and its fields from
+  // the bottom up, leaving the picked row alone at one (design D7).
+  const core = 8;
+  // At the floor the connectors, the caption and four rows beside the picked one draw, and the far
+  // rows give way.
+  const atFloor = pictureAt(ROWS_BODY_FLOOR, 12);
+  assert.deepEqual(rowsDrawn(atFloor), [1, 2, 3, 4, 5], "the window starts at the picked row, nearest first");
+  assert.ok(atFloor.some(line => line.includes("this is your footer")), "with the caption above it");
+  assert.ok(atFloor.some(line => line.trim() === "✦"), "and the pointer's rows below");
+  // One row lower windows one picture row less, and gives up nothing else: not the pointer's rows,
+  // and not the reason.
+  const below = pictureAt(ROWS_BODY_FLOOR - 1, 12);
+  assert.deepEqual(rowsDrawn(below), [1, 2, 3, 4], "one row lower windows four, not five");
+  assert.ok(below.some(line => line.trim() === "✦"), "and keeps the pointer's rows");
+  assert.ok(below.some(line => line.includes("the rows value is not a list")), "and the reason");
+  // Below the core's height the core is cut from the bottom, the reason before the outcome, and the
+  // connectors and the caption give way with them.
+  const short = pictureAt(core - 1);
+  assert.deepEqual(rowsDrawn(short), [1], "only the picked row of the picture draws");
+  assert.ok(short.some(line => line.includes("✦ line0")), "and its card");
+  assert.equal(short.some(line => line.includes("the rows value is not a list")), false, "the reason is cut first");
+  assert.ok(short.some(line => line.includes("rejected; the default row draws")), "and the outcome is still drawn");
+  assert.equal(short.some(line => line.includes("this is your footer")), false, "with the caption gone");
+  assert.equal(short.some(line => line.trim() === "✦"), false, "and no pointer, the connectors being gone");
+  // At a single body row only the picked row is left.
+  const one = pictureAt(1);
+  assert.deepEqual(rowsDrawn(one), [1], "one row draws the picked row alone");
+  assert.equal(one.some(line => line.includes("✦ line0")), false, "with no card");
 });
 
 // ---- The height budget (task 4.6) ---------------------------------------------------------------
@@ -1539,10 +1797,11 @@ test("V25 D6's nine tiers, from one usable row to thirty, and no height read as 
       assert.deepEqual(drawn, ["top", "menu", "tabs", "content", "header", "line", "hints", "bottom"],
         "plus the column header");
     }
-    // The breathing rows come only once the section's floor holds, and they draw as two blanks.
+    // The breathing rows are one block: they draw whole once the section's floor holds, and none of
+    // them draws while any of them would not fit.
     if (usable === 16) {
-      assert.deepEqual(drawn.slice(0, 5), ["top", "menu", "blank", "tabs", "content"],
-        "one breathing row: the menu's, and none after the strip");
+      assert.deepEqual(drawn.slice(0, 5), ["top", "menu", "tabs", "content", "header"],
+        "no breathing row at all, the block being taken whole or not at all");
     }
     if (usable === 17) {
       assert.deepEqual(drawn.slice(0, 6), ["top", "menu", "blank", "tabs", "content", "blank"],
@@ -2469,6 +2728,26 @@ test("redgreen look-D6 a group heading stands apart", () => {
   // An extension tab whose variables carry no group draws no heading at all.
   const plain = viewAt({ rows: 30, content: () => probeContent({ name: "$x" }) }).render(78).map(innerOf);
   assert.equal(plain.some(line => line.startsWith("✦ ")), false, "no heading, and no blank row for one");
+  // A heading's title is one-row text like any other, so a title the row cannot hold clips with `…`
+  // and its rule takes the columns that are left (design D5).
+  const title = "G".repeat(120);
+  const clipped = viewAt({
+    rows: 30,
+    content: () => ({
+      sources: [{ name: "jefferson", label: "Jefferson" }],
+      tab: {
+        source: "jefferson", label: "Jefferson",
+        body: {
+          kind: "table" as const, columns: VARIABLES_COLUMNS, sentence: undefined,
+          entries: [{ kind: "heading" as const, text: title, colour: "sun" as const }],
+        },
+      },
+    }),
+  }).render(78).map(innerOf);
+  const cut = clipped.find(line => line.startsWith("✦ G"));
+  assert.ok(cut !== undefined, "the long heading is drawn");
+  assert.ok(cut.trimEnd().endsWith("…"), `and its title clips with a mark: ${JSON.stringify(cut)}`);
+  assert.equal(cut.includes("─"), false, "with no rule, the title filling the row");
 });
 
 test("redgreen look-D7 badge hints and the toast", () => {
@@ -2481,6 +2760,57 @@ test("redgreen look-D7 badge hints and the toast", () => {
   assert.ok(hints.includes(paints.badge("j k")), "each key is a badge");
   assert.ok(hints.includes(paints.badge("esc")), "the close key too");
   assert.ok(hints.includes(paints.role("quieter", "move")), "and each label the quieter role");
+});
+
+test("redgreen look-D8 the header band draws at its threshold, whole, and is gone one row below it", () => {
+  // The band is the last tier and is taken whole: at 27 usable rows its top blank, the six art rows,
+  // the blank under it, the tagline and the blank below them all draw, and one row lower none of
+  // them does (design D6; spec "At the header band's threshold", "One row below it").
+  const content = frames({ jefferson: longTab(12) }, ["jefferson"]);
+  const drawn = (usable: number): string[] => viewAt({ rows: usable, content }).render(78).map(innerOf);
+  const artRows = (lines: readonly string[]): number => lines.filter(line => /[█▀▄]/.test(line)).length;
+  assert.equal(artRows(drawn(27)), WORDMARK_ROWS.length, "the art is whole at its threshold");
+  assert.ok(drawn(27).some(line => line.includes("a cosmic star dragon's guide to your footer")), "and the tagline");
+  assert.equal(drawn(27).length, 27, "the frame keeps the height it was given");
+  assert.equal(artRows(drawn(26)), 0, "one row below the threshold no art row draws");
+  assert.equal(drawn(26).some(line => line.includes("cosmic star dragon")), false, "and no tagline either");
+  assert.equal(drawn(26).length, 26, "and the frame keeps its own height");
+});
+
+test("redgreen look-D9 the shipped case wraps the longest meaning to two rows at 78 with no height", () => {
+  // A terminal that reports no height is read as nine usable rows, leaving a two-row body on
+  // Jefferson's Variables tab: the longest shipped meaning takes more rows than that, so its second
+  // row ends in `…` (design D5's shipped case; spec "A highlighted line taller than the body").
+  const { content } = builtContent();
+  const view = viewAt({ rows: 0, content });
+  view.render(78);
+  const rendered = walkTo(view, "$uncachedTokens", 78);
+  const rows = rendered.filter(line => line.includes(BAND)).map(innerOf);
+  assert.equal(rows.length, 2, "the body holds two rows of the highlighted line");
+  assert.ok(rows[0]!.includes("$uncachedTokens"), "the first carries the name");
+  assert.ok(rows[0]!.includes("input and cache"), "and the meaning's first words");
+  assert.ok(rows[1]!.trimEnd().endsWith("…"), `and the second marks the cut: ${JSON.stringify(rows[1])}`);
+});
+
+test("redgreen look-mods-note the note is one row at 78, clipping the model's tail and never the number", () => {
+  // The note is one-row text, and the number comes before the model so a clip at the row's right
+  // edge takes the end of the model id (design D5's one-row rule).
+  const noteAt = (model: string): string[] => {
+    const { content } = builtContent(undefined, { ...live, model });
+    const view = viewAt({ rows: 30, content });
+    view.render(78);
+    view.handleInput("m");
+    return view.render(78).map(innerOf).filter(line => line.includes("examples on"));
+  };
+  const clipped = noteAt("x".repeat(21));
+  assert.equal(clipped.length, 1, "the note is one quite literal row");
+  assert.ok(clipped[0]!.trimEnd().endsWith("…"), `clipped at its right edge: ${JSON.stringify(clipped[0])}`);
+  assert.ok(clipped[0]!.includes("$totalTokens:"), "with the number's own part whole");
+  assert.ok(clipped[0]!.includes("· $model:"), "and the model's part reached");
+  const whole = noteAt("x".repeat(20));
+  assert.equal(whole.length, 1, "one column shorter is still one row");
+  assert.equal(whole[0]!.includes("…"), false, `and draws whole: ${JSON.stringify(whole[0])}`);
+  assert.ok(whole[0]!.includes(`$model: ${"x".repeat(20)}`), "naming the whole model id");
 });
 
 test("redgreen look-hints-78 badge hints draw every badge and label whole at 78 columns", () => {
@@ -2500,7 +2830,8 @@ test("redgreen look-tab-overflow source tab strip windows around the active labe
   // always stays (design D6).
   const long = "a".repeat(45);
   const wider = "b".repeat(47);
-  const stripOf = (labels: readonly string[], source: string, width = 78): string => {
+  /** The drawn label row, raw, so a case can read both its columns and the roles they are painted in. */
+  const stripLine = (labels: readonly string[], source: string, width = 78): string => {
     const content = (): ReferenceContent => ({
       sources: labels.map(label => ({ name: label, label })),
       tab: {
@@ -2513,8 +2844,12 @@ test("redgreen look-tab-overflow source tab strip windows around the active labe
       },
     });
     const rendered = viewAt({ rows: 30, content }).render(width);
-    return visible(rendered.find(line => innerOf(line).includes("◆")) ?? "").slice(2, -2).trimEnd();
+    const line = rendered.find(one => innerOf(one).includes("◆"));
+    assert.ok(line !== undefined, "the label row is drawn");
+    return line;
   };
+  const stripOf = (labels: readonly string[], source: string, width = 78): string =>
+    visible(stripLine(labels, source, width)).slice(2, -2).trimEnd();
   // A 45-character label cycled to last draws the left mark, the whole open label, and the cue.
   const last = stripOf(["Jefferson", long], long);
   assert.ok(last.includes("…"), "the left mark says a label is hidden");
@@ -2533,6 +2868,11 @@ test("redgreen look-tab-overflow source tab strip windows around the active labe
   assert.equal(wide.split("…").length - 1, 1, "only the left mark fits");
   assert.ok(wide.includes(`◆ ${wider}`), "and the whole open label");
   assert.equal(labelsOf(wide), 54);
+  // An overflow mark is furniture on no row of its own, so it takes the inactive labels' role
+  // rather than the terminal's default foreground (design D1's table, D6).
+  const paints = createPalette(themeFor("truecolor"));
+  assert.ok(stripLine(["x", wider, "y"], wider).includes(paints.role("meaning", "…")),
+    "the mark is drawn in the meaning role");
 });
 
 test("redgreen look-tab-underline the open label's ━ in sand and ─ faint across the rest", () => {
@@ -2557,7 +2897,7 @@ test("redgreen look-tab-underline the open label's ━ in sand and ─ faint acr
   assert.equal(rows.render(78).some(line => innerOf(line).includes("━")), false, "no strip, no underline");
 });
 
-test("redgreen look-roles-modes table roles draw in truecolor dark, light, and 256 colours", () => {
+test("redgreen look-roles-modes table roles draw in truecolor dark, light, and 256 colours", async () => {
   // Every role follows the theme: the painting in truecolor dark, the theme's readable tokens on a
   // light terminal, and indexed codes in 256 colours (design D1).
   const dark = viewAt({ rows: 30, mode: "truecolor" }).render(78);
@@ -2576,6 +2916,69 @@ test("redgreen look-roles-modes table roles draw in truecolor dark, light, and 2
   assert.ok(header !== undefined);
   assert.equal(innerOf(header).indexOf("name"), 4, "the header's first word starts after four columns");
   assert.equal(innerOf(darkRow).indexOf("✦"), 2, "and the cursor after two");
+
+  // A light terminal draws every readable role in the theme's own text and muted tokens, and keeps
+  // the cursor in the painting's pink (design D1's light column; owner-rulings.md R4 Q1 B).
+  const lightTheme = themeFor("truecolor", "light");
+  const light = viewAt({
+    rows: 30,
+    appearance: "light",
+    content: () => handTab({ lines: ["$model", "$other"], meanings: ["the model the session is running", "the other one"] }),
+  }).render(78);
+  const lightRow = light.find(line => innerOf(line).includes("$model"));
+  assert.ok(lightRow !== undefined, "the light row is drawn");
+  assert.ok(lightRow.includes(`${lightTheme.getFgAnsi("text")}\x1b[1m$model`), "the name is the theme's text, bold");
+  assert.ok(lightRow.includes(`${lightTheme.getFgAnsi("text")}the model the`), "and so is the picked row's meaning");
+  assert.ok(lightRow.includes(createPalette(lightTheme).painting("pink", "✦ ")), "while the cursor keeps the painting's pink");
+  const lightPlain = light.find(line => innerOf(line).includes("$other"));
+  assert.ok(lightPlain !== undefined, "the unpicked row is drawn");
+  assert.ok(lightPlain.includes(`${lightTheme.getFgAnsi("muted")}the other one`), "with its meaning in the theme's muted");
+
+  // Instruments' and Modifiers' rows take their own columns' roles rather than Variables' (D1, D5).
+  const paints = createPalette(themeFor("truecolor"));
+  const instruments = viewAt({ rows: 30, content: () => instrumentsContent(["model"]) }).render(78);
+  const placed = instruments.find(line => innerOf(line).includes("● row 1"));
+  assert.ok(placed !== undefined, "the Instruments row is drawn");
+  assert.ok(placed.includes(paints.role("placed", "● row 1")), "with its placement in the teal placed role");
+  assert.ok(placed.includes(paints.role("shows", "$provider/$model")), "and its default format in shows");
+  const modifiers = viewAt({ rows: 30, content: () => modifiersContent() }).render(78);
+  const example = modifiers.find(line => innerOf(line).includes("Claude-opus-4"));
+  assert.ok(example !== undefined, "the Modifiers row is drawn");
+  const meaningFg = cellsOf(paints.role("meaning", "U"))[0]!.fg;
+  assert.equal(cellsOf(example).find(cell => cell.char === "U")?.fg, meaningFg,
+    "its meaning is drawn in the meaning role");
+  assert.ok(example.includes("Claude-opus-4"), "and its example exactly as the format language wrote it");
+  // A refusal draws in the theme's error and carries no star, the star being the copy's own mark.
+  const clipboard = fakeCopy();
+  const refused = viewAt({
+    rows: 30,
+    content: () => ({ sources: [{ name: "jefferson", label: "Jefferson" }], tab: tabOf(["$model"]) }),
+    copy: clipboard.copy,
+  });
+  refused.render(78);
+  refused.handleInput("c");
+  clipboard.pending[0]!.reject(new Error("no clipboard"));
+  await flushed();
+  const toast = refused.render(78).at(-2)!;
+  assert.ok(toast.includes(themeFor("truecolor").getFgAnsi("error")), "the refusal is drawn in error");
+  assert.equal(toast.includes(paints.painting("teal", "✦")), false, "and draws no star");
+});
+
+test("redgreen look-roles-light a light theme's group heading keeps its own colour, at column 0", () => {
+  // A light terminal adapts the readable text and keeps the painting's furniture, so a group heading's
+  // star and title stay in the group's colour and the heading starts at the inner width's first column
+  // (design D1's light column, D5; owner-rulings.md R4 Q1 B). D10's "Light-terminal card title vs
+  // group heading" is two cases because the card exists only once the picture body draws.
+  const paints = createPalette(themeFor("truecolor", "light"));
+  const rendered = viewAt({
+    rows: 30,
+    appearance: "light",
+    content: () => ({ sources: [{ name: "jefferson", label: "Jefferson" }], tab: tabOf(["$model"]) }),
+  }).render(78);
+  const heading = rendered.find(line => innerOf(line).startsWith("✦ Model"));
+  assert.ok(heading !== undefined, "the heading is drawn at the inner width's first column");
+  assert.ok(heading.includes(paints.painting("sun", "✦")), "its star keeps the group's colour");
+  assert.ok(heading.includes(paints.painting("sun", "Model", { bold: true })), "and its title too");
 });
 
 test("redgreen look-wrap-rules column-safe wrapping, continuation alignment, and one-row clips", () => {
@@ -2704,4 +3107,57 @@ test("redgreen look-budget-tiers 9-tier layoutOf drops breathing rows, tab strip
   assert.ok(drawn(6).some(line => line.includes("m modifiers")));
   // The body keeps at least one row at every height, and the frame's height is stable.
   for (let usable = 1; usable <= 30; usable++) assert.equal(drawn(usable).length, usable, `${usable}`);
+  // The breathing rows are one block: at 17 the row after the menu and the one after the strip both
+  // draw, and at 16 neither does (design D6's tier 8).
+  const blankAfter = (lines: readonly string[], of: (line: string) => boolean): boolean => {
+    const at = lines.findIndex(of);
+    return at !== -1 && (lines[at + 1] ?? "x").trim() === "";
+  };
+  const afterMenu = (lines: readonly string[]): boolean => blankAfter(lines, line => line.includes("m modifiers"));
+  const afterStrip = (lines: readonly string[]): boolean => blankAfter(lines, line => line.includes("━"));
+  assert.equal(afterMenu(drawn(17)), true, "the menu's blank draws at 17");
+  assert.equal(afterStrip(drawn(17)), true, "and the strip's");
+  assert.equal(afterMenu(drawn(16)), false, "and neither draws at 16");
+  assert.equal(afterStrip(drawn(16)), false, "the block being taken whole or not at all");
+  // A line taller than the body shows as many of its rows as the body holds, the last ending in `…`,
+  // and at every small height the name's own row is the first body row (design D6).
+  const fourRow = (): ReferenceContent => handTab({
+    lines: ["$a", "$b"],
+    meanings: ["marker ".repeat(11).trim(), "short"],
+  });
+  const at = (usable: number): string[] => viewAt({ rows: usable, content: fourRow }).render(78).map(innerOf);
+  const markerRows = (rows: readonly string[]): string[] => rows.filter(line => line.includes("marker"));
+  // The body each small height holds: one row at 1, 2 and 4 (the frame gives way at 1 and 2, the menu
+  // and the frame at 4), two at 3, and three and four at 10 and 11 (the floor gate leaves the rest).
+  const smallHeights: ReadonlyArray<readonly [usable: number, rows: number]> = [
+    [1, 1], [2, 1], [3, 2], [4, 1], [10, 3], [11, 4],
+  ];
+  for (const [usable, expected] of smallHeights) {
+    const rows = at(usable);
+    assert.equal(rows.length, usable, `${usable}: no render returns more lines than usable`);
+    assert.ok(rows.some(line => line.includes("$a")), `${usable}: the name's own row draws`);
+    assert.equal(markerRows(rows).length, expected, `${usable}: the body holds ${expected} meaning rows`);
+    if (expected < 4) assert.ok(markerRows(rows).at(-1)!.trimEnd().endsWith("…"), `${usable}: cut, and marked`);
+    else assert.equal(rows.some(line => line.includes("…")), false, `${usable}: whole, and nothing cut`);
+  }
+  // A line's height never depends on where the highlight is: the four-row meaning draws whole while
+  // it is picked and whole while it is not (the `only the highlighted line is capped` mutation).
+  const steady = viewAt({ rows: 14, content: fourRow });
+  steady.render(78);
+  assert.equal(markerRows(steady.render(78).map(innerOf)).length, 4, "the picked line draws its four rows");
+  steady.handleInput("j");
+  assert.equal(markerRows(steady.render(78).map(innerOf)).length, 4, "and keeps them once the highlight leaves");
+  // A sentence that wraps to three rows takes them whole at ten usable rows, leaving one body row
+  // and no column header; one row lower it gives way with the header and the body takes three (D6).
+  const sentence = `${"a".repeat(160)} · x`;
+  const rowsAt = (usable: number): string[] => viewAt({
+    rows: usable,
+    content: () => handTab({ lines: ["$v0", "$v1", "$v2", "$v3"], meanings: [], sentence }),
+  }).render(78).map(innerOf);
+  assert.equal(rowsAt(10).filter(line => line.includes("aaaa")).length, 3, "the sentence draws whole at ten");
+  assert.equal(rowsAt(9).filter(line => line.includes("aaaa")).length, 0, "and not at nine");
+  assert.equal(rowsAt(10).filter(line => line.includes("$v")).length, 1, "leaving one body row at ten");
+  assert.equal(rowsAt(9).filter(line => line.includes("$v")).length, 3, "and three at nine");
+  assert.equal(rowsAt(10).some(line => line.trimStart().startsWith("name")), false, "with no header at ten");
+  assert.equal(rowsAt(9).some(line => line.trimStart().startsWith("name")), false, "and none at nine either");
 });

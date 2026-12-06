@@ -121,8 +121,8 @@ function statementOf(inputs: ReferenceInputs): string {
 }
 
 /**
- * The Modifiers section's content: one page with no sources, the statement in the tab strip's row,
- * and one table of five groups (design D1, D4–D8).
+ * The Modifiers section's content: one page with no sources, the statement as the note that opens
+ * the table's body, and one table of five groups (design D1, D4–D8).
  */
 export const modifiersPage: SectionBuilder = (inputs, _source, _width) => {
   const isForeground = foregroundCheck(inputs.theme);

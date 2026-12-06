@@ -182,7 +182,7 @@ function linesOf(
   for (const [form, value] of Object.entries(reading.forms)) {
     // A form's copy text is its name as a format writes it, and its indent belongs to the column
     // alone; the contract carries one meaning per variable, so a form's meaning is blank. The form's
-    // own name is the quieter role, so it reads as a member of the variable above it (D5).
+    // own name takes the meaning role, so it reads as a member of the variable above it (D3, D5).
     const written = `${key}|${form}`;
     lines.push({
       kind: "line",

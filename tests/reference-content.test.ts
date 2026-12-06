@@ -1710,12 +1710,6 @@ test("redgreen look-vars-body Variables answers a table body with VARIABLES_COLU
     .filter(line => line.name.startsWith("$path|"));
   assert.ok(forms.length >= 2);
   for (const form of forms) assert.equal(form.cells[0]?.role, "meaning", `${form.name}'s own name`);
-  // Every other cell inherits its column's role, so no builder paints a colour.
-  for (const line of drawn(jefferson)) {
-    for (const [index, cell] of line.cells.entries()) {
-      assert.ok(cell.role === undefined || typeof cell.role === "string", `${line.name} column ${index}`);
-    }
-  }
   // The Number column writes the number a modifier reads, and a Boolean, a composed variable and a
   // variable with no number all read as none (design D5).
   const { registry: numbers } = await registered({

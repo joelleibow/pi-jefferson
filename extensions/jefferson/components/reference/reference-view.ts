@@ -63,7 +63,7 @@ const FRAME = 4;
 const GUESSED_ROWS = 9;
 
 /** The rows the whole header band takes: a blank, the art, a blank, the tagline, a blank (D6). */
-const HEADER_BAND_ROWS = 10;
+const HEADER_BAND_ROWS = 1 + WORDMARK_ROWS.length + 3;
 
 /** What the cursor draws in the gutter, before the highlighted line's own columns (design D1). */
 const CURSOR = "✦ ";
@@ -190,10 +190,13 @@ function layoutOf(
   const header = isTable ? take(1) : false;
   // Tier 7 is the floor itself: nothing below it is taken unless the body can still hold it.
   if (!ok || left < spec.bodyFloor) ok = false;
-  const breathingMenu = ok && menu && takeFloor(1);
-  const breathingTabs = breathingMenu && tabs && takeFloor(1);
-  const breathingSentence = breathingMenu && sentence > 0 && takeFloor(1);
-  const headerBand = breathingMenu && takeFloor(HEADER_BAND_ROWS);
+  // Tier 8 is one block, taken whole or not at all: a blank after the menu, one after the tab strip
+  // when the section has sources, and one after the sentence when it draws (design D6).
+  const breathing = ok && menu && takeFloor(1 + (tabs ? 1 : 0) + (sentence > 0 ? 1 : 0));
+  const breathingMenu = breathing;
+  const breathingTabs = breathing && tabs;
+  const breathingSentence = breathing && sentence > 0;
+  const headerBand = breathing && takeFloor(HEADER_BAND_ROWS);
   return {
     hints, framed, menu, tabs, sentence, header, breathingMenu, breathingTabs, breathingSentence,
     headerBand, body: left,
@@ -247,6 +250,35 @@ function spaces(count: number): string {
 }
 
 /**
+ * The graphemes `visibleWidth` measures in, kept once: a picture line's text is counted in columns
+ * one grapheme at a time, so a wide glyph that takes two columns takes two (design D4).
+ */
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/**
+ * One escape sequence's end, read by its grammar rather than by the next `m`: a CSI runs to its final
+ * byte in `0x40`–`0x7E`, and an OSC or an APC to BEL or to `ESC \` (design D4). The host frames every
+ * cell of a picture line in `\x1b[0m\x1b]8;;\x07`, so a reader that ran every escape to the next `m`
+ * would read that frame as swallowing the cell's own text.
+ */
+function escapeEnd(text: string, at: number): number {
+  const lead = text[at + 1];
+  if (lead === "[") {
+    let end = at + 2;
+    while (end < text.length && (text.charCodeAt(end) < 0x40 || text.charCodeAt(end) > 0x7e)) end++;
+    return Math.min(end + 1, text.length);
+  }
+  if (lead === "]" || lead === "_") {
+    for (let end = at + 2; end < text.length; end++) {
+      if (text[end] === "\x07") return end + 1;
+      if (text[end] === "\x1b" && text[end + 1] === "\\") return end + 2;
+    }
+    return text.length;
+  }
+  return Math.min(at + 2, text.length);
+}
+
+/**
  * One picture line with the band and the underline opened at the picked span's first column and
  * reopened after every code that closes them, so the span keeps both across an instrument's own
  * styling and an instrument's own background still covers its own columns (design D4).
@@ -258,44 +290,39 @@ function pickedSpan(text: string, start: number, width: number, palette: Palette
   let out = "";
   let column = 0;
   let opened = false;
-  let at = 0;
-  while (at < text.length) {
-    if (text[at] === "\x1b") {
-      const stop = text.indexOf("m", at);
-      if (stop === -1) {
-        out += text.slice(at);
-        break;
-      }
-      const code = text.slice(at, stop + 1);
-      if (!opened && column === start) {
-        out += open;
-        opened = true;
-      }
-      if (opened && column >= end) {
-        out += close;
-        opened = false;
-      }
-      out += code;
-      // The three whole codes a cell's own styling, the host's frame and a clip write.
-      if (opened && /^\x1b\[(?:0|24|49)m$/.test(code)) out += open;
-      at = stop + 1;
-      continue;
-    }
-    if (!opened && column === start) {
+  /** Open where the walk first reaches the span's first column, and close past its last. */
+  const edge = (): void => {
+    if (!opened && column >= start && column < end) {
       out += open;
       opened = true;
     }
-    if (false) out += "";
     if (opened && column >= end) {
       out += close;
       opened = false;
     }
-    const cell = String.fromCodePoint(text.codePointAt(at)!);
-    out += cell;
-    column += visibleWidth(cell);
-    at += cell.length;
+  };
+  let at = 0;
+  while (at < text.length) {
+    if (text[at] === "\x1b") {
+      const stop = escapeEnd(text, at);
+      const code = text.slice(at, stop);
+      edge();
+      out += code;
+      // The three whole codes a cell's own styling, the host's frame and a clip write.
+      if (opened && /^\x1b\[(?:0|24|49)m$/.test(code)) out += open;
+      at = stop;
+      continue;
+    }
+    let stop = at;
+    while (stop < text.length && text[stop] !== "\x1b") stop++;
+    for (const { segment } of GRAPHEMES.segment(text.slice(at, stop))) {
+      edge();
+      out += segment;
+      column += visibleWidth(segment);
+    }
+    at = stop;
   }
-  if (!opened && column === start) out += open;
+  edge();
   if (opened) out += close;
   return out;
 }
@@ -565,7 +592,8 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
       let text = spaces(HEADER_INSET);
       let openStart = 0;
       let openWidth = 0;
-      if (marks.left) text += `${TAB_MARK}${TAB_JOIN}`;
+      // An overflow mark is furniture, so it takes the inactive labels' own role (design D1, D6).
+      if (marks.left) text += `${palette.role("meaning", TAB_MARK)}${TAB_JOIN}`;
       for (const [position, index] of ordered.entries()) {
         if (position > 0) text += TAB_JOIN;
         const label = index === at ? openText : labelOf(index);
@@ -577,7 +605,7 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
           text += palette.role("meaning", label);
         }
       }
-      if (marks.right) text += `${TAB_JOIN}${TAB_MARK}`;
+      if (marks.right) text += `${TAB_JOIN}${palette.role("meaning", TAB_MARK)}`;
       text += `${TAB_JOIN}${palette.role("quieter", TAB_CUE, false, { italic: true })}`;
       return { text, open: openStart, openWidth };
     };
@@ -618,7 +646,7 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
     /** A group heading: a star, its title, and the rule that fades out across the row (design D5). */
     const headingRow = (text: string, colour: Parameters<Palette["painting"]>[0]): string => {
       const head = `${palette.painting(colour, POINTER)} ${palette.painting(colour, text, { bold: true })} `;
-      return fitColumns(`${head}${ruleOf(colour, Math.max(0, inner - visibleWidth(head)))}`, inner, "");
+      return fitColumns(`${head}${ruleOf(colour, Math.max(0, inner - visibleWidth(head)))}`, inner, TAB_MARK);
     };
 
     /** The band behind a highlighted table row, reopened after every reset the row's text writes. */
@@ -703,11 +731,11 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
       picture: ReferencePictureBody, line: ReferencePictureRow, active: boolean,
       anchor: { readonly start: number; readonly width: number } | undefined,
     ): string => {
+      // The picked row's label is the `name` role picked, which is the painting's pink on a dark
+      // terminal and the theme's own text on a light one (design D1; owner-rulings.md R4 Q1 B).
       const label = line.label === undefined
         ? spaces(picture.labelWidth)
-        : active
-          ? palette.painting("pink", fitColumns(line.label, picture.labelWidth, ""), { bold: true })
-          : palette.role("quieter", fitColumns(line.label, picture.labelWidth, ""));
+        : palette.role("name", fitColumns(line.label, picture.labelWidth, ""), active);
       const text = active && anchor !== undefined
         ? pickedSpan(line.text, anchor.start, anchor.width, palette)
         : line.text;
@@ -806,16 +834,13 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
         }
         break;
       }
-      // The connectors go as one block: the picture's two edges, the pointer's two rows, and the
-      // blank row above the statement (design D7).
-      const connectors = picked === undefined
-        ? [pictureEdge(picture, TOP_LEFT, TOP_RIGHT), pictureEdge(picture, BOTTOM_LEFT, BOTTOM_RIGHT), ""]
-        : [pictureEdge(picture, TOP_LEFT, TOP_RIGHT), pictureEdge(picture, BOTTOM_LEFT, BOTTOM_RIGHT),
-          "", ""];
+      // The connectors go as one block: the picture's two edges, the blank row above the statement,
+      // and the pointer's two rows when something is picked (design D7).
+      const connectors = picked === undefined ? 3 : 5;
       let remaining = layout.body - coreLength();
       let joined = false;
-      if (remaining >= connectors.length) {
-        remaining -= connectors.length;
+      if (remaining >= connectors) {
+        remaining -= connectors;
         joined = true;
       }
       let caption: string | undefined;

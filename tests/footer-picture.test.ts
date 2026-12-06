@@ -10,12 +10,19 @@ import { test } from "node:test";
 import { sliceByColumn, stripTerminalSequences, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
 import type { Cell, Row } from "../extensions/jefferson/components/row/row.ts";
-import type { Instrument } from "../extensions/jefferson/components/instruments/instrument.ts";
+import {
+  instrumentBindings, type BoundInstrument,
+} from "../extensions/jefferson/components/instruments/instrument-binding.ts";
+import {
+  DEFAULT_CELL_TEXT, OFFERED_OPTIONS, type Instrument,
+} from "../extensions/jefferson/components/instruments/instrument.ts";
+import type { InternalVariable, VariableLookup } from "../extensions/jefferson/components/variables/variable.ts";
 import {
   createFooter, renderFooterPicture, type CellText,
 } from "../extensions/jefferson/components/row/row-renderer.ts";
 import { INSTANT_NAMES, type Instants, type Readings } from "../extensions/jefferson/data/session-data-store.ts";
-import { fakeTheme } from "./fake-theme.ts";
+import { foregroundCheck } from "../extensions/jefferson/format.ts";
+import { fakeTheme, themeFor } from "./fake-theme.ts";
 
 /** Every instant a store created at 0 holds: these fixtures read values, not times. */
 const zeroInstants = Object.fromEntries(INSTANT_NAMES.map(name => [name, 0])) as Instants;
@@ -88,9 +95,15 @@ test("redgreen look-B2 an anchor is exactly the columns its instrument's own tex
   // A right-aligned cell's text ends at the row's right edge, so its pad sits before the anchor.
   const right = picture.anchors.find(anchor => anchor.holder === rows[1]!.cells[0]!.holder)!;
   assert.equal(right.start + right.width, width, "the right-aligned text ends at the row's edge");
-  // The allocations tile each row's width, which is what makes the walk from `start` sound.
-  const first = picture.anchors.filter(anchor => anchor.line === 0);
-  assert.equal(first.length, 2);
+  // The allocations tile each row to the render's width: each left-aligned cell starts one joint
+  // past the cell before it, so the anchors' starts are the allocations summed, and a right-aligned
+  // row ends at the row's edge. A moved render order moves both.
+  const tiling = renderFooterPicture([rowOf(["aa", "bb", "cc"])], readings, fakeTheme(), 0, 60, reader);
+  assert.deepEqual(tiling.anchors.map(anchor => anchor.start), [0, 3, 6], "each cell starts where the one before ended");
+  assert.deepEqual(tiling.anchors.map(anchor => anchor.width), [2, 2, 2], "and each takes its own columns");
+  const rightEdge = renderFooterPicture([rowOf(["aa", "bb"], "right")], readings, fakeTheme(), 0, 60, reader);
+  assert.deepEqual(rightEdge.anchors.map(anchor => anchor.start + anchor.width), [57, 60],
+    "and a right-aligned row ends at the row's edge");
 });
 
 test("redgreen look-B3 a cell the host gave no columns reports no anchor and is squeezed; past the tenth reports neither", () => {
@@ -107,10 +120,13 @@ test("redgreen look-B3 a cell the host gave no columns reports no anchor and is 
   assert.ok(picture.squeezed.has(squeezed.cells[0]!.holder), "the narrow cell is reported squeezed");
   assert.equal(picture.anchors[0]!.holder, wide.cells[0]!.holder);
 
-  // A cell whose text is empty draws nothing, so it is never called squeezed.
+  // A cell whose text is empty draws nothing, so it is never called squeezed, whatever the store's
+  // own state: the rule is about the reader's answer, not about whether a sample is live.
   const empty = rowOf(["", "o".repeat(200)]);
-  const withEmpty = renderFooterPicture([{ distribution: "content", cells: empty.cells }], readings, fakeTheme(), 0, 20, reader);
-  assert.equal(withEmpty.squeezed.size, 0, "an empty draw is not a squeeze");
+  for (const sample of [readings, { ...readings, sampledAt: undefined }]) {
+    const withEmpty = renderFooterPicture([{ distribution: "content", cells: empty.cells }], sample, fakeTheme(), 0, 20, reader);
+    assert.equal(withEmpty.squeezed.size, 0, "an empty draw is not a squeeze");
+  }
 
   // A placement past its row's tenth has no holder, so the picture is never asked about it at all:
   // the rows it is handed hold ten cells, and the eleventh is not among them.
@@ -140,8 +156,37 @@ test("redgreen look-B4 the picture hands the store no instant while the footer s
   createFooter(rows, () => readings, fakeTheme(), 0).render(78);
   assert.ok(expired.length > 0, "the footer's own reader asks the instrument, and hands over its instants");
 
-  // With a released store the reader answers nothing, so no cell has an anchor.
+  // The same difference over a real store and a showing `$timed(model, 5)` piece: the picture's read
+  // asks `drawn`, which expires nothing, so the store is handed no instant and no timer is armed,
+  // while the footer's read asks `render` and hands the piece's own instant over. Rows opens no
+  // timer because the picture's reader hands the store nothing (design D4, D7; spec "Rows open over
+  // a showing timed piece").
+  const instants: number[] = [];
+  // The piece counts from the instant its variable last changed, so the variable hands one out.
+  const model: InternalVariable = { text: ({ model: running }) => running, changedAt: () => 0 };
+  const lookup: VariableLookup = name => (name === "model"
+    ? { kind: "known", full: "model", variable: model }
+    : { kind: "unknown" });
+  const bind = instrumentBindings(foregroundCheck(themeFor("truecolor")), lookup,
+    instant => instants.push(instant), new Map());
+  const piece = bind({ name: "probe-timed", defaultFormat: "$timed(model, 5)", options: OFFERED_OPTIONS });
+  const showing: Readings = { ...readings, model: "claude-opus-4" };
+  const timedRows: Row<BoundInstrument>[] = [{ distribution: "content", cells: [{ holder: { current: piece }, align: "left" }] }];
+  const pictured = renderFooterPicture(timedRows, showing, themeFor("truecolor"), 0, 78,
+    (instrument, sample, width, theme) => instrument.drawn(sample, width, theme).text);
+  assert.ok(pictured.lines[0]!.includes("claude-opus-4"), "the piece draws while it shows");
+  assert.deepEqual(instants, [], "the picture hands the store no instant");
+  createFooter(timedRows, () => showing, themeFor("truecolor"), 0).render(78);
+  assert.ok(instants.length > 0, "and the footer's own read still hands over its own");
+
+  // With a released store the reader answers nothing, so no cell has an anchor; a reader that still
+  // draws `blank`'s placeholder keeps its own.
   const released = renderFooterPicture(rows, { ...readings, sampledAt: undefined }, fakeTheme(), 0, 78,
     () => "");
   assert.equal(released.anchors.length, 0, "a reader that draws nothing anchors nothing");
+  const blankRow = rowOf([DEFAULT_CELL_TEXT, ""]);
+  const kept = renderFooterPicture([{ distribution: "content", cells: blankRow.cells }],
+    { ...readings, sampledAt: undefined }, fakeTheme(), 0, 78, reader);
+  assert.equal(kept.anchors.length, 1, "and one that still draws keeps blank's anchor");
+  assert.equal(kept.anchors[0]!.holder, blankRow.cells[0]!.holder);
 });

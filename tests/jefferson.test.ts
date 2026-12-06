@@ -78,6 +78,49 @@ function rowOneOf(lines: readonly string[]): string {
   return (cut === -1 ? inner : inner.slice(0, cut)).trim();
 }
 
+/**
+ * One escape sequence's end, read by its grammar: a CSI runs to its final byte, and an OSC or APC to
+ * BEL or to `ESC \`. A reader that ran every escape to its next `m` would read the host's own frame
+ * (`\x1b]8;;\x07`) as swallowing the cell's text up to some later `m` (design D4).
+ */
+function escapeEnd(line: string, at: number): number {
+  const lead = line[at + 1];
+  if (lead === "[") {
+    let end = at + 2;
+    while (end < line.length && (line.charCodeAt(end) < 0x40 || line.charCodeAt(end) > 0x7e)) end++;
+    return Math.min(end + 1, line.length);
+  }
+  if (lead === "]" || lead === "_") {
+    for (let end = at + 2; end < line.length; end++) {
+      if (line[end] === "\x07") return end + 1;
+      if (line[end] === "\x1b" && line[end + 1] === "\\") return end + 2;
+    }
+    return line.length;
+  }
+  return Math.min(at + 2, line.length);
+}
+
+/** The text a line draws underlined, read on the raw line so the underline is still there to read. */
+function underlinedOf(lines: readonly string[]): string {
+  const line = lines.find(one => inside(one).trimStart().startsWith("row 1"));
+  assert.ok(line !== undefined, `no \`row 1\` line in ${JSON.stringify(lines.map(inside))}`);
+  let text = "";
+  let underlined = false;
+  for (let at = 0; at < line.length;) {
+    if (line[at] === "\x1b") {
+      const stop = escapeEnd(line, at);
+      const code = line.slice(at, stop);
+      if (code === "\x1b[4m") underlined = true;
+      else if (code === "\x1b[24m" || code === "\x1b[0m") underlined = false;
+      at = stop;
+      continue;
+    }
+    if (underlined) text += line[at];
+    at += 1;
+  }
+  return text;
+}
+
 /** One card field's value on the frame, or a failure naming the fields it drew. */
 function cardFieldOf(lines: readonly string[], key: string): string {
   const line = lines.find(one => inside(one).trimStart().replace(/^│\s*/, "").startsWith(key));
@@ -159,7 +202,9 @@ test("redgreen readiness-R2-4 a provider's throw while Rows draws is contained e
   // The card's format field keeps the top level's written format, and the picture draws no value.
   assert.equal(cardFieldOf(lines, "format"), "$taiknr.saved", "the top level's format");
   assert.equal(rowOneOf(lines), "", "and the drawing cell carries no value");
-  assert.equal(lines.some(line => inside(line).includes("\x1b[4m")), false, "no underline, because nothing drew");
+  // The raw line, because `inside` has already dropped the codes: nothing drew, so nothing is
+  // underlined and no anchor was reported (design D4, D7).
+  assert.equal(lines.some(line => line.includes("\x1b[4m")), false, "no underline, because nothing drew");
 });
 
 test("redgreen S9 the command's description names the four sections it shows", () => {
@@ -495,6 +540,36 @@ test("redgreen look-rows-timed Rows open over a showing timed piece arms no time
   assert.equal(stripTerminalSequences(session.lines(120)[0] ?? "").includes("claude-opus-4"), false,
     "the footer's piece hides on time");
   session.footers.at(-1)?.dispose?.();
+});
+
+test("redgreen look-picture-span the underlined span is exactly the picked instrument's own text", async (t) => {
+  // The band and the underline land on the picked placement's own columns, which takes reading the
+  // picture line's codes by their grammar and its text by grapheme: the host frames every cell in
+  // `\x1b[0m\x1b]8;;\x07`, and a wide glyph takes two columns (design D4).
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: {
+      first: { format: "alpha", label: "" },
+      wide: { format: "\u{1F469}\u200D\u{1F4BB}", label: "" },
+      second: { format: "gamma", label: "" },
+    },
+    rows: [[{ instrument: "first" }, { instrument: "wide" }, { instrument: "second" }]],
+  });
+  const session = await harness().start({
+    model: { provider: "anthropic", id: "claude-opus-4" },
+    terminal: { rows: 60, columns: 120 },
+  });
+  await session.command();
+  const overlay = onlyOverlay(session);
+  overlay.component!.render(120);
+  overlay.component!.handleInput("r");
+  const first = overlay.component!.render(120);
+  assert.ok(first.map(inside).some(line => line.trimStart().startsWith("row 1")), "the picture's first row draws");
+  assert.equal(underlinedOf(first), "alpha", "the first placement is underlined while it is picked");
+  overlay.component!.handleInput("j");
+  overlay.component!.handleInput("j");
+  const third = overlay.component!.render(120);
+  assert.equal(underlinedOf(third), "gamma", "and the third after two j, past a wide glyph");
 });
 
 test("E9 a rejected custom is reported once as a warning, and pi keeps running", async (t) => {
