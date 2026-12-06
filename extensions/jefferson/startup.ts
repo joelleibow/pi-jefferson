@@ -23,7 +23,7 @@ import { referenceContent } from "./reference-content.ts";
 import { FALLBACK, SHIPPED } from "./shipped.ts";
 
 /** The overlay's geometry: the one home of its width, its anchor and its margins (design D1). */
-const overlayOptions = { anchor: "center", width: "90%", minWidth: 76, margin: 1 } as const satisfies OverlayOptions;
+const overlayOptions = { anchor: "center", width: "90%", minWidth: 78, margin: 1 } as const satisfies OverlayOptions;
 
 /** What a rejection of the overlay's own promise is reported as, once. A non-Error has no message. */
 function openFailure(error: unknown): string {
@@ -167,9 +167,9 @@ export function startUp(pi: ExtensionAPI): void {
         requestRender: () => tui.requestRender(),
         // One frame's content: the section the view holds and the source it asks for, built over the
         // sample read once per call and never once at open (design D1).
-        content: (section, source) => referenceContent({
+        content: (section, source, width) => referenceContent({
           sample: sample(), registry, configuration, theme, record: fault => faults.record(fault),
-        }, section, source),
+        }, section, source, width),
         copy: copyToClipboard,
         close: () => done(undefined),
       }), { overlay: true, overlayOptions });

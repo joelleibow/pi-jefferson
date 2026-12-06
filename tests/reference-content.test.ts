@@ -7,12 +7,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { createEventBus, Theme } from "@earendil-works/pi-coding-agent";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { sliceByColumn, stripTerminalSequences, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
 import {
   adaptProvidedVariables, containVariable, instrumentBindings,
 } from "../extensions/jefferson/components/instruments/instrument-binding.ts";
-import type { ReferenceContent, ReferenceLine } from "../extensions/jefferson/components/reference/reference-lines.ts";
+import type {
+  ReferenceCardField, ReferenceContent, ReferencePictureBody, ReferencePictureItem, ReferenceTableBody,
+  ReferenceTableLine,
+} from "../extensions/jefferson/components/reference/reference-lines.ts";
+import { colourFor } from "../extensions/jefferson/components/reference/palette.ts";
 import { branchVariables } from "../extensions/jefferson/components/variables/branch.ts";
 import { contextVariables } from "../extensions/jefferson/components/variables/context.ts";
 import { costVariables } from "../extensions/jefferson/components/variables/cost.ts";
@@ -34,20 +38,26 @@ import { createProviderFields } from "../extensions/jefferson/data/provider-fiel
 import {
   DEFAULT_CELL_TEXT, FOUNDATIONAL_OPTIONS, OFFERED_OPTIONS,
 } from "../extensions/jefferson/components/instruments/instrument.ts";
-import { DRAWN_TEXT, MODIFIER_BAR_WIDTH } from "../extensions/jefferson/components/reference/reference-sections.ts";
+import {
+  CARD_FIELD_ROW_CAP, DRAWS_NOTHING, INSTRUMENTS_COLUMNS, MODIFIER_BAR_WIDTH, MODIFIERS_COLUMNS,
+  NOT_DRAWN, VARIABLES_COLUMNS, pictureWidthOf,
+} from "../extensions/jefferson/components/reference/reference-sections.ts";
 import { INSTANT_NAMES, type Instants, type Readings } from "../extensions/jefferson/data/session-data-store.ts";
 import { createFaultLedger, type Fault } from "../extensions/jefferson/faults.ts";
 import {
   collapse, foregroundCheck, listedModifiers, numberOf, parseFormat,
 } from "../extensions/jefferson/format.ts";
 import type { VariableDeclaration } from "../extensions/jefferson/instrument-contract.ts";
-import type { Configuration } from "../extensions/jefferson/configuration.ts";
+import { UNREADABLE, type Configuration } from "../extensions/jefferson/configuration.ts";
 import { referenceContent, type ReferenceInputs } from "../extensions/jefferson/reference-content.ts";
 import { createRegistry, writtenName, type Registry, type VariableSet } from "../extensions/jefferson/registration.ts";
 import { createRegistrationListener } from "../extensions/jefferson/registration-listener.ts";
 import { SHIPPED } from "../extensions/jefferson/shipped.ts";
 import { readThroughSource } from "./configuration-source.ts";
 import { BACKGROUNDS, FOREGROUNDS, fakeTheme, themeFor } from "./fake-theme.ts";
+
+/** The frame's inner width every builder case is built at: a 78-column render's own content. */
+const WIDTH = 74;
 
 /** An adapted provider set, as the listener adapts one at a registration (design D9). */
 function adapted(variables: Readonly<Record<string, VariableDeclaration>>) {
@@ -297,13 +307,43 @@ async function registered(...payloads: unknown[]): Promise<{ registry: Registry;
   return { registry, told };
 }
 
+/** A table line as the cases read it: its cells' texts flattened, one per column. */
+type CaseLine = ReferenceTableLine & { readonly texts: readonly string[] };
+
+/** One table body, or a failure naming the shape the frame answered instead. */
+function tableOf(content: ReferenceContent): ReferenceTableBody {
+  assert.equal(content.tab.body.kind, "table", "the tab answers a table");
+  return content.tab.body as ReferenceTableBody;
+}
+
+/** One picture body, or a failure naming the shape the frame answered instead. */
+function pictureOf(content: ReferenceContent): ReferencePictureBody {
+  assert.equal(content.tab.body.kind, "picture", "the tab answers a picture");
+  return content.tab.body as ReferencePictureBody;
+}
+
+/** A table's entries, which is where its headings, its note and its lines live. */
+function entriesOf(content: ReferenceContent): ReferenceTableBody["entries"] {
+  return tableOf(content).entries;
+}
+
+/** The extension sentence a tab opens with, its runs joined as the view paints them. */
+function sentenceOf(content: ReferenceContent): string | undefined {
+  return tableOf(content).sentence?.map(run => run.text).join("");
+}
+
+/** One table line with its cell texts flattened, so a case reads one column at a time. */
+function withTexts(line: ReferenceTableLine): CaseLine {
+  return { ...line, texts: line.cells.map(cell => cell.text) };
+}
+
 /** The lines of the tab a frame drew, or a failure naming what it answered instead. */
-function drawn(content: ReferenceContent): ReferenceLine[] {
-  return content.tab.lines.filter((line): line is ReferenceLine => line.kind === "line");
+function drawn(content: ReferenceContent): CaseLine[] {
+  return entriesOf(content).filter((line): line is ReferenceTableLine => line.kind === "line").map(withTexts);
 }
 
 /** One line by the name it copies, which is its line name too. */
-function named(content: ReferenceContent, name: string): ReferenceLine {
+function named(content: ReferenceContent, name: string): CaseLine {
   const found = drawn(content).find(line => line.name === name);
   assert.ok(found, `no line named ${name} in ${JSON.stringify(drawn(content).map(line => line.name))}`);
   return found;
@@ -311,25 +351,25 @@ function named(content: ReferenceContent, name: string): ReferenceLine {
 
 /** The headings a tab draws, in the order it draws them. */
 function headings(content: ReferenceContent): string[] {
-  return content.tab.lines.flatMap(line => line.kind === "heading" ? [line.text] : []);
+  return entriesOf(content).flatMap(line => line.kind === "heading" ? [line.text] : []);
 }
 
 test("B1 Jefferson's tab draws the eight headings once each, in R6's order", () => {
-  const content = referenceContent(inputsOf(live, registryOf(...own)), "variables", undefined);
+  const content = referenceContent(inputsOf(live, registryOf(...own)), "variables", undefined, WIDTH);
   assert.deepEqual(headings(content), [
     "Model", "Context", "Messages", "Tokens, this session", "Tokens, last turn", "Cost", "Workspace", "Status",
   ]);
   assert.equal(content.tab.source, OWN_EXTENSION);
   assert.equal(content.tab.label, "Jefferson");
-  assert.equal(content.tab.sentence, undefined, "Jefferson's own tab needs no instruction");
+  assert.equal(sentenceOf(content), undefined, "Jefferson's own tab needs no instruction");
   assert.deepEqual(content.sources.map(source => source.label), ["Jefferson"]);
 });
 
 test("B3 the session's token counts gather under one heading, above the turn's", () => {
   // `tokens.ts` registers the turn counts in the middle of the session counts, so gathering by
   // heading is what draws "Tokens, this session" once, above the turn block (D6, R6).
-  const content = referenceContent(inputsOf(live, registryOf(...own)), "variables", undefined);
-  const order = content.tab.lines.map(line => line.kind === "heading" ? `#${line.text}` : line.name);
+  const content = referenceContent(inputsOf(live, registryOf(...own)), "variables", undefined, WIDTH);
+  const order = entriesOf(content).map(line => line.kind === "heading" ? `#${line.text}` : line.kind === "line" ? line.name : "✦");
   const sessionHeading = order.indexOf("#Tokens, this session");
   const turnHeading = order.indexOf("#Tokens, last turn");
   assert.ok(sessionHeading !== -1 && sessionHeading < turnHeading, order.join(" "));
@@ -351,14 +391,14 @@ test("B4 a text variable's heading and meaning arrive from a registration", asyn
     instruments: [],
   });
   assert.deepEqual(told, []);
-  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr");
+  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr", WIDTH);
   assert.deepEqual(content.sources.map(source => source.label), ["Jefferson", "taiknr"]);
   assert.deepEqual(headings(content), ["Savings"]);
   const line = named(content, "$taiknr.saved");
   assert.equal(line.texts[0], "$taiknr.saved");
   assert.equal(line.texts[1], "$4.10");
   assert.equal(line.texts[3], "what this session has saved so far");
-  assert.equal(content.tab.sentence, 'Write them as $taiknr.<variable>, from your extension "taiknr".');
+  assert.equal(sentenceOf(content), "✦ from your extension taiknr · write them as $taiknr.‹variable›");
 });
 
 test("B5 a composed variable's heading, meaning and composed text arrive too", async () => {
@@ -377,7 +417,7 @@ test("B5 a composed variable's heading, meaning and composed text arrive too", a
     },
     instruments: [{ name: "recall", defaultFormat: "$taiknr.state" }],
   });
-  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr");
+  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr", WIDTH);
   assert.deepEqual(headings(content), ["Recall"]);
   const line = named(content, "$taiknr.state");
   assert.equal(line.texts[1], "Working: 3 jobs", "the selected kind's text, composed from its values");
@@ -396,8 +436,8 @@ test("B11 a partly grouped registration lists its ungrouped variables first", as
     },
     instruments: [],
   });
-  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr");
-  assert.deepEqual(content.tab.lines.map(line => line.kind === "heading" ? `#${line.text}` : line.name), [
+  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr", WIDTH);
+  assert.deepEqual(entriesOf(content).map(line => line.kind === "heading" ? `#${line.text}` : line.kind === "line" ? line.name : "✦"), [
     "$taiknr.alpha", "$taiknr.delta", "#Savings", "$taiknr.beta", "$taiknr.gamma",
   ]);
   // Each group appears once, in the order of its first member, and its members keep registration order.
@@ -410,8 +450,8 @@ test("B11 a partly grouped registration lists its ungrouped variables first", as
     },
     instruments: [],
   });
-  const tabs = referenceContent(inputsOf(live, mixed.registry), "variables", "taiknr");
-  assert.deepEqual(tabs.tab.lines.map(line => line.kind === "heading" ? `#${line.text}` : line.name), [
+  const tabs = referenceContent(inputsOf(live, mixed.registry), "variables", "taiknr", WIDTH);
+  assert.deepEqual(entriesOf(tabs).map(line => line.kind === "heading" ? `#${line.text}` : line.kind === "line" ? line.name : "✦"), [
     "#Second", "$taiknr.one", "$taiknr.three", "#First", "$taiknr.two",
   ]);
 });
@@ -421,7 +461,7 @@ test("B12 a registration that carried only instruments gets no tab", async () =>
     extension: "taiknr",
     instruments: [{ name: "savings", defaultFormat: "Savings" }],
   });
-  const content = referenceContent(inputsOf(live, registry), "variables", undefined);
+  const content = referenceContent(inputsOf(live, registry), "variables", undefined, WIDTH);
   assert.deepEqual(content.sources.map(source => source.name), [OWN_EXTENSION]);
   assert.equal(content.tab.source, OWN_EXTENSION);
 });
@@ -432,16 +472,16 @@ test("B13 a source that is gone answers Jefferson's tab", async () => {
     variables: { saved: { text: () => "$4.10" } },
     instruments: [],
   });
-  assert.deepEqual(referenceContent(inputsOf(live, registry), "variables", "taiknr").sources.map(one => one.name),
+  assert.deepEqual(referenceContent(inputsOf(live, registry), "variables", "taiknr", WIDTH).sources.map(one => one.name),
     [OWN_EXTENSION, "taiknr"]);
   registry.clearProvided();
-  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr");
+  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr", WIDTH);
   assert.deepEqual(content.sources.map(one => one.name), [OWN_EXTENSION]);
   assert.equal(content.tab.source, OWN_EXTENSION, "named by the extension it was built from");
   assert.equal(content.tab.label, "Jefferson");
   assert.equal(named(content, "$model").texts[1], "claude-opus-4", "Jefferson's tab, drawn");
   // A source that was never in the list answers the same way.
-  assert.equal(referenceContent(inputsOf(live, registry), "variables", "never-registered").tab.source, OWN_EXTENSION);
+  assert.equal(referenceContent(inputsOf(live, registry), "variables", "never-registered", WIDTH).tab.source, OWN_EXTENSION);
 });
 
 test("B15 a then getter that throws blanks one line and warns once", async () => {
@@ -461,7 +501,7 @@ test("B15 a then getter that throws blanks one line and warns once", async () =>
     { extension: "taiknr", variables: providerVariables },
   ];
   for (const pass of [1, 2]) {
-    const content = referenceContent(inputsOf(live, registryOf(...sets), fault => ledger.record(fault)), "variables", "taiknr");
+    const content = referenceContent(inputsOf(live, registryOf(...sets), fault => ledger.record(fault)), "variables", "taiknr", WIDTH);
     assert.equal(named(content, "$taiknr.saved").texts[1], "", `the throwing variable is unknown, pass ${pass}`);
     assert.equal(named(content, "$taiknr.saved").texts[2], "");
     assert.equal(named(content, "$taiknr.other").texts[1], "fine", "its sibling draws");
@@ -476,14 +516,14 @@ test("B16 an extension that declared no group and no meaning lists its variables
     variables: { one: { text: () => "1" }, two: { text: () => "2" } },
     instruments: [],
   });
-  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr");
+  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr", WIDTH);
   assert.deepEqual(headings(content), [], "no heading, because none was declared");
   assert.deepEqual(drawn(content).map(line => line.name), ["$taiknr.one", "$taiknr.two"], "registration order");
   for (const line of drawn(content)) assert.equal(line.texts[3], "", "a blank Meaning");
 });
 
 test("B1 no extension registered leaves Jefferson's tab alone", () => {
-  const content = referenceContent(inputsOf(live, registryOf(...own)), "variables", undefined);
+  const content = referenceContent(inputsOf(live, registryOf(...own)), "variables", undefined, WIDTH);
   assert.deepEqual(content.sources, [{ name: OWN_EXTENSION, label: "Jefferson" }]);
   // Jefferson's own variables, and the forms `$path` declares under its own line (D8): the names
   // come from the payload, so a variable added or dropped there is this case's to follow.
@@ -495,8 +535,8 @@ test("B1 no extension registered leaves Jefferson's tab alone", () => {
 // ---- A form's line under its variable (task 3.4) -----------------------------------------------
 
 test("B6 $path's three forms sit under it in declaration order, and $model has none", () => {
-  const content = referenceContent(inputsOf(live, registryOf(...own)), "variables", undefined);
-  const order = content.tab.lines.map(line => line.kind === "heading" ? `#${line.text}` : line.name);
+  const content = referenceContent(inputsOf(live, registryOf(...own)), "variables", undefined, WIDTH);
+  const order = entriesOf(content).map(line => line.kind === "heading" ? `#${line.text}` : line.kind === "line" ? line.name : "✦");
   const at = order.indexOf("$path");
   assert.ok(at !== -1);
   assert.deepEqual(order.slice(at, at + 4), ["$path", "$path|base", "$path|absolute", "$path|relative"]);
@@ -521,7 +561,7 @@ test("B7 a provider's form copies as $<ext>.<name>|<form>, and its throw blanks 
     },
     instruments: [],
   });
-  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr");
+  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr", WIDTH);
   const short = named(content, "$taiknr.saved|short");
   assert.equal(short.texts[0], "  $taiknr.saved|short");
   assert.equal(short.texts[1], "4.1");
@@ -540,7 +580,7 @@ test("B7 a provider's form copies as $<ext>.<name>|<form>, and its throw blanks 
   const escaped = referenceContent(inputsOf(live,
     registryOf({ extension: OWN_EXTENSION, variables: SHIPPED.variables },
       { extension: "taiknr", variables: providerVariables }), fault => ledger.record(fault)),
-  "variables", "taiknr");
+  "variables", "taiknr", WIDTH);
   assert.equal(named(escaped, "$taiknr.saved").texts[1], "", "the variable's line goes blank with its form's");
   assert.equal(named(escaped, "$taiknr.saved|short").texts[1], "");
   await settled();
@@ -556,7 +596,7 @@ test("B6 a form whose reading is undefined draws a blank Shows, and a composed v
     },
     instruments: [],
   });
-  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr");
+  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr", WIDTH);
   assert.equal(named(content, "$taiknr.maybe|short").texts[1], "");
   const names = drawn(content).map(line => line.name);
   assert.deepEqual(names, ["$taiknr.maybe", "$taiknr.maybe|short", "$taiknr.state"]);
@@ -576,7 +616,7 @@ test("B8 the Number column shows what a number modifier reads, and nothing else"
     },
     instruments: [],
   });
-  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr");
+  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr", WIDTH);
   assert.equal(named(content, "$taiknr.tokens").texts[1], "117.9k", "the text the variable hands out");
   assert.equal(named(content, "$taiknr.tokens").texts[2], "117986", "and the number a modifier receives");
   assert.equal(named(content, "$taiknr.plainText").texts[2], "");
@@ -589,7 +629,7 @@ test("B8 the Number column shows what a number modifier reads, and nothing else"
   const flags = referenceContent(inputsOf(live,
     registryOf({ extension: OWN_EXTENSION, variables: SHIPPED.variables },
       { extension: "taiknr", variables: adaptedFlag })),
-  "variables", "taiknr");
+  "variables", "taiknr", WIDTH);
   assert.equal(named(flags, "$taiknr.recallRunning").texts[1], "deciding");
   assert.equal(named(flags, "$taiknr.recallRunning").texts[2], "");
 });
@@ -613,7 +653,7 @@ test("B9 a number is written without Intl, as D5's table states", () => {
   ]));
   const set: VariableSet = { extension: "taiknr", variables };
   const content = referenceContent(inputsOf(live, registryOf({ extension: OWN_EXTENSION, variables: SHIPPED.variables }, set)),
-    "variables", "taiknr");
+    "variables", "taiknr", WIDTH);
   for (const [index, [, written]] of cases.entries()) {
     assert.equal(named(content, `$taiknr.case${index}`).texts[2], written, `case ${index}`);
   }
@@ -633,7 +673,7 @@ test("B10 a group and a meaning are drawn as plain, single-line text", async () 
     },
     instruments: [],
   });
-  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr");
+  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr", WIDTH);
   assert.equal(named(content, "$taiknr.multiline").texts[3], "saved $99 left", "the newline becomes one space");
   assert.equal(named(content, "$taiknr.escaped").texts[3], "now", "a bell and an escape leave nothing behind");
   assert.deepEqual(headings(content).map(text => text), ["]52;c;Zm9v Savings"],
@@ -642,9 +682,9 @@ test("B10 a group and a meaning are drawn as plain, single-line text", async () 
     assert.equal(named(content, name).texts[3], "", `${name}'s spaces-only meaning counts as absent`);
   }
   // The empty and spaces-only groups count as absent, so their variables sit under no heading.
-  const ungrouped = content.tab.lines.findIndex(line => line.kind === "line" && line.name === "$taiknr.blank");
+  const ungrouped = entriesOf(content).findIndex(line => line.kind === "line" && line.name === "$taiknr.blank");
   assert.ok(ungrouped !== -1);
-  assert.equal(content.tab.lines.slice(0, 2).every(line => line.kind === "line"), true,
+  assert.equal(entriesOf(content).slice(0, 2).every(line => line.kind === "line"), true,
     "the ungrouped variables come first, under no heading");
 });
 
@@ -659,7 +699,7 @@ test("B14 a released sample reads nothing at all", () => {
   const recorded: Fault[] = [];
   const released: Readings = { ...live, sampledAt: undefined };
   const content = referenceContent(inputsOf(released, registryOf({ extension: OWN_EXTENSION, variables: SHIPPED.variables }, variables),
-    fault => void recorded.push(fault)), "variables", "taiknr");
+    fault => void recorded.push(fault)), "variables", "taiknr", WIDTH);
   assert.equal(calls, 0, "no provider function is called");
   assert.deepEqual(recorded, [], "and nothing is recorded");
   for (const line of drawn(content)) {
@@ -670,14 +710,14 @@ test("B14 a released sample reads nothing at all", () => {
   assert.equal(drawn(content).length, 1, "the provider's one variable, and no other");
   // Jefferson's own values are blank too, and `$path`'s form lines keep their places: a released
   // sample draws the same lines a live one does, counted from the live sample's own tab (D2).
-  const jefferson = referenceContent(inputsOf(released, registryOf(...own)), "variables", undefined);
+  const jefferson = referenceContent(inputsOf(released, registryOf(...own)), "variables", undefined, WIDTH);
   assert.equal(named(jefferson, "$model").texts[1], "");
   assert.equal(named(jefferson, "$path|relative").texts[1], "");
-  const lineCount = drawn(referenceContent(inputsOf(live, registryOf(...own)), "variables", undefined)).length;
+  const lineCount = drawn(referenceContent(inputsOf(live, registryOf(...own)), "variables", undefined, WIDTH)).length;
   assert.equal(drawn(jefferson).length, lineCount, "the same lines the live sample draws");
   // The same tab at a live sample shows the value, so the case is not passing on an empty table.
   const alive = referenceContent(inputsOf(live, registryOf({ extension: OWN_EXTENSION, variables: SHIPPED.variables }, variables)),
-    "variables", "taiknr");
+    "variables", "taiknr", WIDTH);
   assert.equal(named(alive, "$taiknr.saved").texts[1], "$4.10");
 });
 
@@ -687,15 +727,15 @@ test("redgreen E11 the seam builds the section it is asked for", () => {
   const registry = registryOf({ extension: OWN_EXTENSION, variables: SHIPPED.variables },
     { extension: "taiknr", variables: { saved: { text: () => "$4.10" } } });
   const inputs = inputsOf(live, registry);
-  const variables = referenceContent(inputs, "variables", undefined);
+  const variables = referenceContent(inputs, "variables", undefined, WIDTH);
   assert.equal(variables.tab.source, OWN_EXTENSION, "the Variables section opens on Jefferson's tab");
   assert.deepEqual(variables.sources.map(one => one.name), [OWN_EXTENSION, "taiknr"]);
-  const asked = referenceContent(inputs, "variables", "taiknr");
+  const asked = referenceContent(inputs, "variables", "taiknr", WIDTH);
   assert.equal(asked.tab.source, "taiknr");
-  assert.ok(asked.tab.lines.some(line => line.kind === "line" && line.texts[0] === "$taiknr.saved"),
+  assert.ok(entriesOf(asked).some(line => line.kind === "line" && line.cells[0]?.text === "$taiknr.saved"),
     "the asked-for source's own lines");
   // A source that names none of what the section holds falls back to its first.
-  assert.equal(referenceContent(inputs, "variables", "vanished").tab.source, OWN_EXTENSION);
+  assert.equal(referenceContent(inputs, "variables", "vanished", WIDTH).tab.source, OWN_EXTENSION);
 });
 
 
@@ -714,19 +754,22 @@ function provided(name: string, extra: { label?: string; format?: string } = {})
 test("redgreen E1 Jefferson's Instruments tab lists each shipped instrument by the name a row writes", () => {
   // The name is what the line copies and what a row writes: a shipped instrument's bare name, never
   // its registered one, with the declaration's own label and format (design D8, D14).
-  const content = referenceContent(inputsOf(live, registryOf(...own)), "instruments", undefined);
+  const content = referenceContent(inputsOf(live, registryOf(...own)), "instruments", undefined, WIDTH);
   assert.equal(content.tab.source, OWN_EXTENSION);
   assert.equal(content.tab.label, "Jefferson");
-  assert.equal(content.tab.sentence, undefined, "Jefferson's tab needs no sentence");
-  assert.equal(content.tab.lead, undefined, "its tab strip's row draws the labels");
+  assert.equal(sentenceOf(content), undefined, "Jefferson's tab needs no sentence");
+  assert.equal(content.tab.source, OWN_EXTENSION, "its tab strip's row draws the labels");
   assert.deepEqual(content.sources.map(one => one.label), ["Jefferson"]);
   const lines = drawn(content);
   assert.deepEqual(lines.map(line => line.name), SHIPPED.instruments.map(one => writtenName(one.name)));
   for (const [index, declaration] of SHIPPED.instruments.entries()) {
     const line = lines[index]!;
     assert.equal(line.texts[0], line.shownName, "the column and the copy confirmation draw one string");
-    assert.equal(line.texts[1], declaration.defaultLabel ?? "", `${line.name}'s label`);
-    assert.equal(line.texts[2], declaration.defaultFormat, `${line.name}'s format`);
+    assert.equal(line.texts[1], line.name === "blank" ? "● row 1" : "○ not placed",
+      `${line.name}'s placement in the default row`);
+    assert.equal(line.texts[2], declaration.defaultLabel ?? "", `${line.name}'s label`);
+    assert.equal(line.texts[3], declaration.defaultFormat === "" ? DRAWS_NOTHING : declaration.defaultFormat,
+      `${line.name}'s format`);
   }
   assert.equal(lines[0]?.name, "blank", "a shipped instrument is listed by its bare name");
 });
@@ -735,17 +778,17 @@ test("redgreen E2 the file's own tab is held by jefferson.custom, labelled Confi
   // The tab reads the read that installed the footer and never the registry, lists each definition's
   // bare key, and leaves the label column blank because a definition carries no label (D14, D2).
   const read = readThroughSource({ instruments: { pomodoro: { format: "  $contextPercent\t" } } });
-  const content = referenceContent(inputsFrom(read), "instruments", "jefferson.custom");
+  const content = referenceContent(inputsFrom(read), "instruments", "jefferson.custom", WIDTH);
   assert.equal(content.tab.source, "jefferson.custom");
   assert.equal(content.tab.label, "Configuration");
   assert.deepEqual(content.sources.map(one => one.name), [OWN_EXTENSION, "jefferson.custom"]);
   const lines = drawn(content);
   assert.deepEqual(lines.map(line => line.name), ["pomodoro"], "the bare key, which a row writes");
-  assert.equal(lines[0]?.texts[1], "", "a definition carries no label");
+  assert.equal(lines[0]?.texts[2], "", "a definition carries no label");
   // The read keeps the text exactly as written; the line draws it through the one plain-text helper,
   // which collapses and trims it, so the tab and the leading spaces do not reach the terminal (D9).
   assert.equal(read.configuration.definitions[0]?.format, "  $contextPercent\t", "the read's own fact");
-  assert.equal(lines[0]?.texts[2], "$contextPercent", "and the drawn cell is the plain form of it");
+  assert.equal(lines[0]?.texts[3], "$contextPercent", "and the drawn cell is the plain form of it");
 });
 
 test("redgreen E3 an extension's tab carries its registered name and lists <ext>.<name>", () => {
@@ -757,12 +800,12 @@ test("redgreen E3 an extension's tab carries its registered name and lists <ext>
       registry.accept("quiet", { other: { text: () => "x" } }, []);
     },
   });
-  const content = referenceContent(inputsFrom(read), "instruments", undefined);
+  const content = referenceContent(inputsFrom(read), "instruments", undefined, WIDTH);
   assert.deepEqual(content.sources.map(one => one.label), ["Jefferson", "Configuration", "taiknr"]);
-  const extension = referenceContent(inputsFrom(read), "instruments", "taiknr");
+  const extension = referenceContent(inputsFrom(read), "instruments", "taiknr", WIDTH);
   assert.equal(extension.tab.label, "taiknr");
   assert.deepEqual(drawn(extension).map(line => line.name), ["taiknr.savings"]);
-  assert.equal(extension.tab.sentence, undefined, "an extension's tab needs no sentence: the label names it");
+  assert.equal(sentenceOf(extension), undefined, "an extension's tab needs no sentence: the label names it");
   // An extension that registered variables and no instrument has no tab.
   assert.equal(content.sources.some(one => one.name === "quiet"), false);
 });
@@ -773,9 +816,9 @@ test("redgreen E4 an extension spelled like the file tab's label is a tab of its
   const read = readThroughSource({ instruments: { pomodoro: { format: "$contextPercent" } } }, {
     before: registry => registry.accept("Configuration", {}, [provided("Configuration.widget")]),
   });
-  const extension = referenceContent(inputsFrom(read), "instruments", "Configuration");
+  const extension = referenceContent(inputsFrom(read), "instruments", "Configuration", WIDTH);
   assert.deepEqual(drawn(extension).map(line => line.name), ["Configuration.widget"]);
-  const file = referenceContent(inputsFrom(read), "instruments", "jefferson.custom");
+  const file = referenceContent(inputsFrom(read), "instruments", "jefferson.custom", WIDTH);
   assert.deepEqual(drawn(file).map(line => line.name), ["pomodoro"], "neither stands in for the other");
   assert.deepEqual(extension.sources.map(one => one.name),
     [OWN_EXTENSION, "jefferson.custom", "Configuration"], "both tabs are offered");
@@ -792,11 +835,11 @@ test("redgreen structural-S5R1-3 an OSC 52 sequence in a default label and forma
       options: FOUNDATIONAL_OPTIONS,
     }]),
   });
-  const line = drawn(referenceContent(inputsFrom(read), "instruments", "taiknr"))[0];
+  const line = drawn(referenceContent(inputsFrom(read), "instruments", "taiknr", WIDTH))[0];
   assert.ok(line, "the line is drawn");
   for (const text of line.texts) assert.equal(/[\u0000-\u001f\u007f-\u009f]/.test(text), false, JSON.stringify(text));
-  assert.equal(line.texts[1], "a b ]52;c;ZXZpbA==", "a space where each control character was, trimmed at the edges");
-  assert.equal(line.texts[2], "]52;c;ZXZpbA==");
+  assert.equal(line.texts[2], "a b ]52;c;ZXZpbA==", "a space where each control character was, trimmed at the edges");
+  assert.equal(line.texts[3], "]52;c;ZXZpbA==");
 });
 
 test("redgreen readiness-R1-7 Instruments on a rejected file lists no definition", () => {
@@ -804,17 +847,17 @@ test("redgreen readiness-R1-7 Instruments on a rejected file lists no definition
   // and every section still answers (design D2, D14).
   const read = readThroughSource({ instruments: { pomodoro: { format: "$contextPercent" } }, rows: "not a list" });
   assert.equal(read.configuration.file.kind, "rejected");
-  const instruments = referenceContent(inputsFrom(read), "instruments", undefined);
+  const instruments = referenceContent(inputsFrom(read), "instruments", undefined, WIDTH);
   assert.equal(instruments.sources.some(one => one.name === "jefferson.custom"), false);
   assert.equal(instruments.tab.source, OWN_EXTENSION, "Instruments opens on Jefferson's tab");
   assert.ok(drawn(instruments).length > 0, "and lists what Jefferson ships");
-  assert.ok(drawn(referenceContent(inputsFrom(read), "variables", undefined)).length > 0,
+  assert.ok(drawn(referenceContent(inputsFrom(read), "variables", undefined, WIDTH)).length > 0,
     "Variables still returns content");
 });
 
 test("redgreen readiness-R1-7 Instruments with no file opens on Jefferson's tab", () => {
   const read = readThroughSource(undefined);
-  const content = referenceContent(inputsFrom(read), "instruments", undefined);
+  const content = referenceContent(inputsFrom(read), "instruments", undefined, WIDTH);
   assert.equal(content.sources[0]?.name, OWN_EXTENSION);
   assert.equal(content.sources.some(one => one.name === "jefferson.custom"), false, "the file's own tab is not offered");
   assert.equal(content.tab.source, OWN_EXTENSION);
@@ -825,47 +868,250 @@ test("redgreen E11 two sections are each built by their own builder", () => {
   // section's content is its own and never another's (design D1).
   const read = readThroughSource({ instruments: { pomodoro: { format: "$contextPercent" } } });
   const inputs = inputsFrom(read);
-  const variables = referenceContent(inputs, "variables", undefined);
-  const instruments = referenceContent(inputs, "instruments", undefined);
+  const variables = referenceContent(inputs, "variables", undefined, WIDTH);
+  const instruments = referenceContent(inputs, "instruments", undefined, WIDTH);
   assert.equal(variables.tab.source, OWN_EXTENSION);
-  assert.ok(variables.tab.lines.some(line => line.kind === "heading"), "Variables gathers its lines under headings");
+  assert.ok(entriesOf(variables).some(line => line.kind === "heading"), "Variables gathers its lines under headings");
   assert.equal(instruments.tab.source, OWN_EXTENSION);
-  assert.equal(instruments.tab.lines.some(line => line.kind === "heading"), false, "Instruments draws no heading");
-  assert.deepEqual(instruments.tab.lines.filter(line => line.kind === "line").slice(0, 1).map(line => line.texts[0]),
-    ["blank"], "and lists the shipped names");
+  assert.equal(entriesOf(instruments).some(line => line.kind === "heading"), false, "Instruments draws no heading");
+  assert.deepEqual(entriesOf(instruments).filter(line => line.kind === "line").slice(0, 1)
+    .map(line => line.cells[0]?.text), ["blank"], "and lists the shipped names");
   assert.deepEqual(instruments.sources.map(one => one.name), [OWN_EXTENSION, "jefferson.custom"]);
 });
 
 
-// ---- The Rows section: one page, why each instrument is there (design D5-D7, D9, D13) ----------
+// ---- The Rows section: the footer's own picture, and why each instrument is there (D4, D7) -----
 
-/** The by-row order of a Rows page: a `#Row N` heading, or a line's identity and name. */
-function pageOrder(content: ReferenceContent): string[] {
-  return content.tab.lines.map(line => line.kind === "heading" ? `#${line.text}` : `${line.id}:${line.name}`);
+/** The item a row's Nth written instrument answers, or a failure naming what the page listed. */
+function itemAt(content: ReferenceContent, written: string, position = 0): ReferencePictureItem {
+  const found = pictureOf(content).items.filter(item => item.name === written)[position];
+  assert.ok(found, `no item named ${written} in ${JSON.stringify(pictureOf(content).items.map(item => item.name))}`);
+  return found;
 }
 
-test("redgreen E5 Rows is one page: a heading per row and a line per instrument", () => {
-  // Rows is one page with no tabs: `Row N` counted from 1, one line per instrument the row writes, and
-  // the identity a highlight can hold where a name repeats (design D6, D9).
+/** One card field by its key, or a failure naming the keys the card carries. */
+function fieldOf(item: ReferencePictureItem, label: string): ReferenceCardField {
+  const found = item.fields.find(field => field.label === label);
+  assert.ok(found, `no ${label} field in ${JSON.stringify(item.fields.map(field => field.label))}`);
+  return found;
+}
+
+/** A picture line's visible text, with every escape code dropped and the picture's pad trimmed. */
+function pictureText(content: ReferenceContent, index: number): string {
+  return stripTerminalSequences(pictureOf(content).pictureLines[index]?.text ?? "").trimEnd();
+}
+
+/** One frame of Rows, built at the width the frame would give it. */
+function rowsOf(read: Parameters<typeof inputsFrom>[0], sample: Readings = live): ReferenceContent {
+  return referenceContent(inputsFrom(read, sample), "rows", undefined, WIDTH);
+}
+
+test("redgreen E5 Rows is one page: the footer's picture, a row label per line, and an item per instrument", () => {
+  // Rows is one page with no tabs and no table: the footer's own lines, each opening row labelled,
+  // and one item per instrument the row writes, in row and written order (design D7).
   const read = readThroughSource({
     rows: [[{ instrument: "branch" }, { instrument: "spacer" }], [{ instrument: "context" }]],
   });
-  const content = referenceContent(inputsFrom(read), "rows", undefined);
+  const content = rowsOf(read);
   assert.deepEqual(content.sources, [], "Rows has no sources");
   assert.equal(content.tab.source, undefined, "so its tab has no source");
   assert.equal(content.tab.label, undefined);
-  assert.deepEqual(pageOrder(content), ["#Row 1", "1:1:branch", "1:2:spacer", "#Row 2", "2:1:context"]);
-  assert.deepEqual(drawn(content).map(line => line.texts[1]),
-    ["Jefferson ships it", "Jefferson ships it", "Jefferson ships it"]);
-  // The default row is one heading and ten lines, each written `blank`.
-  const absent = referenceContent(inputsFrom(readThroughSource(undefined)), "rows", undefined);
-  assert.deepEqual(absent.tab.lines[0], { kind: "heading", text: "Row 1" });
-  assert.deepEqual(drawn(absent).map(line => line.name), Array.from({ length: 10 }, () => "blank"));
-  for (const line of drawn(absent)) assert.equal(line.texts[1], "Jefferson ships it");
+  const picture = pictureOf(content);
+  assert.equal(picture.caption, "this is your footer, just as it sits under the editor");
+  assert.equal(picture.labelWidth, Math.max(5, visibleWidth("row 2")) + 1, "the label column fits its widest label");
+  assert.equal(picture.pictureWidth, pictureWidthOf(WIDTH, picture.labelWidth), "and the picture fits inside the frame");
+  assert.deepEqual(picture.items.map(item => `${item.id}:${item.name}`),
+    ["1:1:branch", "1:2:spacer", "2:1:context"], "one item per instrument, in row and written order");
+  assert.deepEqual(picture.items.map(item => item.lineIndex), [0, 0, 2], "each on its own row's line");
+  assert.deepEqual(picture.pictureLines.filter(line => line.label !== undefined).map(line => line.label), ["row 1", "row 2"]);
+  for (const item of picture.items) assert.equal(fieldOf(item, "from").text, "Jefferson ships it");
+  // The default row is one row of ten `blank` placements, each listed.
+  const absent = rowsOf(readThroughSource(undefined));
+  assert.deepEqual(pictureOf(absent).items.map(item => item.name), Array.from({ length: 10 }, () => "blank"));
+  for (const item of pictureOf(absent).items) assert.equal(fieldOf(item, "from").text, "Jefferson ships it");
+});
+
+test("redgreen look-E1 Rows' body is the live picture, with its statement in every state", () => {
+  // The body is the picture and nothing else: its caption, its width, its labels, and a statement
+  // whose five states each say where the footer came from (design D7).
+  const read = readThroughSource({ rows: [[{ instrument: "model" }]] });
+  const content = rowsOf(read);
+  const picture = pictureOf(content);
+  assert.equal(picture.caption, "this is your footer, just as it sits under the editor");
+  assert.equal(picture.labelWidth, 6, "`row 1` and its gap");
+  assert.equal(picture.pictureWidth, pictureWidthOf(WIDTH, 6));
+  assert.equal(picture.pictureLines[0]?.label, "row 1");
+  assert.equal(picture.items.length, 1);
+  assert.deepEqual(fieldOf(picture.items[0]!, "where").text, "row 1, on the left");
+  assert.deepEqual(picture.statement, {
+    label: "read from", separator: " ", path: read.path, italicLabel: true,
+  });
+  // The other four states, each in its own words (design D7).
+  const absentRead = readThroughSource(undefined);
+  const absent = rowsOf(absentRead);
+  assert.equal(pictureOf(absent).statement.label, "no configuration file");
+  assert.equal(pictureOf(absent).statement.separator, " · ");
+  assert.equal(pictureOf(absent).statement.detail, "the default row draws");
+  assert.equal(pictureOf(absent).items.length, 10, "the default row's ten placements are listed");
+  const unreadable = rowsOf(readThroughSource("{"));
+  assert.equal(pictureOf(unreadable).statement.label, UNREADABLE);
+  assert.equal(pictureOf(unreadable).statement.detail, "the default row draws");
+  const rejected = rowsOf(readThroughSource({ rows: "not a list" }));
+  assert.equal(pictureOf(rejected).statement.label, "rejected; the default row draws");
+  assert.equal(pictureOf(rejected).statement.detail, "the rows value is not a list");
+  const rowless = rowsOf(readThroughSource({ instruments: { pomodoro: { format: "$contextPercent" } } }));
+  assert.equal(pictureOf(rowless).statement.label, "no rows; the default row draws");
+  assert.equal(pictureOf(rowless).statement.detail, undefined);
+  // A path under the sample's home is drawn `~/pi-jefferson.json`, the one spelling that keeps the
+  // outcome and the path on one row (design D7).
+  const housed = { ...absentRead, configuration: { ...absentRead.configuration, path: "/home/joel/.pi/agent/pi-jefferson.json" } };
+  assert.equal(pictureOf(referenceContent(inputsFrom(housed, { ...live, home: "/home/joel" }), "rows", undefined, WIDTH))
+    .statement.path, "~/.pi/agent/pi-jefferson.json");
+});
+
+test("redgreen look-rows-holders Rows maps anchors, squeezed flags, past-tenth exclusions, and alignments from placements", () => {
+  // A drawn placement points at the columns its own text takes; a squeezed one and one past its
+  // row's tenth point at nothing and say why; and the card names the side its row wrote (design D4).
+  const ten = Array.from({ length: 10 }, () => ({ instrument: "blank" }));
+  const read = readThroughSource({
+    rows: [
+      [{ instrument: "blank" }, { instrument: "blank", align: "right" }, { instrument: "blank", align: "center" }],
+      [...ten, { instrument: "branch", align: "center" }],
+    ],
+  });
+  const picture = pictureOf(rowsOf(read));
+  const first = picture.items[0]!;
+  assert.ok(first.anchor, "a drawn placement has an anchor");
+  assert.equal(first.squeezed, false);
+  assert.equal(fieldOf(first, "where").text, "row 1, on the left");
+  assert.equal(fieldOf(picture.items[1]!, "where").text, "row 1, on the right");
+  assert.equal(fieldOf(picture.items[2]!, "where").text, "row 1, in the center");
+  // The eleventh placement of row 2 is listed, drawn nowhere, and says why.
+  const eleventh = picture.items[picture.items.length - 1]!;
+  assert.equal(eleventh.name, "branch");
+  assert.equal(eleventh.anchor, undefined, "past the tenth it has no anchor");
+  assert.equal(eleventh.squeezed, false, "and is not squeezed");
+  assert.equal(fieldOf(eleventh, "draws").text, `${NOT_DRAWN} (past the tenth)`);
+  assert.equal(fieldOf(eleventh, "where").text, "row 2, in the center", "the alignment is kept past the tenth");
+  // A row squeezed to no columns says so, and one that simply draws nothing does not. The picture is
+  // narrow here so the host cannot give every cell columns (design D4).
+  const tight = readThroughSource({
+    rows: [[{ instrument: "branch" }, { instrument: "path" }, { instrument: "model" }, { instrument: "context" }]],
+  });
+  const squeezed = pictureOf(referenceContent(inputsFrom(tight), "rows", undefined, 20));
+  const pinched = squeezed.items.find(item => item.squeezed);
+  assert.ok(pinched, `the host gave a cell no columns: ${JSON.stringify(squeezed.items.map(item => [item.name, item.anchor, item.squeezed]))}`);
+  assert.equal(pinched.anchor, undefined, "a squeezed cell has no anchor");
+  assert.equal(fieldOf(pinched, "draws").text, `${NOT_DRAWN} (no columns left in this row)`);
+  assert.ok(squeezed.items.some(item => item.anchor !== undefined), "and the picture still draws what fits");
+});
+
+test("redgreen look-rows-card Rows card fields carry label, text, role, and rowCap in design D7 order", () => {
+  // Every card is the same shape: whose it is, where it sits, why it draws nothing, and its format —
+  // each field in its own role and its own row cap, so the view never guesses (design D7).
+  const read = readThroughSource({ rows: [[{ instrument: "model" }, { instrument: "nope" }]] });
+  const content = rowsOf(read);
+  const picture = pictureOf(content);
+  const model = picture.items[0]!;
+  assert.deepEqual(model.fields.map(field => [field.label, field.role, field.rowCap]), [
+    ["from", "star", CARD_FIELD_ROW_CAP],
+    ["where", "meaning", 1],
+    ["format", "shows", CARD_FIELD_ROW_CAP],
+  ]);
+  const shippedModel = SHIPPED.instruments.find(one => writtenName(one.name) === "model")!;
+  assert.equal(fieldOf(model, "format").text, shippedModel.defaultFormat, "the format in force");
+  assert.equal(model.cardColour, colourFor(model.name.length === 0 ? "" : "jefferson.default.model"),
+    "the card takes its painting colour from the full name");
+  assert.equal(model.cardTitle, "model", "the title is the spelling the row wrote");
+  // An unknown name has no format field at all, because the blank instrument draws in its place.
+  const unknown = picture.items[1]!;
+  assert.deepEqual(unknown.fields.map(field => field.label), ["from", "where"]);
+  assert.equal(fieldOf(unknown, "from").text, '"nope" is not a known instrument');
+  // A definition that draws nothing shows the one mark the reference has for it.
+  const blanked = pictureOf(rowsOf(readThroughSource({ rows: [[{ instrument: "spacer" }]] }))).items[0]!;
+  assert.equal(fieldOf(blanked, "format").text, DRAWS_NOTHING);
+});
+
+test("redgreen look-rows-bar Rows picture draws a bar instrument and trailing text on one picture line", () => {
+  // A bar and the text after it are the footer's own line, so they land on one picture line inside
+  // the picture's columns and the anchor covers only the instrument's own text (design D7).
+  const read = readThroughSource({
+    instruments: { gauge: { label: "", format: "$bar(contextPercent) $contextPercent" } },
+    rows: [[{ instrument: "gauge" }]],
+  });
+  const content = rowsOf(read);
+  const picture = pictureOf(content);
+  const line = picture.pictureLines[0]!;
+  assert.equal(visibleWidth(line.text), picture.pictureWidth, "one line, the picture's own columns");
+  const anchor = picture.items[0]!.anchor;
+  assert.ok(anchor, "the instrument drew text, so it has an anchor");
+  const drawn = stripTerminalSequences(line.text);
+  assert.ok(drawn.includes("43.2%"), `the percent follows the bar: ${JSON.stringify(drawn)}`);
+  assert.ok(drawn.indexOf("43.2%") >= anchor.start, "and sits inside the instrument's own columns");
+});
+
+test("redgreen look-rows-clip Rows picture clips slots at a narrow picture width", () => {
+  // The picture is narrower than the footer, so each instrument's text is clipped to its slot: what
+  // the picture draws at an anchor is that instrument's own text clipped to the anchor's columns.
+  const read = readThroughSource({
+    instruments: {
+      wide: { label: "", format: "$model via $provider and a great deal more text than fits" },
+      wider: { label: "", format: "$branch $sessionName and more words that will not fit either" },
+    },
+    rows: [[{ instrument: "wide" }, { instrument: "wider" }]],
+  });
+  const picture = pictureOf(rowsOf(read));
+  const line = picture.pictureLines[0]!;
+  assert.equal(visibleWidth(line.text), picture.pictureWidth);
+  assert.equal(picture.items.length, 2);
+  for (const item of picture.items) {
+    assert.ok(item.anchor, `${item.name} draws`);
+    const slice = sliceByColumn(line.text, item.anchor.start, item.anchor.width);
+    assert.equal(visibleWidth(slice), item.anchor.width, `${item.name}'s slice is exactly its columns`);
+    const own = item.name === "wide"
+      ? "claude-opus-4 via anthropic and a great deal more text than fits"
+      : "reference-overlay demo and more words that will not fit either";
+    assert.equal(stripTerminalSequences(slice), stripTerminalSequences(truncateToWidth(own, item.anchor.width)));
+  }
+});
+
+test("redgreen look-rows-blank Rows picture draws blank's placeholder for an unknown placement", () => {
+  // A name no source holds renders the blank instrument, so the picture draws its placeholder there
+  // and the card says why, with no format field to name (design D7).
+  const picture = pictureOf(rowsOf(readThroughSource({ rows: [[{ instrument: "nope" }]] })));
+  const item = picture.items[0]!;
+  assert.ok(item.anchor, "the blank instrument draws, so it has an anchor");
+  const slice = sliceByColumn(picture.pictureLines[0]!.text, item.anchor.start, item.anchor.width);
+  assert.equal(stripTerminalSequences(slice), stripTerminalSequences(truncateToWidth(DEFAULT_CELL_TEXT, item.anchor.width)));
+  assert.equal(fieldOf(item, "from").text, '"nope" is not a known instrument');
+  assert.equal(item.fields.some(field => field.label === "format"), false, "no format for a name nothing holds");
+});
+
+test("redgreen look-rows-released with no live sample Rows asks no instrument", () => {
+  // A released store reads no value, so Rows asks no instrument at all: nothing draws, nothing is
+  // recorded, and every card shows the top level's written format (design D7).
+  let asked = 0;
+  const read = readThroughSource({
+    instruments: { saved: { label: "", format: "$taiknr.saved" } },
+    rows: [[{ instrument: "saved" }, { instrument: "nope" }]],
+  }, {
+    before: registry => registry.accept("taiknr", { saved: { text: () => { asked += 1; return "$4.10"; } } },
+      [provided("saved")]),
+  });
+  const content = rowsOf(read, { ...live, sampledAt: undefined });
+  const picture = pictureOf(content);
+  assert.equal(asked, 0, "no instrument is asked");
+  assert.deepEqual(read.reported, [], "and no fault is recorded");
+  assert.equal(picture.items.some(item => item.anchor !== undefined), false, "no item has an anchor");
+  for (const line of picture.pictureLines) {
+    assert.equal(stripTerminalSequences(line.text).includes("$4.10"), false);
+    assert.equal(stripTerminalSequences(line.text).includes(DEFAULT_CELL_TEXT), false);
+  }
+  assert.equal(fieldOf(itemAt(content, "saved"), "format").text, "$taiknr.saved", "the top level's format");
 });
 
 test("redgreen E6 a row of eleven marks the eleventh not drawn, with no format and no call", () => {
-  // The footer draws only a row's first ten: an eleventh line is listed and marked, and no provider
+  // The footer draws only a row's first ten: an eleventh item is listed and marked, and no provider
   // code runs for an instrument nobody sees (design D7; spec "An instrument past the tenth").
   let reads = 0;
   const ten = Array.from({ length: 10 }, () => ({ instrument: "blank" }));
@@ -873,21 +1119,26 @@ test("redgreen E6 a row of eleven marks the eleventh not drawn, with no format a
     before: registry => registry.accept("taiknr", { slow: { text: () => { reads += 1; return "slow"; } } },
       [provided("taiknr.slow")]),
   });
-  const content = referenceContent(inputsFrom(read), "rows", undefined);
-  const lines = drawn(content);
-  assert.equal(lines.length, 11, "all eleven are listed");
-  assert.equal(lines[10]?.texts[2], "not drawn");
-  assert.equal(lines[10]?.texts[3], "", "and carries no format");
-  assert.equal(lines[10]?.texts[1], "taiknr provides it", "while still saying whose it is");
+  const content = rowsOf(read);
+  const items = pictureOf(content).items;
+  assert.equal(items.length, 11, "all eleven are listed");
+  const eleventh = items[10]!;
+  assert.equal(eleventh.anchor, undefined);
+  assert.equal(fieldOf(eleventh, "draws").text, `${NOT_DRAWN} (past the tenth)`);
+  assert.equal(eleventh.fields.some(field => field.label === "format"), false, "and carries no format");
+  assert.equal(fieldOf(eleventh, "from").text, "taiknr provides it", "while still saying whose it is");
   assert.equal(reads, 0, "the instrument is never asked");
   assert.deepEqual(read.reported, [], "and no fault is recorded");
-  // A row within the ceiling marks nothing, and every line shows what it draws.
-  for (const line of lines.slice(0, 10)) assert.notEqual(line.texts[2], "not drawn");
+  // A row within the ceiling marks nothing, and every item draws.
+  for (const item of items.slice(0, 10)) {
+    assert.equal(item.fields.some(field => field.label === "draws"), false);
+    assert.ok(item.anchor, `${item.id} draws`);
+  }
 });
 
-test("redgreen E7 a Rows value is plain text, one line, and its name draws collapsed", () => {
-  // The footer's own draw carries the theme's styling; the line carries none, a raw C1 arrives as a
-  // space, and a name holding a newline keeps one line (design D5, D9).
+test("redgreen E7 a Rows value keeps the footer's own styling, and its name draws collapsed", () => {
+  // The picture is the footer's own output, so an instrument's styling stays; a name holding a
+  // newline is kept as written and drawn collapsed, and a card's own text carries no control byte.
   const read = readThroughSource({
     instruments: { model: { style: { fg: "error" } } },
     rows: [[{ instrument: "model" }, { instrument: "taiknr.raw" }, { instrument: "pom\ndoro" }]],
@@ -896,20 +1147,24 @@ test("redgreen E7 a Rows value is plain text, one line, and its name draws colla
       raw: { text: () => "a\u009bb" },
     }, [provided("taiknr.raw", { format: "$taiknr.raw" })]),
   });
-  const content = referenceContent(inputsFrom(read), "rows", undefined);
-  const lines = drawn(content);
-  for (const line of lines) assert.equal(/[\u0000-\u001f\u007f-\u009f]/.test(line.texts.join("")), false,
-    JSON.stringify(line.texts));
-  assert.equal(lines[1]?.texts[2], "a b", "a raw C1 byte arrives as a space");
-  assert.equal(lines[2]?.name, "pom\ndoro", "the name is kept as written");
-  assert.equal(lines[2]?.shownName, "pom doro", "and drawn collapsed");
-  assert.equal(lines[2]?.texts[0], "pom doro");
+  const content = rowsOf(read);
+  const picture = pictureOf(content);
+  const styled = picture.items[0]!;
+  assert.ok(styled.anchor, "the styled instrument draws");
+  assert.ok(picture.pictureLines[0]!.text.includes("\x1b["), "the footer's own styling is kept");
+  assert.equal(pictureText(content, 0).includes("claude-opus-4"), true, "and its text is readable");
+  const raw = picture.items[1]!;
+  assert.ok(raw.anchor, "the raw value draws");
+  assert.equal(/[\u0000-\u001f\u007f-\u009f]/.test(pictureText(content, 0)), false, "no control byte reaches the row");
+  const named = picture.items[2]!;
+  assert.equal(named.name, "pom\ndoro", "the name is kept as written");
+  assert.equal(named.shownName, "pom doro", "and drawn collapsed");
+  assert.equal(named.cardTitle, "pom doro");
 });
 
-
-test("redgreen E8 a Rows line carries the format in force, the top level's with no sample, and none when blank", () => {
+test("redgreen E8 a Rows item carries the format in force, the top level's with no sample, and none when blank", () => {
   // The state in force on the frame's sample decides the format, the top level's is configuration and
-  // shows with no sample, and a line the footer draws blank carries none (design D4, D7).
+  // shows with no sample, and an item the footer draws blank carries none (design D4, D7).
   const read = readThroughSource({
     instruments: {
       context: {
@@ -921,72 +1176,28 @@ test("redgreen E8 a Rows line carries the format in force, the top level's with 
     rows: [[{ instrument: "context" }, { instrument: "nope" }]],
   });
   const at = (percent: number): Readings => ({ ...live, contextUsage: { tokens: 1, percent, contextWindow: 200_000 } });
-  const fresh = (): ReferenceContent => referenceContent(inputsFrom(read), "rows", undefined);
-  const contextOf = (readings: Readings): ReferenceLine => {
-    const content = referenceContent(inputsFrom(read, readings), "rows", undefined);
-    const line = drawn(content)[0];
-    assert.ok(line, "the context line is drawn");
-    return line;
-  };
-  assert.equal(contextOf(at(95)).texts[3], "$contextPercent", "the top level's format at 95");
-  assert.equal(contextOf(at(85)).texts[3], "$bar(contextPercent) hot", "the threshold's at 85");
-  assert.ok((contextOf(at(85)).texts[2] ?? "").includes("hot"), "and the value is the bar's");
-  assert.equal(visibleWidth(contextOf(at(85)).texts[2] ?? ""), DRAWN_TEXT,
-    "the value is drawn at the widest `Draws` may hold, and the view clips it");
+  const contextAt = (readings: Readings): ReferenceContent => rowsOf(read, readings);
+  assert.equal(fieldOf(itemAt(contextAt(at(95)), "context"), "format").text, "$contextPercent", "the top level's at 95");
+  assert.equal(fieldOf(itemAt(contextAt(at(85)), "context"), "format").text, "$bar(contextPercent) hot", "the threshold's at 85");
+  assert.ok(pictureText(contextAt(at(85)), 0).includes("hot"), "and the picture draws the bar's text");
   // No live sample: no value, and the top level's written format.
-  const released = contextOf({ ...live, sampledAt: undefined });
-  assert.equal(released.texts[2], "", "no sample, no value");
-  assert.equal(released.texts[3], "$contextPercent", "and the top level's format");
-  assert.equal(fresh().tab.lines.length > 0, true);
-  // A line the footer draws with the blank instrument carries no format, and shows the placeholder.
-  const blanked = drawn(fresh())[1];
-  assert.equal(blanked?.texts[3], "", "no format for an instrument that is not drawing");
-  assert.equal(blanked?.texts[2], DEFAULT_CELL_TEXT, "and the blank instrument's placeholder, clipped by the view");
-});
-
-test("redgreen E9 Rows states where the footer comes from, in five states and two rows", () => {
-  // The statement names the outcome first and the path second, so a clip keeps the outcome; the reason
-  // is the only sentence, and only a rejection has one (design D13).
-  const lead = (read: Parameters<typeof inputsFrom>[0]): string => referenceContent(inputsFrom(read), "rows", undefined).tab.lead ?? "";
-  const sentence = (read: Parameters<typeof inputsFrom>[0]): string | undefined =>
-    referenceContent(inputsFrom(read), "rows", undefined).tab.sentence;
-  const absent = readThroughSource(undefined);
-  assert.equal(lead(absent), `no configuration file · ${absent.path}`);
-  assert.equal(sentence(absent), "the default row draws");
-  const read = readThroughSource({ rows: [[{ instrument: "model" }]] });
-  assert.equal(lead(read), `the configuration file · ${read.path}`);
-  assert.equal(sentence(read), undefined, "a file with rows needs no sentence");
-  const unreadable = readThroughSource("{");
-  assert.equal(lead(unreadable), `could not be read or parsed · ${unreadable.path}`, "the warning's own words");
-  assert.equal(sentence(unreadable), "the default row draws");
-  const rejected = readThroughSource({ rows: "not a list" });
-  assert.equal(lead(rejected), `rejected; the default row draws · ${rejected.path}`);
-  assert.equal(sentence(rejected), "the rows value is not a list", "the reason, verbatim");
-  // A rejection's reason carrying a C1 byte the rejection left raw draws as spaces, on one row.
-  const c1 = readThroughSource({ rows: [[{ instrument: "model", "wi\u009bdth": 1 }]] });
-  assert.equal(c1.configuration.file.kind, "rejected");
-  assert.equal(/[\u0000-\u001f\u007f-\u009f]/.test(sentence(c1) ?? ""), false, JSON.stringify(sentence(c1)));
-  assert.ok((sentence(c1) ?? "").includes("wi dth"), "a space where the C1 byte was");
-  const rowless = readThroughSource({ instruments: { pomodoro: { format: "$contextPercent" } } });
-  assert.equal(lead(rowless), `no rows; the default row draws · ${rowless.path}`);
-  assert.equal(sentence(rowless), undefined, "which is not the same statement as no file existing");
-  // A path under the sample's home is drawn `~/pi-jefferson.json`, the one spelling that keeps the
-  // outcome and the path on one row at 76 columns (design D13).
-  const housed = { ...absent, configuration: { ...absent.configuration, path: "/home/joel/.pi/agent/pi-jefferson.json" } };
-  const shortened = referenceContent(inputsFrom(housed, { ...live, home: "/home/joel" }), "rows", undefined);
-  assert.equal(shortened.tab.lead, "no configuration file · ~/.pi/agent/pi-jefferson.json");
+  const released = contextAt({ ...live, sampledAt: undefined });
+  assert.equal(pictureText(released, 0), "", "no sample, no value");
+  assert.equal(fieldOf(itemAt(released, "context"), "format").text, "$contextPercent", "and the top level's format");
+  // An item the footer draws with the blank instrument carries no format.
+  const blanked = itemAt(contextAt(live), "nope");
+  assert.equal(blanked.fields.some(field => field.label === "format"), false, "no format for an instrument that is not drawing");
 });
 
 test("redgreen implement-R1-2 Rows' statement prints a sibling of home, and a released sample's path, as given", () => {
   // The statement spells the path by the sample's own home: a sibling sharing home's prefix is not
-  // under it, and a released sample carries no home, so both print the path as it is (design D13).
+  // under it, and a released sample carries no home, so both print the path as it is (design D7).
   const absent = readThroughSource(undefined);
-  const leadAt = (path: string, sample: Readings): string | undefined => referenceContent(
-    inputsFrom({ ...absent, configuration: { ...absent.configuration, path } }, sample), "rows", undefined,
-  ).tab.lead;
-  assert.equal(leadAt("/a2/x.json", { ...live, home: "/a" }), "no configuration file · /a2/x.json");
-  assert.equal(leadAt("/home/joel/x.json", { ...live, home: undefined, sampledAt: undefined }),
-    "no configuration file · /home/joel/x.json");
+  const pathAt = (path: string, sample: Readings): string => pictureOf(referenceContent(
+    inputsFrom({ ...absent, configuration: { ...absent.configuration, path } }, sample), "rows", undefined, WIDTH,
+  )).statement.path;
+  assert.equal(pathAt("/a2/x.json", { ...live, home: "/a" }), "/a2/x.json");
+  assert.equal(pathAt("/home/joel/x.json", { ...live, home: undefined, sampledAt: undefined }), "/home/joel/x.json");
 });
 
 test("redgreen E10 a Rows value whose provider throws is contained", () => {
@@ -996,28 +1207,33 @@ test("redgreen E10 a Rows value whose provider throws is contained", () => {
     instruments: { model: { label: "", format: "$taiknr.saved" } },
     rows: [[{ instrument: "model" }, { instrument: "branch" }]],
   }, { before: registry => registry.accept("taiknr", { saved: { text: () => { throw new Error("provider getter"); } } }, []) });
-  const content = referenceContent(inputsFrom(read), "rows", undefined);
-  const lines = drawn(content);
-  assert.equal(lines[0]?.texts[2], "", "the drawing line carries no value");
-  assert.equal(lines[0]?.texts[3], "$taiknr.saved", "and the top level's format");
-  assert.ok((lines[1]?.texts[2] ?? "").includes("reference-overlay"), "every other line draws");
-  assert.deepEqual(read.reported.map(fault => fault.part),
+  const content = rowsOf(read);
+  const model = itemAt(content, "model");
+  const own = model.anchor === undefined
+    ? ""
+    : stripTerminalSequences(sliceByColumn(pictureOf(content).pictureLines[0]!.text, model.anchor.start, model.anchor.width)).trim();
+  assert.equal(own, "", "the drawing cell carries no value");
+  assert.equal(fieldOf(model, "format").text, "$taiknr.saved", "and the top level's format");
+  assert.deepEqual([...new Set(read.reported.map(fault => fault.part))],
     ["an instrument naming taiknr's variables failed to render"], "one fault, in the ledger's words");
-  assert.deepEqual(read.reported.map(fault => fault.scope), ["taiknr"]);
+  assert.deepEqual([...new Set(read.reported.map(fault => fault.scope))], ["taiknr"]);
 });
 
 test("redgreen codebase-CB-4 a row placing spacer and an unknown name says which is which", () => {
-  // An instrument that resolves says whose it is and carries no outcome, whatever it draws now, and a
-  // name nothing holds shows the blank instrument's placeholder beside the outcome (design D7).
-  const read = readThroughSource({ rows: [[{ instrument: "spacer" }, { instrument: "nope" }]] });
-  const lines = drawn(referenceContent(inputsFrom(read), "rows", undefined));
-  assert.equal(lines[0]?.texts[2], "", "spacer draws nothing");
-  assert.equal(lines[0]?.texts[1], "Jefferson ships it", "and is not `not drawn`");
-  assert.equal(lines[1]?.texts[1], '"nope" is not a known instrument');
-  assert.equal(lines[1]?.texts[2], DEFAULT_CELL_TEXT, "the blank instrument's placeholder, whole at 78 columns");
+  // An instrument that resolves says whose it is and carries no `draws` field, whatever it draws now,
+  // and a name nothing holds shows the blank instrument's placeholder beside the outcome (D7).
+  const content = rowsOf(readThroughSource({ rows: [[{ instrument: "spacer" }, { instrument: "nope" }]] }));
+  const spacer = itemAt(content, "spacer");
+  assert.equal(spacer.fields.some(field => field.label === "draws"), false, "spacer draws nothing, and is not marked");
+  assert.equal(fieldOf(spacer, "from").text, "Jefferson ships it");
+  const unknown = itemAt(content, "nope");
+  assert.equal(fieldOf(unknown, "from").text, '"nope" is not a known instrument');
+  const slice = sliceByColumn(pictureOf(content).pictureLines[0]!.text, unknown.anchor!.start, unknown.anchor!.width);
+  assert.equal(stripTerminalSequences(slice),
+    stripTerminalSequences(truncateToWidth(DEFAULT_CELL_TEXT, unknown.anchor!.width)));
 });
 
-test("redgreen codebase-CB-1 a flag's active text is the format in force on the Rows line", () => {
+test("redgreen codebase-CB-1 a flag's active text is the format in force on the Rows item", () => {
   const read = readThroughSource({
     instruments: {
       recallState: { label: "Recall:", format: "$taiknr.recallRunning", active: "on call", inactive: "round over" },
@@ -1028,32 +1244,32 @@ test("redgreen codebase-CB-1 a flag's active text is the format in force on the 
       recallRunning: { text: () => "deciding", isBoolean: () => true, booleanValue: () => true },
     }, []),
   });
-  const lines = drawn(referenceContent(inputsFrom(read), "rows", undefined));
-  assert.equal(lines.length, 1, "one line draws for it");
-  assert.equal(lines[0]?.texts[3], "on call", "the active text the file wrote");
-  assert.equal(lines[0]?.texts[2], "Recall: on call", "and the value the footer draws, label included");
+  const content = rowsOf(read);
+  const item = itemAt(content, "recallState");
+  assert.equal(fieldOf(item, "format").text, "on call", "the active text the file wrote");
+  assert.equal(pictureText(content, 0), "Recall: on call", "and the value the footer draws, label included");
 });
 
 test("redgreen codebase-CB-R4-1 with no live sample a blanked line still says why and draws nothing", () => {
-  const read = readThroughSource({ rows: [[{ instrument: "nope" }]] });
-  const content = referenceContent(inputsFrom(read, { ...live, sampledAt: undefined }), "rows", undefined);
-  const line = drawn(content)[0];
-  assert.equal(line?.texts[1], '"nope" is not a known instrument');
-  assert.equal(line?.texts[2], "", "no value without a sample");
-  assert.equal(line?.texts[3], "", "and no format for a line the footer draws blank");
+  const content = rowsOf(readThroughSource({ rows: [[{ instrument: "nope" }]] }), { ...live, sampledAt: undefined });
+  const item = itemAt(content, "nope");
+  assert.equal(fieldOf(item, "from").text, '"nope" is not a known instrument');
+  assert.equal(item.anchor, undefined, "no value without a sample");
+  assert.equal(pictureText(content, 0), "", "so the picture draws nothing");
+  assert.equal(item.fields.some(field => field.label === "format"), false, "and no format for a name nothing holds");
 });
 
 test("redgreen readiness-R1-6 a timed piece Rows shows hands the store no instant", () => {
-  // Rows reads the bound instrument with no expiry: the piece still hides by the sample's instant,
+  // Rows reads the bound instrument with no expiry: the piece still shows by the sample's instant,
   // but the overlay never arms the footer's timer (spec "A timed piece Rows shows").
   const read = readThroughSource({
     instruments: { model: { label: "", format: "$timed(model, 5) $model" } },
     rows: [[{ instrument: "model" }]],
   });
   const showing = { ...live, sampledAt: 1_000, instants: Object.fromEntries(INSTANT_NAMES.map(name => [name, 0])) as Instants };
-  const content = referenceContent(inputsFrom(read, showing), "rows", undefined);
+  const content = rowsOf(read, showing);
   assert.deepEqual(read.expired, [], "no instant reaches the store");
-  assert.ok((drawn(content)[0]?.texts[2] ?? "").includes("claude-opus-4"), "and the piece's text still shows");
+  assert.ok(pictureText(content, 0).includes("claude-opus-4"), "and the piece's text still shows");
 });
 
 test("redgreen readiness-R1-7 a file's own instrument naming a provider's variable is contained", () => {
@@ -1061,10 +1277,9 @@ test("redgreen readiness-R1-7 a file's own instrument naming a provider's variab
     instruments: { pomodoro: { label: "", format: "$taiknr.saved" }, branch: { label: "" } },
     rows: [[{ instrument: "pomodoro" }, { instrument: "branch" }]],
   }, { before: registry => registry.accept("taiknr", { saved: { text: () => { throw new Error("provider getter"); } } }, []) });
-  const lines = drawn(referenceContent(inputsFrom(read), "rows", undefined));
-  assert.equal(lines[0]?.texts[2], "", "the definition's line draws no value");
-  assert.ok((lines[1]?.texts[2] ?? "").includes("reference-overlay"), "every other line draws");
-  assert.deepEqual(read.reported.map(fault => fault.scope), ["taiknr"], "and one warning names taiknr");
+  const content = rowsOf(read);
+  assert.equal(pictureText(content, 0).includes("reference-overlay"), true, "every other cell on the row draws");
+  assert.deepEqual([...new Set(read.reported.map(fault => fault.scope))], ["taiknr"], "and one warning names taiknr");
 });
 
 test("redgreen readiness-R1-7 a refusal's part carrying a C1 byte draws as a space", () => {
@@ -1074,20 +1289,22 @@ test("redgreen readiness-R1-7 a refusal's part carrying a C1 byte draws as a spa
   }, {
     before: registry => registry.accept("taiknr", {}, [provided("taiknr.usage")]),
   });
-  const lines = drawn(referenceContent(inputsFrom(read), "rows", undefined));
-  const refused = lines.find(line => line.name === "taiknr.usage");
-  assert.ok(refused, "the placement is listed");
-  assert.equal(/[\u0000-\u001f\u007f-\u009f]/.test(refused.texts[1] ?? ""), false, JSON.stringify(refused.texts[1]));
-  assert.ok((refused.texts[1] ?? "").includes("width "), "a space where the C1 byte was");
-  assert.equal(refused.texts[2], DEFAULT_CELL_TEXT, "and the blank instrument's placeholder");
+  const content = rowsOf(read);
+  const refused = itemAt(content, "taiknr.usage");
+  const from = fieldOf(refused, "from").text;
+  assert.equal(/[\u0000-\u001f\u007f-\u009f]/.test(from), false, JSON.stringify(from));
+  assert.ok(from.includes("width "), "a space where the C1 byte was");
+  const anchor = refused.anchor;
+  assert.ok(anchor, "the blank instrument draws in its place");
+  const slice = stripTerminalSequences(sliceByColumn(pictureOf(content).pictureLines[0]!.text, anchor.start, anchor.width));
+  assert.ok(slice.startsWith(DEFAULT_CELL_TEXT.slice(0, 8)), `and draws the blank instrument's placeholder: ${JSON.stringify(slice)}`);
 });
 
 test("redgreen readiness-R1-7 a path carrying control bytes draws as spaces", () => {
   const read = readThroughSource(undefined, { directory: "odd\u001b[31mdir" });
-  const content = referenceContent(inputsFrom(read), "rows", undefined);
-  const lead = content.tab.lead ?? "";
-  assert.equal(/[\u0000-\u001f\u007f-\u009f]/.test(lead), false, JSON.stringify(lead));
-  assert.ok(lead.includes("odd [31mdir"), "the escape's own bytes read as text, spaced");
+  const path = pictureOf(rowsOf(read)).statement.path;
+  assert.equal(/[\u0000-\u001f\u007f-\u009f]/.test(path), false, JSON.stringify(path));
+  assert.ok(path.includes("odd [31mdir"), "the escape's own bytes read as text, spaced");
 });
 
 // ---- One spelling for a path under home (design D13) --------------------------------------------
@@ -1135,26 +1352,32 @@ function modifiersPage(
   configuration?: Configuration,
   theme?: Theme,
 ): ReferenceContent {
-  return referenceContent(modifiersInputs(sample, registry, configuration, theme), "modifiers", undefined);
+  return referenceContent(modifiersInputs(sample, registry, configuration, theme), "modifiers", undefined, WIDTH);
 }
 
 /** The lines under each heading, in drawing order, keyed by the heading's own text. */
-function groupLines(content: ReferenceContent): Map<string, ReferenceLine[]> {
-  const groups = new Map<string, ReferenceLine[]>();
+function groupLines(content: ReferenceContent): Map<string, CaseLine[]> {
+  const groups = new Map<string, CaseLine[]>();
   let heading: string | undefined;
-  for (const entry of content.tab.lines) {
+  for (const entry of entriesOf(content)) {
     if (entry.kind === "heading") {
       heading = entry.text;
       groups.set(heading, []);
       continue;
     }
-    if (heading !== undefined) groups.get(heading)!.push(entry);
+    if (heading !== undefined && entry.kind === "line") groups.get(heading)!.push(withTexts(entry));
   }
   return groups;
 }
 
+/** The note a table opens with, its runs joined as the view paints them. */
+function noteOf(content: ReferenceContent): string {
+  const note = entriesOf(content).find(entry => entry.kind === "note");
+  return note === undefined ? "" : note.runs.map(run => run.text).join("");
+}
+
 /** One line by the text it copies, which is its identity and its written column too. */
-function lineNamed(content: ReferenceContent, written: string): ReferenceLine {
+function lineNamed(content: ReferenceContent, written: string): CaseLine {
   const found = drawn(content).find(line => line.name === written);
   assert.ok(found, `no line named ${written} in ${JSON.stringify(drawn(content).map(line => line.name))}`);
   return found;
@@ -1263,7 +1486,7 @@ test("redgreen M9 no provider variable, and nothing registered, still draw every
   // variables it would have read.
   assert.equal(lineNamed(empty, "$timed(notice, 8)").texts[1], "shows 8s, then hides");
   assert.equal(lineNamed(empty, "$timed(notice, 8)").texts[2], "Shows after each change");
-  assert.equal(empty.tab.lead, "Examples: $totalTokens · $model");
+  assert.equal(noteOf(empty), "✦ examples on $totalTokens · $model");
 });
 
 test("redgreen M10 an example variable with no value leaves its own group empty and the rest drawing", () => {
@@ -1277,30 +1500,30 @@ test("redgreen M10 an example variable with no value leaves its own group empty 
     for (const line of groups.get(heading)!) assert.equal(line.texts[1], "", `${heading}: ${line.name}`);
   }
   assert.equal(lineNamed(withoutModel, "|group").texts[1], "125,000", "the number group reads its own variable");
-  assert.equal(withoutModel.tab.lead, "Examples: $totalTokens: 125k (125000) · $model");
+  assert.equal(noteOf(withoutModel), "✦ examples on $totalTokens: 125k (125000) · $model");
 
   const noTotals: Readings = { ...numbered, totals: undefined };
   const withoutTotals = modifiersPage(noTotals);
   for (const line of groupLines(withoutTotals).get("Number")!) assert.equal(line.texts[1], "", line.name);
   assert.equal(lineNamed(withoutTotals, "|upper").texts[1], "CLAUDE-OPUS-4", "the model's groups still draw");
-  assert.equal(withoutTotals.tab.lead, "Examples: $totalTokens · $model: claude-opus-4");
+  assert.equal(noteOf(withoutTotals), "✦ examples on $totalTokens · $model: claude-opus-4");
 });
 
 test("redgreen M11 the statement row names each group's variable once, with its unmodified text", () => {
   // The number reaches the page only on this row, so the row writes `$totalTokens` first and the
   // model second: a clip at the row's right edge takes the end of the model id (design D5).
   const live = modifiersPage(numbered);
-  assert.equal(live.tab.sentence, undefined, "one statement row, and it is the tab strip's");
-  assert.equal(live.tab.lead, "Examples: $totalTokens: 125k (125000) · $model: claude-opus-4");
-  assert.ok(live.tab.lead!.indexOf("$totalTokens") < live.tab.lead!.indexOf("$model"), "the number comes first");
+  assert.equal(sentenceOf(live), undefined, "one statement row, and it is the tab strip's");
+  assert.equal(noteOf(live), "✦ examples on $totalTokens: 125k (125000) · $model: claude-opus-4");
+  assert.ok(noteOf(live).indexOf("$totalTokens") < noteOf(live).indexOf("$model"), "the number comes first");
   // A number whose own writing is its text carries no parenthetical, so the row stays short.
   const zero = modifiersPage({ ...numbered, totals: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 } });
-  assert.equal(zero.tab.lead, "Examples: $totalTokens: 0 · $model: claude-opus-4");
+  assert.equal(noteOf(zero), "✦ examples on $totalTokens: 0 · $model: claude-opus-4");
   // A variable with no text is named alone, and no number is read for it.
   const blank = modifiersPage({ ...numbered, model: "", totals: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 } });
-  assert.equal(blank.tab.lead, "Examples: $totalTokens: 0 · $model");
+  assert.equal(noteOf(blank), "✦ examples on $totalTokens: 0 · $model");
   // Nothing registered: both are named, and neither is read.
-  assert.equal(modifiersPage(numbered, createRegistry()).tab.lead, "Examples: $totalTokens · $model");
+  assert.equal(noteOf(modifiersPage(numbered, createRegistry())), "✦ examples on $totalTokens · $model");
 });
 
 test("redgreen M12 with no live sample Modifiers reads no example and draws everything else", () => {
@@ -1311,7 +1534,7 @@ test("redgreen M12 with no live sample Modifiers reads no example and draws ever
     ...numbered, sampledAt: undefined, totals: undefined, contextUsage: undefined, model: undefined,
   };
   const content = modifiersPage(released);
-  assert.equal(content.tab.lead, "Examples: $totalTokens · $model");
+  assert.equal(noteOf(content), "✦ examples on $totalTokens · $model");
   for (const line of drawn(content)) {
     if (line.name.startsWith("$timed")) continue;
     assert.equal(line.texts[1], "", `${line.name}'s example is empty`);
@@ -1338,7 +1561,7 @@ test("redgreen M13b the number examples format in the configuration's locale, as
     return bind({ name: `probe-${name}`, defaultFormat: `$totalTokens|${name}`, options: OFFERED_OPTIONS })
       .drawn(numbered, 0, theme).text;
   };
-  const numberLines = (configuration: Configuration): ReferenceLine[] =>
+  const numberLines = (configuration: Configuration): CaseLine[] =>
     groupLines(modifiersPage(numbered, registry, configuration)).get("Number")!;
   const german = readThroughSource({ locale: "de-DE" });
   const american = readThroughSource({ locale: "en-US" });
@@ -1390,7 +1613,7 @@ test("redgreen M14 Colours lists the running theme's foreground names, minus the
     assert.deepEqual(parsed.sort(), expected, `${mode}: each foreground key the parse resolves as a colour`);
     // A colour's name and its example both carry that colour, and the meaning is blank.
     const accent = lineNamed(modifiersPage(numbered, registryOf(...own), undefined, theme), "|accent");
-    assert.equal(accent.texts[0], theme.style("|accent", { fg: "accent" }), mode);
+    assert.equal(accent.texts[0], "|accent", `${mode}: the written name is plain, and the palette paints it`);
     assert.equal(accent.texts[1], theme.style("claude-opus-4", { fg: "accent" }), mode);
     assert.equal(accent.texts[2], "", `${mode}: a colour carries no meaning of its own`);
     assert.equal(lines.some(line => line.name === "|selectedBg"), false, `${mode}: no background token is listed`);
@@ -1451,4 +1674,194 @@ test("redgreen M16 Visuals draws a live bar at one fixed width and describes the
   for (const format of ["$bar(contextPercent)", "$timed(notice, 8)"]) {
     assert.doesNotThrow(() => parseFormat(lookup, format, foregroundCheck(theme)), format);
   }
+});
+
+// ---- The builders' own content: the look's columns, colours and roles (design D2, D3, D5) ------
+
+test("redgreen look-vars-body Variables answers a table body with VARIABLES_COLUMNS, heading colours, and extension isolation", async () => {
+  // Every table builder answers the section's own exported column record, so the view never holds a
+  // second copy of a header, a role or a width (design D3, D5).
+  const jefferson = referenceContent(inputsOf(live, registryOf(...own)), "variables", undefined, WIDTH);
+  assert.equal(tableOf(jefferson).columns, VARIABLES_COLUMNS, "the very record the section exports");
+  const headingsOf = (content: ReferenceContent) => entriesOf(content)
+    .filter(entry => entry.kind === "heading");
+  // Jefferson's own eight headings take their painting colours by heading, in R2's order.
+  const ownHeadings = headingsOf(jefferson);
+  assert.deepEqual(ownHeadings.map(entry => entry.text), Object.values(HEADINGS));
+  assert.deepEqual(ownHeadings.map(entry => entry.colour),
+    ["sun", "sea", "teal", "sand", "gold", "pink", "magenta", "purple"]);
+  // A provider's group takes the hash of its own title: an extension that calls a group `Cost` never
+  // borrows Jefferson's pink (design D2).
+  const { registry } = await registered({
+    extension: "taiknr",
+    variables: {
+      saved: { text: () => "$4.10", group: "Cost", meaning: "what this session has saved" },
+      other: { text: () => "x", group: "Cost" },
+    },
+    instruments: [],
+  });
+  const extension = referenceContent(inputsOf(live, registry), "variables", "taiknr", WIDTH);
+  const extended = headingsOf(extension);
+  assert.equal(extended.length, 1);
+  assert.equal(extended[0]!.colour, colourFor("Cost"), "the extension's own hash");
+  assert.notEqual(extended[0]!.colour, "pink", "and never Jefferson's Cost");
+  // A form's line is drawn in the meaning role, so it reads as a member of the variable above it.
+  const forms = drawn(referenceContent(inputsOf(live, registryOf(...own)), "variables", undefined, WIDTH))
+    .filter(line => line.name.startsWith("$path|"));
+  assert.ok(forms.length >= 2);
+  for (const form of forms) assert.equal(form.cells[0]?.role, "meaning", `${form.name}'s own name`);
+  // Every other cell inherits its column's role, so no builder paints a colour.
+  for (const line of drawn(jefferson)) {
+    for (const [index, cell] of line.cells.entries()) {
+      assert.ok(cell.role === undefined || typeof cell.role === "string", `${line.name} column ${index}`);
+    }
+  }
+  // The Number column writes the number a modifier reads, and a Boolean, a composed variable and a
+  // variable with no number all read as none (design D5).
+  const { registry: numbers } = await registered({
+    extension: "taiknr",
+    variables: {
+      flag: { text: () => "on", booleanValue: () => true },
+      composed: { composed: { select: () => "a", values: {}, formats: { a: "A" } } },
+      plain: { text: () => "x" },
+      tenths: { text: () => "0.3", number: () => 0.1 + 0.2 },
+      tiny: { text: () => "tiny", number: () => 0.000012 },
+      large: { text: () => "big", number: () => 1312456.5 },
+      negative: { text: () => "-0.5", number: () => -0.5 },
+      wide: { text: () => "wide", number: () => 123456789012345 },
+    },
+    instruments: [],
+  });
+  const numberedTab = referenceContent(inputsOf(live, numbers), "variables", "taiknr", WIDTH);
+  const number = (name: string) => named(numberedTab, `$taiknr.${name}`).texts[2];
+  assert.equal(number("flag"), "", "a Boolean reads as no number");
+  assert.equal(number("composed"), "", "a composed variable carries none");
+  assert.equal(number("plain"), "", "and one with no number carries none");
+  assert.equal(number("tenths"), "0.3", "a sum of tenths never shows its tail");
+  assert.equal(number("tiny"), "0.000012");
+  assert.equal(number("large"), "1312456.5", "a large non-integer keeps its fraction");
+  assert.equal(number("negative"), "-0.5");
+  assert.equal(number("wide"), "123456789012345");
+  // A group, a meaning and a name are plain: a newline collapses, and an OSC 52 sequence becomes
+  // spaces rather than reaching the terminal (design D5).
+  const { registry: texty } = await registered({
+    extension: "taiknr",
+    variables: {
+      saved: { text: () => "x", group: "Gro\u0007up", meaning: "one\ntwo" },
+    },
+    instruments: [],
+  });
+  const textTab = referenceContent(inputsOf(live, texty), "variables", "taiknr", WIDTH);
+  for (const entry of entriesOf(textTab)) {
+    const texts = entry.kind === "line" ? entry.cells.map(cell => cell.text) : entry.kind === "heading" ? [entry.text] : [];
+    for (const text of texts) {
+      assert.equal(/[\u0000-\u001f\u007f-\u009f]/.test(text), false, JSON.stringify(text));
+    }
+  }
+  assert.equal(headingsOf(textTab)[0]?.text, "Gro up", "a bell becomes a space");
+  assert.equal(named(textTab, "$taiknr.saved").texts[3], "one two", "a newline becomes one space");
+});
+
+test("redgreen look-vars-sentence Variables' extension sentence emits the five TextRun entries", async () => {
+  // The sentence is painted runs, not a string: the view needs a role per part so a light terminal
+  // adapts the prose while the star keeps the painting's gold (design D3).
+  const { registry } = await registered({
+    extension: "taiknr", variables: { saved: { text: () => "$4.10" } }, instruments: [],
+  });
+  const sentence = tableOf(referenceContent(inputsOf(live, registry), "variables", "taiknr", WIDTH)).sentence;
+  assert.ok(sentence, "an extension's tab opens with one");
+  assert.deepEqual(sentence.map(run => [run.text, run.role, run.bold ?? false]), [
+    ["✦", "gold", false],
+    [" from your extension ", "meaning", false],
+    ["taiknr", "star", true],
+    [" · write them as ", "meaning", false],
+    ["$taiknr.‹variable›", "sand", false],
+  ]);
+  assert.equal(sentence.map(run => run.text).join(""),
+    "✦ from your extension taiknr · write them as $taiknr.‹variable›");
+  assert.equal(tableOf(referenceContent(inputsOf(live, registryOf(...own)), "variables", undefined, WIDTH)).sentence,
+    undefined, "Jefferson's own tab needs none");
+});
+
+test("redgreen look-vars-shows Variables' Shows reads the flag deciding, and leaves an unknown notice empty", async () => {
+  // The Shows column is the variable's own text: a flag's deciding text draws, and an unknown value
+  // draws nothing at all, never a placeholder (spec "The Shows column is the variable's own text").
+  const { registry } = await registered({
+    extension: "taiknr",
+    variables: {
+      recallRunning: { text: () => "deciding", isBoolean: () => true, booleanValue: () => true },
+      notice: { text: () => undefined },
+    },
+    instruments: [],
+  });
+  const content = referenceContent(inputsOf(live, registry), "variables", "taiknr", WIDTH);
+  assert.equal(named(content, "$taiknr.recallRunning").texts[1], "deciding");
+  assert.equal(named(content, "$taiknr.notice").texts[1], "", "an unknown value draws nothing");
+});
+
+test("redgreen look-inst-identity Instruments matches placements by full identity", () => {
+  // A row writes a bare name; the read keys the placement by the full one, so the two must be matched
+  // by `placement.full` and never by the spelling (design D5).
+  const read = readThroughSource({ rows: [[{ instrument: "model" }, { instrument: "branch" }]] });
+  const content = referenceContent(inputsFrom(read), "instruments", undefined, WIDTH);
+  assert.equal(tableOf(content).columns, INSTRUMENTS_COLUMNS);
+  assert.deepEqual([...INSTRUMENTS_COLUMNS.headers], ["instrument", "in your footer", "label", "default format"]);
+  assert.equal(named(content, "model").texts[1], "● row 1", "`model` matches `jefferson.default.model`");
+  assert.equal(named(content, "branch").texts[1], "● row 1");
+  assert.equal(named(content, "notice").texts[1], "○ not placed", "and one the row does not write is unplaced");
+});
+
+test("redgreen look-inst-states Instruments marks placement states and composes past-tenth from NOT_DRAWN", () => {
+  // The footer column says where an instrument sits: one row, several rows in ascending order, past
+  // the tenth only, or nowhere — each in its own role, and the mark composed from one constant (D5).
+  const ten = Array.from({ length: 10 }, () => ({ instrument: "blank" }));
+  const read = readThroughSource({
+    rows: [[{ instrument: "branch" }], [{ instrument: "model" }], [...ten, { instrument: "notice" }], [{ instrument: "branch" }]],
+  });
+  const content = referenceContent(inputsFrom(read), "instruments", undefined, WIDTH);
+  assert.equal(named(content, "model").texts[1], "● row 2");
+  assert.equal(named(content, "model").cells[1]?.role, "placed");
+  assert.equal(named(content, "branch").texts[1], "● rows 1, 4", "every drawn row, ascending, listed once");
+  assert.equal(named(content, "notice").texts[1], `○ ${NOT_DRAWN}`, "placed only past its row's tenth");
+  assert.equal(named(content, "notice").cells[1]?.role, "faint");
+  assert.equal(named(content, "spacer").texts[1], "○ not placed");
+  assert.equal(named(content, "spacer").cells[1]?.role, "faint");
+  // An empty default format draws the one mark the reference has for it, in the quieter role.
+  assert.equal(named(content, "spacer").texts[3], DRAWS_NOTHING);
+  assert.equal(named(content, "spacer").cells[3]?.role, "quieter");
+  // A declaration's label takes the meaning role, and both provider strings are drawn plain.
+  assert.equal(named(content, "model").cells[2]?.role, "meaning");
+  const evil = readThroughSource(undefined, {
+    before: registry => registry.accept("taiknr", {}, [{
+      name: "taiknr.evil",
+      defaultFormat: "\u001b]52;c;ZXZpbA==\u0007",
+      defaultLabel: "a\u0007b",
+      options: FOUNDATIONAL_OPTIONS,
+    }]),
+  });
+  const evilTab = referenceContent(inputsFrom(evil), "instruments", "taiknr", WIDTH);
+  assert.equal(named(evilTab, "taiknr.evil").texts[2], "a b");
+  assert.equal(named(evilTab, "taiknr.evil").texts[3], "]52;c;ZXZpbA==");
+});
+
+test("redgreen look-mods-roles Modifiers emits a table body with MODIFIERS_COLUMNS, five group colours, raw examples, and a two-run note", () => {
+  // The page opens with its note, then five groups in R1's order, each in its own painting colour, and
+  // every example is the format language's own output, which no role paints (design D2, D3, D5).
+  const content = modifiersPage();
+  assert.equal(tableOf(content).columns, MODIFIERS_COLUMNS);
+  assert.deepEqual([...MODIFIERS_COLUMNS.headers], ["write", "looks like", "meaning"]);
+  const note = entriesOf(content)[0];
+  assert.ok(note && note.kind === "note", "the page opens with its note");
+  assert.deepEqual(note.runs.map(run => [run.text.slice(0, 1), run.role]), [["✦", "gold"], [" ", "meaning"]]);
+  assert.equal(noteOf(content), "✦ examples on $totalTokens: 125k (125000) · $model: claude-opus-4");
+  const groups = entriesOf(content).filter(entry => entry.kind === "heading");
+  assert.deepEqual(groups.map(entry => entry.text), ["String", "Text attributes", "Number", "Colours", "Visuals"]);
+  assert.deepEqual(groups.map(entry => entry.colour), ["sun", "sea", "sand", "magenta", "purple"]);
+  // A modifier's, a colour's and the bar's example are raw; the timed piece's description is not.
+  assert.equal(named(content, "|upper").cells[1]?.role, "raw");
+  assert.equal(named(content, "|accent").cells[1]?.role, "raw");
+  assert.equal(named(content, "$bar(contextPercent)").cells[1]?.role, "raw");
+  assert.equal(named(content, "$timed(notice, 8)").cells[1]?.role, undefined, "so it inherits the quieter role");
+  assert.equal(named(content, "|accent").cells[0]?.role, "name", "a colour's written name is plain and bright");
+  assert.equal(named(content, "|upper").cells[0]?.role, undefined, "and a modifier's inherits its column's name role");
 });

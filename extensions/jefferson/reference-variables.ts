@@ -1,5 +1,5 @@
 /**
- * The Variables section's content for one frame: the source list, and the visible source's lines,
+ * The Variables section's content for one frame: the source list, and the visible source's table,
  * built from one sample and the registry's variable sets. Pure — the sample and the sets arrive as
  * values — so the view holds no store, expires no reading and keeps no line between frames (D1, D9).
  *
@@ -7,11 +7,14 @@
  * no file under `components/` may (ADR 0009).
  */
 import { containVariable } from "./components/instruments/instrument-binding.ts";
+import type { GroupColour } from "./components/reference/palette.ts";
+import { colourFor } from "./components/reference/palette.ts";
 import type {
-  ReferenceHeading, ReferenceLine, ReferenceSource, ReferenceTab,
+  ReferenceCell, ReferenceHeading, ReferenceSource, ReferenceTab, ReferenceTableLine, TextRun,
 } from "./components/reference/reference-lines.ts";
-import { writeNumber } from "./components/reference/reference-sections.ts";
+import { VARIABLES_COLUMNS, writeNumber } from "./components/reference/reference-sections.ts";
 import { OWN_EXTENSION, variableKey, type InternalVariable } from "./components/variables/variable.ts";
+import { HEADINGS } from "./components/variables/headings.ts";
 import type { Readings } from "./data/session-data-store.ts";
 import type { Fault } from "./faults.ts";
 import { composeSelected, numberOf, parsePlain, plainText, type FormatSegment } from "./format.ts";
@@ -21,6 +24,27 @@ import type { SectionBuilder } from "./reference-content.ts";
 
 /** What the view writes where a value is unknown: nothing at all, never a placeholder. */
 const NOTHING = "";
+
+/**
+ * The painting colour each of Jefferson's own eight groups takes, keyed by the heading record so the
+ * compiler refuses a heading left out. A provider's group is never looked up here, so an extension
+ * that calls a group `Cost` takes its own hashed colour and never Jefferson's pink (design D2).
+ */
+const HEADING_COLOURS: Readonly<Record<keyof typeof HEADINGS, GroupColour>> = {
+  model: "sun",
+  context: "sea",
+  messages: "teal",
+  tokensThisSession: "sand",
+  tokensLastTurn: "gold",
+  cost: "pink",
+  workspace: "magenta",
+  status: "purple",
+};
+
+/** Jefferson's own headings, reversed: the title it draws back to the colour it is painted in. */
+const OWN_COLOURS: ReadonlyMap<string, GroupColour> = new Map(
+  (Object.keys(HEADINGS) as Array<keyof typeof HEADINGS>).map(key => [HEADINGS[key], HEADING_COLOURS[key]]),
+);
 
 /** One variable's raw answers, before Jefferson's own work touches them (design D8). */
 interface Reading {
@@ -32,7 +56,7 @@ interface Reading {
 /** One variable's lines, and the heading the declaration gave them. */
 interface Grouped {
   readonly group: string | undefined;
-  readonly lines: readonly ReferenceLine[];
+  readonly lines: readonly ReferenceTableLine[];
 }
 
 /**
@@ -53,19 +77,33 @@ export const variablesTab: SectionBuilder = (inputs, source) => {
     return {
       sources,
       tab: {
-        source: OWN_EXTENSION, label: sourceLabel(OWN_EXTENSION), sentence: undefined, lead: undefined, lines: [],
+        source: OWN_EXTENSION,
+        label: sourceLabel(OWN_EXTENSION),
+        body: { kind: "table", columns: VARIABLES_COLUMNS, sentence: undefined, entries: [] },
       },
     };
   }
   return { sources, tab: tabOf(visible, inputs.sample, inputs.record) };
 };
 
-/** The one sentence an extension's tab opens with, saying how a name is written before where it is
- * from, so a clipped sentence keeps `$<name>.<variable>` (R7; design D10). */
-function sentenceOf(extension: string): string | undefined {
-  return extension === OWN_EXTENSION
-    ? undefined
-    : `Write them as $${extension}.<variable>, from your extension "${extension}".`;
+/**
+ * The one sentence an extension's tab opens with, as painted runs: the star and the prose in their
+ * roles, the extension's name bright and bold, and the way to write a name in the painting's sand
+ * (design D3).
+ */
+function sentenceOf(extension: string): readonly TextRun[] {
+  return [
+    { text: "✦", role: "gold" },
+    { text: " from your extension ", role: "meaning" },
+    { text: extension, role: "star", bold: true },
+    { text: " · write them as ", role: "meaning" },
+    { text: `$${extension}.‹variable›`, role: "sand" },
+  ];
+}
+
+/** The colour a group's heading is painted in: Jefferson's own by heading, anyone else's by hash. */
+function colourOf(extension: string, group: string): GroupColour {
+  return extension === OWN_EXTENSION ? OWN_COLOURS.get(group) ?? colourFor(group) : colourFor(group);
 }
 
 /** One source's tab: its label, its sentence, and its lines gathered under their headings. */
@@ -74,23 +112,31 @@ function tabOf(set: VariableSet, sample: Readings, record: (fault: Fault) => voi
     group: plainText(variable.group),
     lines: linesOf(set.extension, name, variable, sample, record),
   }));
-  const lines: (ReferenceHeading | ReferenceLine)[] = [];
+  const entries: (ReferenceHeading | ReferenceTableLine)[] = [];
   // Ungrouped variables come first, in registration order, under no heading: a line with no heading
   // drawn below one would read as that heading's member (D9).
   for (const entry of grouped) {
-    if (entry.group === undefined) lines.push(...entry.lines);
+    if (entry.group === undefined) entries.push(...entry.lines);
   }
-  const gathered = new Map<string, ReferenceLine[]>();
+  const gathered = new Map<string, ReferenceTableLine[]>();
   for (const entry of grouped) {
     if (entry.group === undefined) continue;
     const held = gathered.get(entry.group);
     if (held === undefined) gathered.set(entry.group, [...entry.lines]);
     else held.push(...entry.lines);
   }
-  for (const [heading, members] of gathered) lines.push({ kind: "heading", text: heading }, ...members);
+  for (const [heading, members] of gathered) {
+    entries.push({ kind: "heading", text: heading, colour: colourOf(set.extension, heading) }, ...members);
+  }
   return {
-    source: set.extension, label: sourceLabel(set.extension), sentence: sentenceOf(set.extension),
-    lead: undefined, lines,
+    source: set.extension,
+    label: sourceLabel(set.extension),
+    body: {
+      kind: "table",
+      columns: VARIABLES_COLUMNS,
+      sentence: set.extension === OWN_EXTENSION ? undefined : sentenceOf(set.extension),
+      entries,
+    },
   };
 }
 
@@ -105,7 +151,7 @@ function linesOf(
   variable: InternalVariable,
   sample: Readings,
   record: (fault: Fault) => void,
-): ReferenceLine[] {
+): ReferenceTableLine[] {
   // Jefferson's own work on the registration's strings happens before the read: a composed
   // variable's kind texts were parsed at the vet, and parsing them again here must never be
   // recorded as a provider's throw.
@@ -125,27 +171,38 @@ function linesOf(
 
   const key = `$${variableKey(extension, name)}`;
   const number = writeNumber(reading.number);
-  const lines: ReferenceLine[] = [{
+  const lines: ReferenceTableLine[] = [{
     kind: "line",
     // The copy text is unique within a tab, so the highlight is held by it (design D9).
     id: key,
     name: key,
     shownName: plainText(key) ?? NOTHING,
-    texts: [key, plainText(reading.text) ?? NOTHING, number, plainText(variable.meaning) ?? NOTHING],
+    cells: cellsOf(key, plainText(reading.text) ?? NOTHING, number, plainText(variable.meaning) ?? NOTHING),
   }];
   for (const [form, value] of Object.entries(reading.forms)) {
     // A form's copy text is its name as a format writes it, and its indent belongs to the column
-    // alone; the contract carries one meaning per variable, so a form's `Meaning` is blank (D8).
+    // alone; the contract carries one meaning per variable, so a form's meaning is blank. The form's
+    // own name is the quieter role, so it reads as a member of the variable above it (D5).
     const written = `${key}|${form}`;
     lines.push({
       kind: "line",
       id: written,
       name: written,
       shownName: plainText(written) ?? NOTHING,
-      texts: [`  ${written}`, plainText(value) ?? NOTHING, number, NOTHING],
+      cells: [
+        { text: `  ${written}`, role: "meaning" },
+        { text: plainText(value) ?? NOTHING },
+        { text: number },
+        { text: NOTHING },
+      ],
     });
   }
   return lines;
+}
+
+/** One variable's four cells, each taking its column's role: only a form overrides one (design D5). */
+function cellsOf(name: string, shows: string, number: string, meaning: string): ReferenceCell[] {
+  return [{ text: name }, { text: shows }, { text: number }, { text: meaning }];
 }
 
 /** What one variable's members answer now: its text, each form's, and the number a modifier reads. */

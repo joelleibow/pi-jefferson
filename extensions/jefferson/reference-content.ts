@@ -34,8 +34,14 @@ export interface ReferenceInputs {
   readonly record: (fault: Fault) => void;
 }
 
-/** One section's builder: its content for the source it was asked for, or its first (design D1). */
-export type SectionBuilder = (inputs: ReferenceInputs, source: string | undefined) => ReferenceContent;
+/**
+ * One section's builder: its content for the source it was asked for, or its first, built at the
+ * columns the frame's content has. The width is the frame's inner width, because Rows' picture is
+ * fitted to it and no other builder may guess it (design D3).
+ */
+export type SectionBuilder = (
+  inputs: ReferenceInputs, source: string | undefined, width: number,
+) => ReferenceContent;
 
 /** One builder per section, in a record the compiler keeps in step with `SectionKey` (design D1). */
 const BUILDERS: Readonly<Record<SectionKey, SectionBuilder>> = {
@@ -50,6 +56,7 @@ export function referenceContent(
   inputs: ReferenceInputs,
   section: SectionKey,
   source: string | undefined,
+  width: number,
 ): ReferenceContent {
-  return BUILDERS[section](inputs, source);
+  return BUILDERS[section](inputs, source, width);
 }

@@ -199,11 +199,11 @@ export function createPalette(theme: Theme): Palette {
     pill: (open, colour, key, label) => (open
       ? onFill(backgroundAnsi(parseColor(PALETTE[colour]), mode), [
         painted(PALETTE.ink, ` ${key} `, { bold: true }),
-        painted(PALETTE.ink, ` ${label} `, undefined),
+        painted(PALETTE.ink, `${label} `, undefined),
       ])
       : onFill(pillBg, [
         painted(PALETTE.sand, ` ${key} `, { bold: true }),
-        painted(PALETTE.meaning, ` ${label} `, undefined),
+        painted(PALETTE.meaning, `${label} `, undefined),
       ])),
     badge: key => onFill(pillBg, [painted(PALETTE.sand, ` ${key} `, { bold: true })]),
     refusal: text => theme.fg("error", text),

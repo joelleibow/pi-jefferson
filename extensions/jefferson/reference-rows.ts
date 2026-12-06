@@ -1,95 +1,187 @@
 /**
  * The Rows section's content for one frame: the answer to "why do I see that there, and where does it
- * come from?" — one heading per footer row, one line per instrument that row writes, each saying
- * whose it is or why it renders the blank instrument, what it draws now, and the format in force;
- * plus the source statement's two rows (design D5–D7, D9, D13).
+ * come from?" — the footer as it renders, row by row, with every placement the footer draws pointed at
+ * and described by a card, and the source statement under the card (design D4, D7).
+ *
+ * The picture is built through the footer's own row layout at the width the frame leaves it, with a
+ * reader that asks `drawn`, which expires nothing and arms nothing: the overlay keeps no store and no
+ * cache, and the footer's own timers are left alone (design D4, D7).
  *
  * It sits directly under `extensions/jefferson/` because it reads the configuration read, the registry
  * and `format.ts`, which no file under `components/` may (ADR 0009).
  */
-import { stripTerminalSequences } from "@earendil-works/pi-tui";
+import { visibleWidth } from "@earendil-works/pi-tui";
 
-import type { ReferenceHeading, ReferenceLine } from "./components/reference/reference-lines.ts";
-import { DRAWN_TEXT, NOT_DRAWN } from "./components/reference/reference-sections.ts";
+import type { DrawnInstrument } from "./components/instruments/instrument-binding.ts";
+import type { GroupColour } from "./components/reference/palette.ts";
+import { colourFor } from "./components/reference/palette.ts";
+import type {
+  ReferenceCardField, ReferencePictureBody, ReferencePictureItem, ReferencePictureRow,
+  ReferencePictureStatement,
+} from "./components/reference/reference-lines.ts";
+import {
+  CARD_FIELD_ROW_CAP, DRAWS_NOTHING, NOT_DRAWN, pictureWidthOf,
+} from "./components/reference/reference-sections.ts";
+import { renderFooterPicture, type CellText } from "./components/row/row-renderer.ts";
 import { homeRelative } from "./components/variables/path.ts";
 import { UNREADABLE, type FileState, type Placement } from "./configuration.ts";
 import { plainText } from "./format.ts";
 import { placementOutcome } from "./placement.ts";
 import type { ReferenceInputs, SectionBuilder } from "./reference-content.ts";
 
-/** The word a footer row's heading carries before its number: `Row <N>`, counted from 1 (R1). */
-const ROW_PREFIX = "Row ";
+/** The caption above the picture: what the reader is looking at (design D7). */
+const CAPTION = "this is your footer, just as it sits under the editor";
 
-/** What stands between the statement's outcome and the path it names (design D13). */
+/** What a row's label says before its number: `row N`, counted from 1 (design D7). */
+const ROW_PREFIX = "row ";
+
+/** The narrowest a row's label column is, which is `row ` plus a digit and its gap (design D7). */
+const LABEL_FLOOR = 5;
+
+/** What stands between the statement's outcome and the path, and the one space `read from` takes. */
 const STATEMENT_JOIN = " · ";
+const STATEMENT_SPACE = " ";
 
-/** What the statement says beneath the default row's own words wherever that row shows (D13). */
+/** What the statement says beneath the default row's own words wherever that row shows (D7). */
 const DEFAULT_ROW_SENTENCE = "the default row draws";
 
-/** Where the footer comes from, in the two rows the tab strip and the row beneath it draw (D13). */
-interface Statement {
-  readonly lead: string;
-  readonly sentence: string | undefined;
-}
+/** The words the statement leads with when the footer comes from an accepted file (design D7). */
+const READ_FROM = "read from";
 
-/** What the statement's five states say, each in its own words, with the reason only for a rejection. */
-function statementOf(file: FileState, path: string): Statement {
-  const where = (words: string): string => `${words}${STATEMENT_JOIN}${path}`;
+/** What a placement's `where` says about the side its row put it on (design D4). */
+const SIDES = { left: "on the left", right: "on the right", center: "in the center" } as const;
+
+/** The card's field keys, written once (design D7). */
+const FROM_KEY = "from";
+const WHERE_KEY = "where";
+const DRAWS_KEY = "draws";
+const FORMAT_KEY = "format";
+
+/** Why a placement the footer does not draw draws nothing, in the read's own words (design D7). */
+const PAST_TENTH = `${NOT_DRAWN} (past the tenth)`;
+const NO_COLUMNS = `${NOT_DRAWN} (no columns left in this row)`;
+
+/** Where the footer comes from, in the five states the statement draws (design D7). */
+function statementOf(file: FileState, path: string): ReferencePictureStatement {
   switch (file.kind) {
-    case "none": return { lead: where("no configuration file"), sentence: DEFAULT_ROW_SENTENCE };
-    case "unreadable": return { lead: where(UNREADABLE), sentence: DEFAULT_ROW_SENTENCE };
-    case "rejected": return { lead: where(`rejected; ${DEFAULT_ROW_SENTENCE}`), sentence: plainText(file.reason) ?? "" };
-    case "accepted": return file.rows
-      ? { lead: where("the configuration file"), sentence: undefined }
-      : { lead: where(`no rows; ${DEFAULT_ROW_SENTENCE}`), sentence: undefined };
+    case "none":
+      return {
+        label: "no configuration file", separator: STATEMENT_JOIN, path, detail: DEFAULT_ROW_SENTENCE, italicLabel: false,
+      };
+    case "unreadable":
+      return {
+        label: UNREADABLE, separator: STATEMENT_JOIN, path, detail: DEFAULT_ROW_SENTENCE, italicLabel: false,
+      };
+    case "rejected":
+      return {
+        label: `rejected; ${DEFAULT_ROW_SENTENCE}`,
+        separator: STATEMENT_JOIN,
+        path,
+        detail: plainText(file.reason) ?? "",
+        italicLabel: false,
+      };
+    case "accepted":
+      return file.rows
+        ? { label: READ_FROM, separator: STATEMENT_SPACE, path, italicLabel: true }
+        : {
+          label: `no rows; ${DEFAULT_ROW_SENTENCE}`, separator: STATEMENT_JOIN, path, italicLabel: false,
+        };
   }
 }
 
 /**
- * What an instrument draws, as plain text in the default foreground: the theme's own styling is
- * stripped first and the helper collapses whatever control character survived, in that order, because
- * the helper first would turn an escape into a space and expose the sequence's own bytes (design D5).
+ * The picture's reader: the instrument's own draw on a live sample, which hands the store no instant,
+ * and nothing at all on a released one — because a released store reads no value, and asking a
+ * provider's instrument would run its code for a value the overlay must not show (design D7).
  */
-function valueText(text: string): string {
-  return plainText(stripTerminalSequences(text)) ?? "";
-}
+const reader: CellText<DrawnInstrument> = (instrument, readings, width, theme) =>
+  readings.sampledAt === undefined ? "" : instrument.drawn(readings, width, theme).text;
 
-/** One placement's line: its name, whose it is, what it draws now, and its format (design D7). */
-function lineOf(placement: Placement, inputs: ReferenceInputs, live: boolean): ReferenceLine {
+/** One placement's card: whose it is, where it sits, why it draws nothing, and its format (design D7). */
+function fieldsOf(
+  placement: Placement,
+  inputs: ReferenceInputs,
+  squeezed: boolean,
+): readonly ReferenceCardField[] {
   const outcome = placementOutcome(placement, inputs.configuration, inputs.registry);
-  const holder = placement.holder;
-  const shown = plainText(placement.written) ?? "";
-  // A placement past its row's tenth has no holder: the footer draws nothing there, so no instrument
-  // is asked, and the line says so with the read's own mark. No live sample reads no instrument at
-  // all: every value is blank, and a line the footer draws still carries the top level's written
-  // format, which is configuration and not a reading.
-  const draw = holder !== undefined && live ? holder.current.drawn(inputs.sample, DRAWN_TEXT, inputs.theme) : undefined;
-  const draws = holder === undefined ? NOT_DRAWN : draw === undefined ? "" : valueText(draw.text);
-  const format = holder === undefined || outcome.kind !== "source" ? ""
-    : plainText(draw === undefined ? holder.current.topLevelFormat : draw.format) ?? "";
-  return {
-    kind: "line", id: `${placement.row}:${placement.position}`, name: placement.written, shownName: shown,
-    texts: [shown, plainText(outcome.text) ?? "", draws, format],
-  };
+  const fields: ReferenceCardField[] = [{
+    label: FROM_KEY, text: plainText(outcome.text) ?? "", role: "star", rowCap: CARD_FIELD_ROW_CAP,
+  }, {
+    label: WHERE_KEY,
+    text: `${ROW_PREFIX}${placement.row}, ${SIDES[placement.align]}`,
+    role: "meaning",
+    rowCap: 1,
+  }];
+  // A placement the footer draws but cannot fit, and one past its row's tenth, both draw nothing:
+  // the card says which, because the two are fixed differently (design D7).
+  if (placement.holder === undefined) {
+    fields.push({ label: DRAWS_KEY, text: PAST_TENTH, role: "meaning", rowCap: 1 });
+  } else if (squeezed) {
+    fields.push({ label: DRAWS_KEY, text: NO_COLUMNS, role: "meaning", rowCap: 1 });
+  }
+  // Only an instrument a source answers carries a format: a refused, pending or unknown name renders
+  // the blank instrument, whose format is not the name's, and a placement past the tenth has none.
+  if (placement.holder !== undefined && outcome.kind === "source") {
+    const drawn = inputs.sample.sampledAt === undefined
+      ? placement.holder.current.topLevelFormat
+      : placement.holder.current.drawn(inputs.sample, 0, inputs.theme).format;
+    const text = plainText(drawn) ?? "";
+    fields.push({
+      label: FORMAT_KEY,
+      text: text === "" ? DRAWS_NOTHING : text,
+      role: "shows",
+      rowCap: CARD_FIELD_ROW_CAP,
+    });
+  }
+  return fields;
 }
 
 /**
- * The Rows section's content: one page with no sources, the statement in its two rows, and a heading
- * per footer row above the lines that row writes, in the row's own order (design D6, D7, D13).
+ * The Rows section's content: one page with no sources, the footer's picture at the width the frame
+ * leaves it, one item per placement in row and written order, and the statement under the card
+ * (design D4, D7).
  */
-export const rowsPage: SectionBuilder = (inputs, _source) => {
+export const rowsPage: SectionBuilder = (inputs, _source, width) => {
   const { configuration, sample } = inputs;
   const path = plainText(homeRelative(configuration.path, sample.home)) ?? "";
-  const live = sample.sampledAt !== undefined;
-  const lines: (ReferenceHeading | ReferenceLine)[] = [];
-  for (const placement of configuration.placements) {
-    // The placements come in row order, so a heading opens each row at its first instrument.
-    if (placement.position === 1) lines.push({ kind: "heading", text: `${ROW_PREFIX}${placement.row}` });
-    lines.push(lineOf(placement, inputs, live));
-  }
-  const statement = statementOf(configuration.file, path);
-  return {
-    sources: [],
-    tab: { source: undefined, label: undefined, lead: statement.lead, sentence: statement.sentence, lines },
+  const rowGap = configuration.rowGap;
+  const maxRow = configuration.placements.reduce((most, one) => Math.max(most, one.row), 1);
+  const labelWidth = Math.max(LABEL_FLOOR, visibleWidth(`${ROW_PREFIX}${maxRow}`)) + 1;
+  const pictureWidth = pictureWidthOf(width, labelWidth);
+  const picture = renderFooterPicture(
+    configuration.rows, sample, inputs.theme, rowGap, pictureWidth, reader,
+  );
+  const pictureLines: ReferencePictureRow[] = picture.lines.map((text, at) => {
+    const row = at % (1 + rowGap) === 0 ? at / (1 + rowGap) + 1 : undefined;
+    return row === undefined ? { text } : { label: `${ROW_PREFIX}${row}`, text };
+  });
+  const items: ReferencePictureItem[] = configuration.placements.map(placement => {
+    const found = placement.holder === undefined
+      ? undefined
+      : picture.anchors.find(anchor => anchor.holder === placement.holder);
+    const squeezed = placement.holder !== undefined && picture.squeezed.has(placement.holder);
+    const shown = plainText(placement.written) ?? "";
+    const cardColour: GroupColour = colourFor(placement.full);
+    return {
+      id: `${placement.row}:${placement.position}`,
+      name: placement.written,
+      shownName: shown,
+      lineIndex: (placement.row - 1) * (1 + rowGap),
+      anchor: found === undefined ? undefined : { start: found.start, width: found.width },
+      squeezed,
+      cardTitle: shown,
+      cardColour,
+      fields: fieldsOf(placement, inputs, squeezed),
+    };
+  });
+  const body: ReferencePictureBody = {
+    kind: "picture",
+    caption: CAPTION,
+    pictureWidth,
+    labelWidth,
+    pictureLines,
+    items,
+    statement: statementOf(configuration.file, path),
   };
+  return { sources: [], tab: { source: undefined, label: undefined, body } };
 };

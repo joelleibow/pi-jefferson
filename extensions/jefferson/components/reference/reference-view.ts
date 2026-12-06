@@ -1,23 +1,29 @@
 /**
- * The reference as a component: the frame in the wordmark's gradient, the approved art and the menu
- * bar in the header, the tab strip, one table inside the budget the usable rows give it, and the keys
- * that move, copy, switch and close. Every section's entry in `reference-sections.ts` decides its
- * columns, its plan, its tab strip and its hints, so no per-section drawing code lives here. It holds
- * no store and no timer: every frame's values arrive through the content function it is handed, and
- * pi's own frames redraw it (design D1, D2, D10-D12).
+ * The reference as a component: the frame in the wordmark's gradient, the approved art and the
+ * tagline in the header band, the section pills, the source tabs over their underline, one body
+ * inside the budget the usable rows give it, and the keys that move, copy, switch and close. Every
+ * section's entry in `reference-sections.ts` decides its columns, its plan, its floor and its pill
+ * colour, and every drawn text takes a role the palette paints, so no per-section drawing code and no
+ * colour byte lives here. It holds no store and no timer: every frame's values arrive through the
+ * content function it is handed, and pi's own frames redraw it (design D1, D5–D8).
  *
  * It depends on its own directory and the host's packages, and on nothing else of Jefferson's.
  */
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import {
-  matchesKey, mixColors, parseColor, sliceByColumn, truncateToWidth, visibleWidth,
+  matchesKey, mixColors, parseColor, sliceByColumn, truncateToWidth, visibleWidth, wrapTextWithAnsi,
   type Color, type Component,
 } from "@earendil-works/pi-tui";
 
+import { createPalette, type Palette } from "./palette.ts";
 import type {
-  ReferenceContent, ReferenceLine, ReferenceSource, ReferenceTab, SectionFacts, SectionKey,
+  ReferenceCell, ReferenceContent, ReferencePictureBody, ReferencePictureItem, ReferencePictureRow,
+  ReferenceSource, ReferenceTab, ReferenceTableBody, ReferenceTableLine, SectionColumns, SectionFacts,
+  SectionKey, TextRun,
 } from "./reference-lines.ts";
-import { GAP, SECTIONS } from "./reference-sections.ts";
+import {
+  GAP, HEADER_INSET, REASON_ROW_CAP, SECTIONS, SENTENCE_ROW_CAP,
+} from "./reference-sections.ts";
 import { WORDMARK_COLUMNS, WORDMARK_ROWS, WORDMARK_STOPS } from "./wordmark.ts";
 
 /** What the view is handed: its theme, its geometry, its content, the clipboard and the close. */
@@ -27,10 +33,11 @@ export interface ReferenceViewOptions {
   readonly rows: () => number | undefined;
   readonly requestRender: () => void;
   /**
-   * One frame's content: the open section, and the source that section asks for. It is called once
-   * per render, so each frame reads one sample (design D1, D10).
+   * One frame's content: the open section, the source that section asks for, and the frame's inner
+   * width, because Rows' picture is fitted to it. It is called once per render, so each frame reads
+   * one sample (design D1, D3, D10).
    */
-  readonly content: (section: SectionKey, source: string | undefined) => ReferenceContent;
+  readonly content: (section: SectionKey, source: string | undefined, width: number) => ReferenceContent;
   readonly copy: (text: string) => Promise<void>;
   readonly close: () => void;
 }
@@ -44,31 +51,60 @@ export type ReferenceView = Component & {
   dispose(): void;
 };
 
-/** The two columns the select-list marker takes, which no table line draws text in. */
+/** The two columns the select-list cursor takes, which no table line draws text in (design D5). */
 const GUTTER = 2;
 
-/** The marker the highlighted line carries, as pi's own select list marks its own (design D10). */
-const MARKER = "→ ";
+/** The columns a body row starts after, which is also the frame's own content inset (design D5). */
+const TABLE_INSET = 2;
 
-/**
- * The key hints, literal: the close key first, so it survives every clip. No section's letter is
- * among them, because the menu bar carries them (design D12).
- */
-const HINTS = "esc close · j k arrows move · enter copy · tab sources";
+/** Edge, space, inner, space, edge: what the frame adds to a line (design D5). */
+const FRAME = 4;
 
-/** The hints a section with one page offers: no source key, because none does anything there (D12). */
-const HINTS_WITHOUT_SOURCES = "esc close · j k arrows move · enter copy";
+/** The usable-row count a terminal that reports no height is read as (design D6). */
+const GUESSED_ROWS = 9;
 
-/** What a copy that settles draws, before the text it copied. */
+/** The rows the whole header band takes: a blank, the art, a blank, the tagline, a blank (D6). */
+const HEADER_BAND_ROWS = 10;
+
+/** What the cursor draws in the gutter, before the highlighted line's own columns (design D1). */
+const CURSOR = "✦ ";
+
+/** What the pointer drops as, and the stem that joins it to the card (design D7). */
+const POINTER = "✦";
+const STEM = "│";
+
+/** What a copied line's confirmation opens with, and the refusal that replaces it (design D8). */
 const COPIED = "copied ";
-
-/** The one message a refusal that is not an `Error` draws. */
 const COPY_FAILED = "copy failed";
 
-/** What stands between two labels on the tab strip. */
-const TAB_JOIN = " · ";
+/** The one line the header band draws under the art (design D8). */
+const TAGLINE = "a cosmic star dragon's guide to your footer";
 
-/** The frame's characters: the rounded corners, the edge, and the sides. */
+/** What the tab strip says about the sources the strip could not fit (design D6). */
+const TAB_CUE = "tab ⇥ for more";
+
+/** What stands between two source labels, and between a label and the overflow mark (D6). */
+const TAB_JOIN = "  ";
+const TAB_MARK = "…";
+
+/** How many columns one overflow mark takes, and the room the cue keeps beside the labels (D6). */
+const TAB_MARK_WIDTH = 3;
+
+/** What the tab strip opens and closes a source's label with (design D6). */
+const TAB_OPEN = "◆";
+const TAB_SHUT = "◇";
+
+/** What stands between two hints, and what separates a badge from its own label (design D8). */
+const HINT_JOIN = "   ";
+const HINT_GAP = " ";
+
+/** The hints, literal: the section's keys, then the copy, the sources, and the close (design D8). */
+const HINTS: readonly (readonly [string, string])[] = [["j k", "move"], ["⏎", "copy"], ["esc", "close"]];
+const HINTS_WITH_SOURCES: readonly (readonly [string, string])[] = [
+  ["j k", "move"], ["⏎", "copy"], ["⇥", "sources"], ["esc", "close"],
+];
+
+/** The frame's characters: the rounded corners, the edge, and the sides (design D1). */
 const TOP_LEFT = "╭";
 const TOP_RIGHT = "╮";
 const BOTTOM_LEFT = "╰";
@@ -76,73 +112,98 @@ const BOTTOM_RIGHT = "╯";
 const EDGE = "─";
 const SIDE = "│";
 
-/** Edge, space, inner, space, edge: what the frame adds to a line. */
-const FRAME = 4;
+/** The picture's own edges, which are the same characters at a narrower width (design D7). */
+const PICTURE_LEFT = "│";
+const PICTURE_RIGHT = "│";
 
-/**
- * The fixed furniture's rows: top edge, menu bar, tab strip, source statement, column header, hints,
- * bottom edge (design D11).
- */
-const FURNITURE = 7;
+/** The card's key column, and the row a card's title and statement occupy (design D5, D7). */
+const CARD_KEY_WIDTH = 10;
 
-/** The rows the art draws, and the body's floor before the art may take its rows (design D11). */
-const ART_ROWS = 6;
-const BODY_FLOOR = 8;
-
-/** The usable-row count from which the art is drawn whole: the furniture, the art, the floor. */
-const ART_FROM = FURNITURE + ART_ROWS + BODY_FLOOR;
-
-/** How many usable rows a terminal that reports no height is read as: the furniture and two body rows. */
-const GUESSED_ROWS = FURNITURE + 2;
-
-/** The highlighted line's style: the theme's text on its selection background (design D10). */
-const SELECTED = { fg: "text", bg: "selectedBg" } as const;
-
-/** The reset every clip and pad writes, and the one the highlight is reopened after (design D2). */
+/** The reset every clip writes, and the one a band reopens itself after (design D5). */
 const RESET = "\x1b[0m";
 
-/** Which rows a height can hold, and how many of them are the body's (design D11's table). */
+/** The underline the picked picture row carries inside its band (design D4). */
+const UNDERLINE = "\x1b[4m";
+const UNDERLINE_OFF = "\x1b[24m";
+const BACKGROUND_OFF = "\x1b[49m";
+
+/** Which rows a height can hold, and how many of them are the body's (design D6's tiers). */
 interface Layout {
-  readonly framed: boolean;
   readonly hints: boolean;
+  readonly framed: boolean;
   readonly menu: boolean;
   readonly tabs: boolean;
-  readonly sentence: boolean;
+  readonly sentence: number;
   readonly header: boolean;
-  readonly art: boolean;
+  readonly breathingMenu: boolean;
+  readonly breathingTabs: boolean;
+  readonly breathingSentence: boolean;
+  readonly headerBand: boolean;
   readonly body: number;
 }
 
-/** What a section's own rule reads off the tab it plans: the widest first-column text (design D9). */
-function factsOf(tab: ReferenceTab): SectionFacts {
+/** What a section's own rule reads off the tab it plans: the widest first-column text (design D5). */
+function factsOf(body: ReferenceTableBody): SectionFacts {
   return {
-    widest: tab.lines.reduce((width, line) => line.kind === "line"
-      ? Math.max(width, visibleWidth(line.texts[0] ?? "")) : width, 0),
+    widest: body.entries.reduce((width, entry) => entry.kind === "line"
+      ? Math.max(width, visibleWidth(entry.cells[0]?.text ?? "")) : width, 0),
   };
 }
 
-/** The rows a height can hold, from D3's priority: nothing below the highlighted line and the hints. */
-function layoutOf(reported: number | undefined): Layout {
+/**
+ * The rows a height can hold, taken tier by tier in `design D6`'s order: the hints row and the
+ * highlighted line's first row, the frame, the menu, the tab strip, the extension sentence, the
+ * column header, the section's body floor, the breathing rows, and the header band. Each tier is
+ * taken whole while it fits, and the first that does not takes every tier after it with it.
+ */
+function layoutOf(
+  reported: number | undefined, spec: { readonly hasSources: boolean; readonly bodyFloor: number },
+  sentenceRows: number, isTable: boolean,
+): Layout {
   const usable = reported === undefined || reported < 1 ? GUESSED_ROWS : Math.floor(reported);
-  const art = usable >= ART_FROM;
-  const body = usable >= FURNITURE + 1
-    ? usable - FURNITURE - (art ? ART_ROWS : 0)
-    : usable === 3 ? 2 : 1;
+  let left = usable;
+  let ok = true;
+  const hints = left >= 2;
+  if (hints) left -= 1;
+  /** A tier above the floor's own gate: it must leave at least the body's first row. */
+  const take = (rows: number): boolean => {
+    if (!ok) return false;
+    if (left - rows < 1) {
+      ok = false;
+      return false;
+    }
+    left -= rows;
+    return true;
+  };
+  /** A tier below the floor: it must leave the section's whole body floor behind it. */
+  const takeFloor = (rows: number): boolean => {
+    if (!ok || left - rows < spec.bodyFloor) {
+      ok = false;
+      return false;
+    }
+    left -= rows;
+    return true;
+  };
+  const framed = take(2);
+  const menu = take(1);
+  const tabs = spec.hasSources ? take(2) : false;
+  const sentence = sentenceRows > 0 && take(sentenceRows) ? sentenceRows : 0;
+  const header = isTable ? take(1) : false;
+  // Tier 7 is the floor itself: nothing below it is taken unless the body can still hold it.
+  if (!ok || left < spec.bodyFloor) ok = false;
+  const breathingMenu = ok && menu && takeFloor(1);
+  const breathingTabs = breathingMenu && tabs && takeFloor(1);
+  const breathingSentence = breathingMenu && sentence > 0 && takeFloor(1);
+  const headerBand = breathingMenu && takeFloor(HEADER_BAND_ROWS);
   return {
-    framed: usable >= 4,
-    hints: usable >= 2,
-    menu: usable >= 5,
-    tabs: usable >= 6,
-    sentence: usable >= 7,
-    header: usable >= 8,
-    art,
-    body,
+    hints, framed, menu, tabs, sentence, header, breathingMenu, breathingTabs, breathingSentence,
+    headerBand, body: left,
   };
 }
 
-/** One selectable line, for the lines a key can land on. */
-function isLine(line: ReferenceTab["lines"][number]): line is ReferenceLine {
-  return line.kind === "line";
+/** One selectable entry, for the keys that move between them. */
+function isTableLine(entry: ReferenceTableBody["entries"][number]): entry is ReferenceTableLine {
+  return entry.kind === "line";
 }
 
 /** What one section remembers while the overlay is open: its tab and its highlighted line (D10). */
@@ -168,6 +229,77 @@ function fitColumns(text: string, width: number, marker: string): string {
   return `${clipped.includes("\x1b") ? `${clipped}${RESET}` : clipped}${" ".repeat(pad)}`;
 }
 
+/**
+ * One capped text's rows: pi-tui's own wrap by terminal column, cut to the rows the cap allows, with
+ * the last kept row's last column an `…` so a reader sees something was left out (design D5).
+ */
+function wrapCell(text: string, width: number, cap: number): string[] {
+  const rows = wrapTextWithAnsi(text, Math.max(1, width));
+  if (rows.length <= cap) return rows;
+  const kept = rows.slice(0, Math.max(1, cap));
+  const last = kept[kept.length - 1] ?? "";
+  kept[kept.length - 1] = truncateToWidth(`${truncateToWidth(last, Math.max(0, width - 1), "")}…`, Math.max(1, width), "…");
+  return kept;
+}
+
+/** A pad to a count of columns, floored at none, which every narrow render goes through (D5). */
+function spaces(count: number): string {
+  return " ".repeat(Math.max(0, Math.floor(count)));
+}
+
+/**
+ * One picture line with the band and the underline opened at the picked span's first column and
+ * reopened after every code that closes them, so the span keeps both across an instrument's own
+ * styling and an instrument's own background still covers its own columns (design D4).
+ */
+function pickedSpan(text: string, start: number, width: number, palette: Palette): string {
+  const open = `${palette.bandBg}${UNDERLINE}`;
+  const close = `${UNDERLINE_OFF}${BACKGROUND_OFF}`;
+  const end = start + width;
+  let out = "";
+  let column = 0;
+  let opened = false;
+  let at = 0;
+  while (at < text.length) {
+    if (text[at] === "\x1b") {
+      const stop = text.indexOf("m", at);
+      if (stop === -1) {
+        out += text.slice(at);
+        break;
+      }
+      const code = text.slice(at, stop + 1);
+      if (!opened && column === start) {
+        out += open;
+        opened = true;
+      }
+      if (opened && column >= end) {
+        out += close;
+        opened = false;
+      }
+      out += code;
+      // The three whole codes a cell's own styling, the host's frame and a clip write.
+      if (opened && /^\x1b\[(?:0|24|49)m$/.test(code)) out += open;
+      at = stop + 1;
+      continue;
+    }
+    if (!opened && column === start) {
+      out += open;
+      opened = true;
+    }
+    if (opened && column >= end) {
+      out += close;
+      opened = false;
+    }
+    const cell = String.fromCodePoint(text.codePointAt(at)!);
+    out += cell;
+    column += visibleWidth(cell);
+    at += cell.length;
+  }
+  if (!opened && column === start) out += open;
+  if (opened) out += close;
+  return out;
+}
+
 export function createReferenceView(options: ReferenceViewOptions): ReferenceView {
   /** The section the next frame draws, and where each section was left (design D1, D10). */
   let open: SectionKey = "variables";
@@ -185,8 +317,10 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
   /** Copies run one at a time; at most one waits, and a newer key replaces the waiting text. */
   let running = false;
   let waiting: CopyText | undefined;
-  /** The last frame's selectable lines: the ones a move walks and a copy takes its pair from (D9, D10). */
-  let frameLines: readonly ReferenceLine[] = [];
+  /** The last frame's selectable entries: the identity a move holds, and the pair a copy takes. */
+  let frameItems: readonly (CopyText & { readonly id: string })[] = [];
+  /** The last frame's highlight, read after the body replaced it, so a picture keeps its place. */
+  let frameHighlight: string | undefined;
 
   const finishCopy = (copied: CopyText, error: unknown): void => {
     running = false;
@@ -236,11 +370,11 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
   };
 
   const moveHighlight = (step: number): void => {
-    if (frameLines.length === 0) return;
+    if (frameItems.length === 0) return;
     const highlight = remembered[open].highlight;
-    const at = highlight === undefined ? -1 : frameLines.findIndex(line => line.id === highlight);
+    const at = highlight === undefined ? -1 : frameItems.findIndex(item => item.id === highlight);
     const from = at === -1 ? 0 : at;
-    remembered[open].highlight = frameLines[(from + step + frameLines.length) % frameLines.length]?.id;
+    remembered[open].highlight = frameItems[(from + step + frameItems.length) % frameItems.length]?.id;
   };
 
   const onKey = (data: string): void => {
@@ -261,7 +395,7 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
       open = key;
       scroll = 0;
       sourceNames = [];
-      frameLines = [];
+      frameItems = [];
       return;
     }
     if (matchesKey(data, "tab")) {
@@ -273,9 +407,7 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
       return;
     }
     if (matchesKey(data, "enter") || matchesKey(data, "c")) {
-      // The highlighted line's pair, read off the last frame: its name to copy and the text the
-      // confirmation draws (design D9).
-      const copied = frameLines.find(line => line.id === remembered[open].highlight);
+      const copied = frameItems.find(item => item.id === remembered[open].highlight);
       if (copied !== undefined) startCopy({ name: copied.name, shownName: copied.shownName });
       return;
     }
@@ -290,76 +422,44 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
 
   const render = (width: number): string[] => {
     const theme = options.theme;
+    const palette = createPalette(theme);
     const renderWidth = Math.max(0, Math.floor(width));
     // The frame is built at its own width and clipped below it: under four columns there is no room
     // for edges and content both, so the four-column line is clipped and the right edge is dropped.
     const frameWidth = renderWidth < FRAME ? FRAME : renderWidth;
     const inner = frameWidth - FRAME;
-    const layout = layoutOf(options.rows());
+    const spec = SECTIONS[open];
 
-    const content = options.content(open, remembered[open].source);
+    /** One run of a composed line, painted in its role, bold where the run says so (design D3). */
+    const paintedRuns = (runs: readonly TextRun[], picked: boolean): string =>
+      runs.map(run => palette.role(run.role, run.text, picked, run.bold === true ? { bold: true } : undefined)).join("");
+
+    const content = options.content(open, remembered[open].source, inner);
     // The tab the builder answered is the one this section was left on: the view writes it back, so a
     // source that disappears falls back in the builder and the record follows (design D10).
     remembered[open].source = content.tab.source;
     sourceNames = content.sources.map((one: ReferenceSource) => one.name);
-    frameLines = content.tab.lines.filter(isLine);
-    if (!frameLines.some(line => line.id === remembered[open].highlight)) {
-      remembered[open].highlight = frameLines[0]?.id;
-    }
-    const highlight = remembered[open].highlight;
-    // The open section's own entry plans the table: its columns, their widths and their gap (D1).
-    const spec = SECTIONS[open];
-    const plan = spec.plan(Math.max(0, inner - GUTTER), factsOf(content.tab));
+    const body = content.tab.body;
 
-    /** A column's cell: its text clipped inside its own text width, then the gap that follows it. */
-    const column = (text: string, width: number, gap: number): string => {
-      // The gap is a pad too, so it goes through the same rule, and the cell keeps the width the
-      // plan gave it even when that width is narrower than its gap (AGENTS.md; design D2).
-      return fitColumns(fitColumns(text, width - gap, "…"), width, "");
-    };
+    // The sentence's own height decides the tiers above the body, and it is capped, so the layout
+    // can be read before any body row is built (design D5, D6).
+    const sentenceRuns = body.kind === "table" ? body.sentence : undefined;
+    const sentenceText = sentenceRuns === undefined ? undefined : paintedRuns(sentenceRuns, false);
+    const sentenceRows = sentenceText === undefined ? 0
+      : Math.min(wrapTextWithAnsi(sentenceText, Math.max(1, inner - TABLE_INSET)).length, SENTENCE_ROW_CAP);
+    const layout = layoutOf(options.rows(), spec, sentenceRows, body.kind === "table");
 
-    /** One table line: the gutter, one cell per column, and whatever the plan leaves over. */
-    const tableRow = (texts: readonly string[], selected: boolean): string => {
-      const used = plan.reduce((sum, width) => sum + width, 0);
-      const leftover = " ".repeat(Math.max(0, inner - GUTTER - used));
-      const body = plan
-        .map((width, at) => column(texts[at] ?? "", width, at === plan.length - 1 ? 0 : GAP))
-        .join("");
-      const row = `${selected ? MARKER : " ".repeat(GUTTER)}${body}${leftover}`;
-      if (!selected) return row;
-      // A clipped column ends in a reset, which would end the selection mid-line: every reset inside
-      // the highlighted row is followed by the selection again (design D10; AGENTS.md's reset rule).
-      const reopen = `${RESET}${theme.getFgAnsi(SELECTED.fg)}${theme.getBgAnsi(SELECTED.bg)}`;
-      return theme.style(row.replaceAll(RESET, reopen), SELECTED);
-    };
-
-    /** A heading's line: the gutter, then its text across the columns' width. */
-    const headingRow = (text: string): string => `  ${column(text, inner - GUTTER, 0)}`;
-
-    /** The tab strip and the sentence span the inner width with no gutter. */
-    const wideRow = (text: string): string => column(text, inner, 0);
-
-    /** The table's body: the window the highlight is inside, padded to the rows it has. */
-    const bodyRows = (): string[] => {
-      const entries = content.tab.lines;
-      const at = entries.findIndex(entry => entry.kind === "line" && entry.id === highlight);
-      if (at !== -1) {
-        if (at < scroll) scroll = at;
-        if (at >= scroll + layout.body) scroll = at - layout.body + 1;
-      }
-      scroll = Math.min(Math.max(0, scroll), Math.max(0, entries.length - layout.body));
-      const drawn = entries.slice(scroll, scroll + layout.body).map(entry => entry.kind === "heading"
-        ? headingRow(entry.text)
-        : tableRow(entry.texts, entry.id === highlight));
-      // The body takes every row that is left over, so the frame does not move between tabs.
-      while (drawn.length < layout.body) drawn.push(tableRow([], false));
-      return drawn;
-    };
-
-    /** The hints, or the copy's outcome in their row: muted, success or error (design D10, D12). */
-    const hintsRow = (): string => confirmation === undefined
-      ? theme.fg("muted", wideRow(spec.hasSources ? HINTS : HINTS_WITHOUT_SOURCES))
-      : theme.fg(confirmation.refusal ? "error" : "success", wideRow(confirmation.text));
+    // The selectable entries and the highlight are resolved together, and the highlight is read
+    // after the body replaced the last frame's: a picture that rebuilt its items must not reset to
+    // its first (design D10).
+    frameItems = body.kind === "table"
+      ? body.entries.filter(isTableLine).map(line => ({ id: line.id, name: line.name, shownName: line.shownName }))
+      : body.items.map(item => ({ id: item.id, name: item.name, shownName: item.shownName }));
+    const known = body.kind === "table"
+      ? body.entries.some(entry => entry.kind === "line" && entry.id === remembered[open].highlight)
+      : body.items.some(item => item.id === remembered[open].highlight);
+    if (!known) remembered[open].highlight = frameItems[0]?.id;
+    frameHighlight = remembered[open].highlight;
 
     /** A vertical edge's character in one of the two end stops. */
     const side = (character: string, stop: string): string => theme.style(character, { fg: parseColor(stop) });
@@ -388,7 +488,7 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
 
     /** A top or bottom edge: one character per column of the render, coloured along the ramp. */
     const edgeRow = (left: string, right: string): string => {
-      const line = Array.from({ length: frameWidth }, (_, at) => options.theme.style(
+      const line = Array.from({ length: frameWidth }, (_, at) => theme.style(
         at === 0 ? left : at === frameWidth - 1 ? right : EDGE,
         { fg: ramp(at) },
       )).join("");
@@ -399,43 +499,412 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
     const artRow = (row: string): string => {
       const cells = [...row].map((character, at) => character === " "
         ? character
-        : options.theme.style(character, { fg: parseColor(WORDMARK_COLUMNS[at]!) }));
+        : theme.style(character, { fg: parseColor(WORDMARK_COLUMNS[at]!) }));
       // The art clips by columns with no marker: a picture cut at the frame's edge is still the
       // picture, where a text column's clip says something was left out (design D7).
-      return framed(cells.join(""), "");
+      return framed(`${spaces(HEADER_INSET)}${cells.join("")}`, "");
     };
 
-    /**
-     * The menu bar: every section with its letter, the open one in the accent and the rest muted, as
-     * the tab strip draws its own. It reads the section record itself, so a new section appears here
-     * without a second list to keep in step (design D11).
-     */
-    const menuBar = (): string => wideRow((Object.keys(SECTIONS) as SectionKey[])
-      .map(key => theme.fg(key === open ? "accent" : "muted", `${SECTIONS[key].letter} ${SECTIONS[key].label}`))
-      .join(TAB_JOIN));
+    /** The section pills: every section with its letter, the open one filled in its own colour (D8). */
+    const menuBar = (): string => spaces(HEADER_INSET) + (Object.keys(SECTIONS) as SectionKey[])
+      .map(key => palette.pill(key === open, SECTIONS[key].colour, SECTIONS[key].letter, SECTIONS[key].label))
+      .join(TAB_JOIN);
+
+    /** The tagline under the art: a sand star and the words in the quieter role, italic (design D1). */
+    const tagline = (): string => `${spaces(HEADER_INSET)}${palette.painting("sand", POINTER)} ${
+      palette.role("meaning", TAGLINE, false, { italic: true })}`;
 
     /**
-     * The tab strip's row: the sources' labels with the tab in view in the accent and the rest muted,
-     * or, in a section with no sources, its own `lead` in the default foreground (design D1, D13).
+     * The tab strip's label row: `◆` for the open source and `◇` for the others, two spaces apart,
+     * windowed around the open label so it and the cue always show (design D6).
      */
-    const tabStrip = (): string => spec.hasSources
-      ? wideRow(content.sources.map(one => one.name === content.tab.source
-        ? theme.fg("accent", one.label)
-        : theme.fg("muted", one.label)).join(TAB_JOIN))
-      : wideRow(content.tab.lead ?? "");
+    const tabLabelRow = (): { readonly text: string; readonly open: number; readonly openWidth: number } => {
+      const labels = content.sources;
+      // A section with sources always answers at least one; an empty list draws an empty strip.
+      if (labels.length === 0) return { text: "", open: 0, openWidth: 0 };
+      const at = Math.max(0, labels.findIndex(one => one.name === content.tab.source));
+      const labelOf = (index: number): string => ` ${index === at ? TAB_OPEN : TAB_SHUT} ${labels[index]!.label} `;
+      const budget = Math.max(0, inner - HEADER_INSET - (visibleWidth(TAB_CUE) + 2));
+      const openFull = labelOf(at);
+      const openText = truncateToWidth(openFull, budget, TAB_MARK);
+      const shown = new Set<number>([at]);
+      const hiddenLeft = (): boolean => {
+        for (let index = 0; index < at; index++) if (!shown.has(index)) return true;
+        return false;
+      };
+      const hiddenRight = (): boolean => {
+        for (let index = at + 1; index < labels.length; index++) if (!shown.has(index)) return true;
+        return false;
+      };
+      const labelColumns = (): number => [...shown]
+        .reduce((sum, index) => sum + (index === at ? visibleWidth(openText) : visibleWidth(labelOf(index))), 0);
+      const joins = (): number => Math.max(0, shown.size - 1) * visibleWidth(TAB_JOIN);
+      /**
+       * The marks that fit beside the open label, left first and then right, each drawn only on a
+       * side a label is hidden and only while it fits (design D6). They are decided before any
+       * neighbour, so a neighbour that would displace one is the neighbour that gives way.
+       */
+      let room = budget - labelColumns() - joins();
+      const leftMark = hiddenLeft() && room >= TAB_MARK_WIDTH;
+      if (leftMark) room -= TAB_MARK_WIDTH;
+      const rightMark = hiddenRight() && room >= TAB_MARK_WIDTH;
+      const marks = { left: leftMark, right: rightMark };
+      const marksWidth = (leftMark ? TAB_MARK_WIDTH : 0) + (rightMark ? TAB_MARK_WIDTH : 0);
+      // Neighbours, nearest first, while each fits beside the open label and the marks it needs.
+      for (let distance = 1; distance < labels.length; distance++) {
+        let grew = false;
+        for (const index of [at - distance, at + distance]) {
+          if (index < 0 || index >= labels.length || shown.has(index)) continue;
+          shown.add(index);
+          if (labelColumns() + joins() + marksWidth > budget) shown.delete(index);
+          else grew = true;
+        }
+        if (!grew) break;
+      }
+      const ordered = [...shown].sort((a, b) => a - b);
+      let text = spaces(HEADER_INSET);
+      let openStart = 0;
+      let openWidth = 0;
+      if (marks.left) text += `${TAB_MARK}${TAB_JOIN}`;
+      for (const [position, index] of ordered.entries()) {
+        if (position > 0) text += TAB_JOIN;
+        const label = index === at ? openText : labelOf(index);
+        if (index === at) {
+          openStart = visibleWidth(text);
+          openWidth = visibleWidth(label);
+          text += palette.role("star", label, false, { bold: true });
+        } else {
+          text += palette.role("meaning", label);
+        }
+      }
+      if (marks.right) text += `${TAB_JOIN}${TAB_MARK}`;
+      text += `${TAB_JOIN}${palette.role("quieter", TAB_CUE, false, { italic: true })}`;
+      return { text, open: openStart, openWidth };
+    };
+
+    /** The underline under the label row: `━` under the open label, `─` across the rest (design D6). */
+    const tabUnderlineRow = (openStart: number, openWidth: number): string => {
+      const left = spaces(HEADER_INSET);
+      const rule = Math.max(0, inner - HEADER_INSET);
+      const before = Math.min(rule, Math.max(0, openStart - HEADER_INSET));
+      const under = Math.max(0, Math.min(rule - before, openWidth));
+      const after = Math.max(0, rule - before - under);
+      return `${left}${palette.border(EDGE.repeat(before))}${palette.painting("sand", "━".repeat(under))}${palette.border(EDGE.repeat(after))}`;
+    };
+
+    /** One badge and its label: the key on the pill background, the word quieter (design D8). */
+    const hint = (key: string, label: string): string => `${palette.badge(key)}${HINT_GAP}${palette.role("quieter", label)}`;
+
+    /** The hints, or the copy's outcome in their row (design D8). */
+    const hintsRow = (): string => {
+      if (confirmation !== undefined) {
+        return confirmation.refusal
+          ? `${spaces(TABLE_INSET)}${palette.refusal(confirmation.text)}`
+          : `${spaces(TABLE_INSET)}${palette.painting("teal", POINTER)} ${palette.role("star", confirmation.text)}`;
+      }
+      const hints = spec.hasSources ? HINTS_WITH_SOURCES : HINTS;
+      return `${spaces(TABLE_INSET)}${hints.map(([key, label]) => hint(key, label)).join(HINT_JOIN)}`;
+    };
+
+    /** A heading's rule: the group's colour, then the quiet border, then the page's own ink (D5). */
+    const ruleOf = (colour: Parameters<Palette["painting"]>[0], left: number): string => {
+      const first = Math.ceil(left * 0.35);
+      const second = Math.ceil(left * 0.7);
+      return palette.painting(colour, EDGE.repeat(Math.max(0, first)))
+        + palette.border(EDGE.repeat(Math.max(0, second - first)))
+        + palette.fadeTail(EDGE.repeat(Math.max(0, left - second)));
+    };
+
+    /** A group heading: a star, its title, and the rule that fades out across the row (design D5). */
+    const headingRow = (text: string, colour: Parameters<Palette["painting"]>[0]): string => {
+      const head = `${palette.painting(colour, POINTER)} ${palette.painting(colour, text, { bold: true })} `;
+      return fitColumns(`${head}${ruleOf(colour, Math.max(0, inner - visibleWidth(head)))}`, inner, "");
+    };
+
+    /** The band behind a highlighted table row, reopened after every reset the row's text writes. */
+    const banded = (text: string): string =>
+      `${palette.bandBg}${text.replaceAll(RESET, `${RESET}${palette.bandBg}`)}${RESET}`;
+
+    /** One table's body, from its columns, its roles and its row caps (design D5). */
+    const tableBody = (table: ReferenceTableBody): string[] => {
+      const columns = table.columns;
+      const shared = Math.max(0, inner - TABLE_INSET - GUTTER);
+      const plan = columns.plan(shared, factsOf(table));
+      const used = plan.reduce((sum, width) => sum + width, 0);
+      const capOf = (index: number): number => Math.max(1, Math.min(columns.rowCaps[index] ?? 1, layout.body));
+      const gapOf = (index: number): number => (index === plan.length - 1 ? 0 : GAP);
+      const widthOf = (index: number): number => Math.max(0, (plan[index] ?? 0) - gapOf(index));
+
+      /** One cell, painted in its role and padded to its column's whole width. */
+      const cellOf = (cell: ReferenceCell, index: number, text: string, picked: boolean): string => {
+        const role = cell.role ?? columns.roles[index] ?? "name";
+        const painted = text === "" ? "" : palette.role(role, text, picked);
+        return fitColumns(painted, plan[index] ?? 0, "");
+      };
+
+      /** One line's physical rows: its cells wrapped to their caps, the later rows under their own column. */
+      const lineRows = (line: ReferenceTableLine, picked: boolean): string[] => {
+        const wrapped = line.cells.map((cell, index) =>
+          wrapCell(cell.text === "" ? "" : palette.role(cell.role ?? columns.roles[index] ?? "name", cell.text, picked),
+            widthOf(index), capOf(index)));
+        const height = Math.max(1, ...wrapped.map(rows => rows.length));
+        const rows: string[] = [];
+        for (let at = 0; at < height; at++) {
+          const cells = line.cells.map((cell, index) => {
+            const text = wrapped[index]?.[at] ?? "";
+            return text === "" ? spaces(plan[index] ?? 0) : fitColumns(text, plan[index] ?? 0, "");
+          }).join("");
+          const gutter = picked && at === 0 ? palette.painting("pink", CURSOR) : spaces(GUTTER);
+          const row = `${spaces(TABLE_INSET)}${gutter}${cells}${spaces(inner - TABLE_INSET - GUTTER - used)}`;
+          rows.push(picked ? banded(fitColumns(row, inner, "")) : fitColumns(row, inner, ""));
+        }
+        return rows;
+      };
+
+      /** One entry's rows: a heading takes its blank row with it, a note and a line their own (D5). */
+      const rowsOfEntry = (entry: ReferenceTableBody["entries"][number], picked: boolean): string[] => {
+        if (entry.kind === "heading") return ["", headingRow(entry.text, entry.colour)];
+        if (entry.kind === "note") {
+          const text = paintedRuns(entry.runs, false);
+          return [fitColumns(`${spaces(TABLE_INSET)}${text}`, inner, "…")];
+        }
+        return lineRows(entry, picked);
+      };
+
+      const entries = table.entries;
+      const at = entries.findIndex(entry => entry.kind === "line" && entry.id === frameHighlight);
+      const heights = entries.map(entry => rowsOfEntry(entry, false).length);
+      const first = (index: number): number => heights.slice(0, index).reduce((sum, one) => sum + one, 0);
+      if (at !== -1) {
+        const start = first(at);
+        const stop = start + heights[at]!;
+        if (start < scroll) scroll = start;
+        if (stop > scroll + layout.body) scroll = stop - layout.body;
+      }
+      const total = heights.reduce((sum, one) => sum + one, 0);
+      scroll = Math.min(Math.max(0, scroll), Math.max(0, total - layout.body));
+      const drawn: string[] = [];
+      for (const [index, entry] of entries.entries()) {
+        const picked = index === at;
+        for (const row of rowsOfEntry(entry, picked)) drawn.push(row);
+      }
+      const window = drawn.slice(scroll, scroll + layout.body);
+      // The body takes every row that is left over, so the frame does not move between tabs.
+      while (window.length < layout.body) window.push(fitColumns(spaces(inner), inner, ""));
+      return window;
+    };
+
+    /** The caption above the picture, in the quieter role, italic (design D1, D7). */
+    const captionRow = (picture: ReferencePictureBody): string =>
+      `${spaces(HEADER_INSET)}${palette.role("quieter", picture.caption, false, { italic: true })}`;
+
+    /** One picture line: its `row N` label and the footer's own text between the picture's edges. */
+    const pictureRow = (picture: ReferencePictureBody, line: ReferencePictureRow, active: boolean): string => {
+      const label = line.label === undefined
+        ? spaces(picture.labelWidth)
+        : active
+          ? palette.painting("pink", fitColumns(line.label, picture.labelWidth, ""), { bold: true })
+          : palette.role("quieter", fitColumns(line.label, picture.labelWidth, ""));
+      const text = active && picked !== undefined && picked.anchor !== undefined
+        ? pickedSpan(line.text, picked.anchor.start, picked.anchor.width, palette)
+        : line.text;
+      return `${spaces(HEADER_INSET)}${label}${palette.border(`${PICTURE_LEFT} `)}${
+        fitColumns(text, picture.pictureWidth, "")}${palette.border(` ${PICTURE_RIGHT}`)}`;
+    };
+
+    /** The picture's own top or bottom edge, under its label column (design D7). */
+    const pictureEdge = (picture: ReferencePictureBody, corner: string, other: string): string =>
+      `${spaces(HEADER_INSET + picture.labelWidth)}${palette.border(`${corner}${EDGE.repeat(Math.max(0, picture.pictureWidth + 2))}${other}`)}`;
+
+    /** The card's title row: its corners, its `✦`, and the name the row wrote (design D7). */
+    const cardTitleRow = (item: ReferencePictureItem, cardWidth: number): string => {
+      const title = truncateToWidth(` ${POINTER} ${item.cardTitle} `, Math.max(0, cardWidth - 4), TAB_MARK);
+      const head = `${spaces(HEADER_INSET)}${palette.painting(item.cardColour, `${TOP_LEFT}${EDGE}`)}`;
+      const rest = Math.max(0, cardWidth - 3 - visibleWidth(title));
+      return `${head}${palette.cardTitle(item.cardColour, title)}${palette.painting(item.cardColour, `${EDGE.repeat(rest)}${TOP_RIGHT}`)}`;
+    };
+
+    /** One field's rows: its key in the card's key column, and its value wrapped under it (D7). */
+    const cardFieldRows = (item: ReferencePictureItem, cardWidth: number): string[] => {
+      const valueWidth = Math.max(0, cardWidth - 4 - CARD_KEY_WIDTH);
+      const rows: string[] = [];
+      for (const field of item.fields) {
+        const wrapped = wrapCell(palette.role(field.role, field.text), valueWidth, Math.max(1, field.rowCap));
+        for (const [at, text] of wrapped.entries()) {
+          const key = at === 0 ? palette.role("quieter", fitColumns(field.label, CARD_KEY_WIDTH, "")) : spaces(CARD_KEY_WIDTH);
+          rows.push(`${spaces(HEADER_INSET)}${palette.painting(item.cardColour, PICTURE_LEFT)} ${
+            fitColumns(`${key}${text}`, Math.max(0, cardWidth - 4), "")} ${palette.painting(item.cardColour, PICTURE_RIGHT)}`);
+        }
+      }
+      return rows;
+    };
+
+    /** The card's bottom border, in the item's colour (design D7). */
+    const cardBottomRow = (item: ReferencePictureItem, cardWidth: number): string =>
+      `${spaces(HEADER_INSET)}${palette.painting(item.cardColour, `${BOTTOM_LEFT}${EDGE.repeat(Math.max(0, cardWidth - 2))}${BOTTOM_RIGHT}`)}`;
+
+    /** The statement under the card: its outcome and path on one row, its reason wrapped below. */
+    const statementRows = (picture: ReferencePictureBody): string[] => {
+      const statement = picture.statement;
+      const room = Math.max(0, inner - HEADER_INSET);
+      const label = statement.italicLabel
+        ? palette.role("quieter", statement.label, false, { italic: true })
+        : palette.role("quieter", statement.label);
+      const lead = `${spaces(HEADER_INSET)}${label}${statement.separator}${palette.role("meaning", statement.path)}`;
+      const rows = [fitColumns(lead, inner, "…")];
+      if (statement.detail !== undefined && statement.detail !== "") {
+        for (const row of wrapCell(palette.role("meaning", statement.detail), room, REASON_ROW_CAP)) {
+          rows.push(fitColumns(`${spaces(HEADER_INSET)}${row}`, inner, "…"));
+        }
+      }
+      return rows;
+    };
+
+    let picked: ReferencePictureItem | undefined;
+
+    /** Rows' body: the picture, its pointer, its card and its statement, filled in D7's order. */
+    const pictureBody = (picture: ReferencePictureBody): string[] => {
+      const cardWidth = Math.max(0, inner - 2 * HEADER_INSET);
+      const lines = picture.pictureLines;
+      const pickedLine = picked?.lineIndex;
+      let card: { top: string | undefined; fields: string[]; bottom: string | undefined } = { top: undefined, fields: [], bottom: undefined };
+      if (picked !== undefined) {
+        card = {
+          top: cardTitleRow(picked, cardWidth),
+          fields: cardFieldRows(picked, cardWidth),
+          bottom: cardBottomRow(picked, cardWidth),
+        };
+      }
+      const statement = statementRows(picture);
+      /** What the picked row, the card and the statement take, which the connectors may not eat. */
+      const coreLength = (): number => (picked === undefined ? 0 : 1)
+        + (card.top === undefined ? 0 : 1) + card.fields.length + (card.bottom === undefined ? 0 : 1)
+        + statement.length;
+      // Below the core's height the body is cut from the bottom: the reason, the outcome, the card's
+      // bottom border, its fields, and last its title, leaving only the picked row at one (D7).
+      while (coreLength() > layout.body) {
+        if (statement.length > 1) {
+          statement.pop();
+          continue;
+        }
+        if (statement.length === 1) {
+          statement.pop();
+          continue;
+        }
+        if (card.bottom !== undefined) {
+          card.bottom = undefined;
+          continue;
+        }
+        if (card.fields.length > 0) {
+          card.fields.pop();
+          continue;
+        }
+        if (card.top !== undefined) {
+          card.top = undefined;
+          continue;
+        }
+        break;
+      }
+      // The connectors go as one block: the picture's two edges, the pointer's two rows, and the
+      // blank row above the statement (design D7).
+      const connectors = picked === undefined
+        ? [pictureEdge(picture, TOP_LEFT, TOP_RIGHT), pictureEdge(picture, BOTTOM_LEFT, BOTTOM_RIGHT), ""]
+        : [pictureEdge(picture, TOP_LEFT, TOP_RIGHT), pictureEdge(picture, BOTTOM_LEFT, BOTTOM_RIGHT),
+          "", ""];
+      let remaining = layout.body - coreLength();
+      let joined = false;
+      if (remaining >= connectors.length) {
+        remaining -= connectors.length;
+        joined = true;
+      }
+      let caption: string | undefined;
+      if (joined && remaining >= 1) {
+        remaining -= 1;
+        caption = captionRow(picture);
+      }
+      // The picture's other rows, nearest the picked one first (design D7).
+      let shown: number[] = [];
+      if (joined) {
+        const slots = picked === undefined
+          ? Math.min(lines.length, remaining)
+          : Math.min(lines.length, 1 + remaining);
+        const start = pickedLine === undefined
+          ? 0
+          : Math.max(0, Math.min(pickedLine - Math.floor(slots / 2), lines.length - slots));
+        shown = Array.from({ length: slots }, (_, at) => start + at);
+      } else if (pickedLine !== undefined) {
+        shown = [pickedLine];
+      }
+
+      const rows: string[] = [];
+      if (caption !== undefined) rows.push(caption);
+      if (joined) rows.push(pictureEdge(picture, TOP_LEFT, TOP_RIGHT));
+      for (const index of shown) {
+        const line = lines[index];
+        if (line === undefined) continue;
+        rows.push(pictureRow(picture, line, index === pickedLine));
+      }
+      if (joined) rows.push(pictureEdge(picture, BOTTOM_LEFT, BOTTOM_RIGHT));
+      if (joined && picked !== undefined) {
+        // The pointer drops from the anchor's middle, or from the `row N` label when nothing drew.
+        const label = lines[pickedLine ?? 0]?.label ?? "";
+        const column = picked.anchor === undefined
+          ? HEADER_INSET + Math.floor(visibleWidth(label) / 2)
+          : HEADER_INSET + picture.labelWidth + 2 + picked.anchor.start + Math.floor(picked.anchor.width / 2);
+        const lead = spaces(Math.min(Math.max(0, column), Math.max(0, inner - HEADER_INSET - 1)));
+        rows.push(`${lead}${palette.painting(picked.cardColour, POINTER)}`);
+        rows.push(`${lead}${palette.painting(picked.cardColour, STEM)}`);
+      }
+      if (card.top !== undefined) rows.push(card.top);
+      rows.push(...card.fields);
+      if (card.bottom !== undefined) rows.push(card.bottom);
+      if (joined) rows.push("");
+      rows.push(...statement);
+      while (rows.length < layout.body) rows.push("");
+      return rows.slice(0, Math.max(0, layout.body));
+    };
 
     const lines: string[] = [];
     if (layout.framed) lines.push(edgeRow(TOP_LEFT, TOP_RIGHT));
-    if (layout.art) for (const row of WORDMARK_ROWS) lines.push(artRow(row));
+    if (layout.headerBand) {
+      lines.push(framed(""));
+      for (const row of WORDMARK_ROWS) lines.push(artRow(row));
+      lines.push(framed(""));
+      lines.push(framed(tagline()));
+      lines.push(framed(""));
+    }
     if (layout.menu) lines.push(framed(menuBar()));
-    if (layout.tabs) lines.push(framed(tabStrip()));
-    if (layout.sentence) lines.push(framed(wideRow(content.tab.sentence ?? "")));
-    if (layout.header) lines.push(framed(tableRow(spec.headers, false)));
-    for (const row of bodyRows()) lines.push(framed(row));
+    if (layout.breathingMenu) lines.push(framed(""));
+    if (layout.tabs) {
+      const label = tabLabelRow();
+      lines.push(framed(label.text));
+      lines.push(framed(tabUnderlineRow(label.open, label.openWidth)));
+    }
+    if (layout.breathingTabs) lines.push(framed(""));
+    if (layout.sentence > 0 && sentenceText !== undefined) {
+      const rows = wrapCell(sentenceText, Math.max(1, inner - TABLE_INSET), layout.sentence);
+      for (const row of rows) lines.push(framed(fitColumns(`${spaces(TABLE_INSET)}${row}`, inner, "…")));
+    }
+    if (layout.breathingSentence) lines.push(framed(""));
+    if (body.kind === "table") {
+      if (layout.header) {
+        const columns = body.columns;
+        const shared = Math.max(0, inner - TABLE_INSET - GUTTER);
+        const plan = columns.plan(shared, factsOf(body));
+        const used = plan.reduce((sum, width) => sum + width, 0);
+        const cells = columns.headers.map((header, index) =>
+          fitColumns(palette.role("quieter", header), plan[index] ?? 0, "")).join("");
+        lines.push(framed(fitColumns(`${spaces(TABLE_INSET + GUTTER)}${cells}${spaces(inner - TABLE_INSET - GUTTER - used)}`, inner, "")));
+      }
+      for (const row of tableBody(body)) lines.push(framed(row));
+    } else {
+      picked = body.items.find(item => item.id === frameHighlight);
+      for (const row of pictureBody(body)) lines.push(framed(row));
+    }
     if (layout.hints) lines.push(framed(hintsRow()));
     if (layout.framed) lines.push(edgeRow(BOTTOM_LEFT, BOTTOM_RIGHT));
     // One usable row draws the highlighted line alone: a hint with no line under it names keys that
-    // act on nothing, and an edge with no line between them frames nothing (design D11).
+    // act on nothing, and an edge with no line between them frames nothing (design D6).
     return lines;
   };
 

@@ -10,8 +10,11 @@
  */
 import { instrumentBindings } from "./components/instruments/instrument-binding.ts";
 import { OFFERED_OPTIONS } from "./components/instruments/instrument.ts";
-import type { ReferenceHeading, ReferenceLine } from "./components/reference/reference-lines.ts";
-import { MODIFIER_BAR_WIDTH, writeNumber } from "./components/reference/reference-sections.ts";
+import type { GroupColour } from "./components/reference/palette.ts";
+import type {
+  ReferenceHeading, ReferenceNote, ReferenceTableLine,
+} from "./components/reference/reference-lines.ts";
+import { MODIFIER_BAR_WIDTH, MODIFIERS_COLUMNS, writeNumber } from "./components/reference/reference-sections.ts";
 import {
   foregroundCheck, listedModifiers, numberOf, plainText, type ModifierKind,
 } from "./format.ts";
@@ -45,6 +48,24 @@ const GROUP_HEADINGS: Readonly<Record<ModifierKind, string>> = {
 
 /** The kinds in R1's order, read off the heading record rather than written a second time (D3). */
 const GROUP_ORDER = Object.keys(GROUP_HEADINGS) as ModifierKind[];
+
+/**
+ * The painting colour each group is headed in: one per modifier kind, and the two the format
+ * language's own table does not hold, so a group's heading colour is written once (design D2).
+ */
+const GROUP_COLOURS_BY_HEADING: Readonly<Record<ModifierKind, GroupColour>> = {
+  string: "sun",
+  attribute: "sea",
+  number: "sand",
+};
+
+/** `Colours` and `Visuals` are not modifier kinds, so they take their colours here (design D2). */
+const COLOURS_GROUP: GroupColour = "magenta";
+const VISUALS_GROUP: GroupColour = "purple";
+
+/** The `✦` and the words that follow it in the note the table opens with (design D3). */
+const NOTE_STAR = "✦";
+const NOTE_PREFIX = " examples on ";
 
 /** The bar's written text, its meaning, and the width it draws at (design D8). */
 const BAR_WRITTEN = `$bar(${BAR_VARIABLE})`;
@@ -90,19 +111,20 @@ function modelPartOf(inputs: ReferenceInputs): string {
 }
 
 /**
- * The statement row: the number first and the model second, so a clip at the row's right edge takes
- * the end of the model id rather than the number. A released store names only the variables (D5).
+ * The note the table opens with: the number first and the model second, so a clip at the row's right
+ * edge takes the end of the model id rather than the number. A released store names only the
+ * variables (D3, D5).
  */
 function statementOf(inputs: ReferenceInputs): string {
-  if (inputs.sample.sampledAt === undefined) return `Examples: $${TOTAL_TOKENS}${STATEMENT_JOIN}$${MODEL}`;
-  return `Examples: ${tokensPartOf(inputs)}${STATEMENT_JOIN}${modelPartOf(inputs)}`;
+  if (inputs.sample.sampledAt === undefined) return `$${TOTAL_TOKENS}${STATEMENT_JOIN}$${MODEL}`;
+  return `${tokensPartOf(inputs)}${STATEMENT_JOIN}${modelPartOf(inputs)}`;
 }
 
 /**
  * The Modifiers section's content: one page with no sources, the statement in the tab strip's row,
  * and one table of five groups (design D1, D4–D8).
  */
-export const modifiersPage: SectionBuilder = (inputs, _source) => {
+export const modifiersPage: SectionBuilder = (inputs, _source, _width) => {
   const isForeground = foregroundCheck(inputs.theme);
   // One binder per call, and none at all without a live sample: `drawn` drops expiries and never
   // calls `expireAt`, and no binder outlives the frame (design D4).
@@ -118,19 +140,27 @@ export const modifiersPage: SectionBuilder = (inputs, _source) => {
       .drawn(inputs.sample, width, inputs.theme).text;
   };
 
-  const lines: (ReferenceHeading | ReferenceLine)[] = [];
+  const entries: (ReferenceNote | ReferenceHeading | ReferenceTableLine)[] = [{
+    kind: "note",
+    runs: [{ text: NOTE_STAR, role: "gold" }, { text: `${NOTE_PREFIX}${statementOf(inputs)}`, role: "meaning" }],
+  }];
   const listed = listedModifiers();
   for (const kind of GROUP_ORDER) {
-    lines.push({ kind: "heading", text: GROUP_HEADINGS[kind] });
+    entries.push({ kind: "heading", text: GROUP_HEADINGS[kind], colour: GROUP_COLOURS_BY_HEADING[kind] });
     for (const one of listed.filter(entry => entry.kind === kind)) {
       const written = `|${one.name}`;
       const variable = EXAMPLE_VARIABLE[kind];
-      lines.push({
+      entries.push({
         kind: "line",
         id: written,
         name: written,
         shownName: written,
-        texts: [written, exampleAt(variable, `$${variable}${written}`, 0), one.meaning],
+        // The example is the format language's own output, so no role paints it (design D5).
+        cells: [
+          { text: written },
+          { text: exampleAt(variable, `$${variable}${written}`, 0), role: "raw" },
+          { text: one.meaning },
+        ],
       });
     }
   }
@@ -143,38 +173,54 @@ export const modifiersPage: SectionBuilder = (inputs, _source) => {
     .filter(isForeground)
     .filter(name => !modifierNames.has(name))
     .sort();
-  lines.push({ kind: "heading", text: "Colours" });
+  entries.push({ kind: "heading", text: "Colours", colour: COLOURS_GROUP });
   for (const colour of colours) {
     const written = `|${colour}`;
-    lines.push({
+    entries.push({
       kind: "line",
       id: written,
       name: written,
       shownName: written,
-      texts: [inputs.theme.style(written, { fg: colour }), exampleAt(MODEL, `$${MODEL}${written}`, 0), ""],
+      // The written name is plain, because the palette paints it bright; the example is the format
+      // language's own output and keeps its own styling (design D5).
+      cells: [
+        { text: written, role: "name" },
+        { text: exampleAt(MODEL, `$${MODEL}${written}`, 0), role: "raw" },
+        { text: "" },
+      ],
     });
   }
 
   // The bar is the placed instrument's own draw at one fixed width; the timed piece is a description
   // built from constants, never bound and never resolved (design D8).
-  lines.push({ kind: "heading", text: "Visuals" });
-  lines.push({
+  entries.push({ kind: "heading", text: "Visuals", colour: VISUALS_GROUP });
+  entries.push({
     kind: "line",
     id: BAR_WRITTEN,
     name: BAR_WRITTEN,
     shownName: BAR_WRITTEN,
-    texts: [BAR_WRITTEN, exampleAt(BAR_VARIABLE, BAR_WRITTEN, MODIFIER_BAR_WIDTH), BAR_MEANING],
+    cells: [
+      { text: BAR_WRITTEN },
+      { text: exampleAt(BAR_VARIABLE, BAR_WRITTEN, MODIFIER_BAR_WIDTH), role: "raw" },
+      { text: BAR_MEANING },
+    ],
   });
-  lines.push({
+  // The timed piece is a description and not an example, so it takes no override and inherits the
+  // column's quieter role (design D5).
+  entries.push({
     kind: "line",
     id: TIMED_WRITTEN,
     name: TIMED_WRITTEN,
     shownName: TIMED_WRITTEN,
-    texts: [TIMED_WRITTEN, TIMED_DESCRIPTION, TIMED_MEANING],
+    cells: [{ text: TIMED_WRITTEN }, { text: TIMED_DESCRIPTION }, { text: TIMED_MEANING }],
   });
 
   return {
     sources: [],
-    tab: { source: undefined, label: undefined, sentence: undefined, lead: statementOf(inputs), lines },
+    tab: {
+      source: undefined,
+      label: undefined,
+      body: { kind: "table", columns: MODIFIERS_COLUMNS, sentence: undefined, entries },
+    },
   };
 };
