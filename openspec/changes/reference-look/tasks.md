@@ -253,12 +253,12 @@ Every scenario across `specs/reference-overlay`, `specs/statusline`, and `specs/
 
 ## 1. Test Helper and Palette
 
-- [ ] 1.1 Add explicit `appearance` selection to `tests/fake-theme.ts`.
+- [x] 1.1 Add explicit `appearance` selection to `tests/fake-theme.ts`.
   - **Failing behavioral test first:** Add a check in `tests/reference-view.test.ts` (before modifying `tests/fake-theme.ts`), `redgreen look-appearance themeFor selects dark by default and light when requested`, asserting `themeFor("truecolor", "light").appearance === "light"` and `themeFor("truecolor").appearance === "dark"`; boundary cases: `"truecolor"` and `"256color"` in both appearances, defaulting to `"dark"` when omitted (not spiked; red at the base because `themeFor` takes no appearance and pi's `Theme` detects `light` from the fixture's dark placeholder foregrounds, measured in `michael-council-rulings.md`, the light-theme colours ruling's evidence).
   - **Implementation:** Update `themeFor(mode: TerminalColorMode, appearance: ThemeAppearance = "dark"): Theme` in `tests/fake-theme.ts` to pass `{ appearance }` to `new Theme(FOREGROUNDS, BACKGROUNDS, mode, { appearance })`, keeping `fakeTheme()` untouched (`design D1`, `design D10`).
   - **Verification:** `redgreen look-appearance themeFor selects dark by default and light when requested` passes in `node --test tests/reference-view.test.ts`.
 
-- [ ] 1.2 Create `extensions/jefferson/components/reference/palette.ts` and update its export pin.
+- [x] 1.2 Create `extensions/jefferson/components/reference/palette.ts` and update its export pin.
   - **Failing behavioral tests first:** In `tests/reference-view.test.ts`, write unit checks titled `redgreen look-A1`–`redgreen look-A4` (`redgreen-derek.md` `A1`–`A4`) before creating `palette.ts` (all four fail with `ERR_MODULE_NOT_FOUND` because `palette.ts` does not exist):
     - `redgreen look-A1 the painting's hexes live once, and the eight group names arrive in R2's order`: `PALETTE.pink/magenta/purple` equal `WORDMARK_STOPS[0..2]`, and `GROUP_COLOURS` is `["sun", "sea", "teal", "sand", "gold", "pink", "magenta", "purple"]`.
     - `redgreen look-A2 a group's colour comes from its collapsed title, the same on every frame`: `colourFor` maps collapsed group titles deterministically across calls, distributes distinct labels across at least two colours, and maps every input into `GROUP_COLOURS` (boundaries: empty string, leading/trailing spaces after collapse).
@@ -278,7 +278,7 @@ Every scenario across `specs/reference-overlay`, `specs/statusline`, and `specs/
     Add `palette.ts` with sorted keys `["GROUP_COLOURS", "PALETTE", "colourFor", "createPalette"]` to `"every shipped file's exported keys are pinned, and registration is the only contribution surface"` in `tests/jefferson.test.ts` (`design D10`).
   - **Verification:** `redgreen look-A1`–`redgreen look-A4` in `tests/reference-view.test.ts` pass; verify `redgreen look-A3` catches the mode-switch mutation (reverting `256color` pill background to `#241d36`, `redgreen-derek.md` `M1`, fails `redgreen look-A3`, then restore).
 
-- [ ] 1.3 Verify Group 1 clean build and test suite.
+- [x] 1.3 Verify Group 1 clean build and test suite.
   - **Failing behavioral test first:** `none` (verification gate over Tasks 1.1–1.2).
   - **Verification:** Run `pnpm typecheck` and `pnpm test`; both pass with 0 errors and 0 failures, including `"every shipped file's exported keys are pinned…"`, `"every modifier name is spelled once, in format.ts's table"`, and `"L1 the reference's drawing imports only its own directory…"` in `tests/jefferson.test.ts`.
 

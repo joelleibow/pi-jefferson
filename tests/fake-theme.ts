@@ -1,4 +1,4 @@
-import { Theme, type ThemeBg, type ThemeColor } from "@earendil-works/pi-coding-agent";
+import { Theme, type ThemeAppearance, type ThemeBg, type ThemeColor } from "@earendil-works/pi-coding-agent";
 import { backgroundAnsi, foregroundAnsi, styleTextWithAnsi, type TerminalColorMode } from "@earendil-works/pi-tui";
 
 /** Slot-aware host boundary; the host styling primitive preserves its selective closes. */
@@ -101,6 +101,11 @@ export const BACKGROUNDS = {
   toolErrorBg: "#017071",
 } as const satisfies Record<ThemeBg, string>;
 
-export function themeFor(mode: TerminalColorMode): Theme {
-  return new Theme(FOREGROUNDS, BACKGROUNDS, mode);
+/**
+ * pi's own `Theme`, told which appearance to report: pi otherwise detects it from the theme's colours,
+ * and these placeholders read as light. Dark is the default, so the existing cases keep their codes
+ * and a light-terminal case asks for one (design D1, D10).
+ */
+export function themeFor(mode: TerminalColorMode, appearance: ThemeAppearance = "dark"): Theme {
+  return new Theme(FOREGROUNDS, BACKGROUNDS, mode, { appearance });
 }

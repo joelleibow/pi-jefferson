@@ -6,11 +6,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import {
+  GROUP_COLOURS, PALETTE, colourFor, createPalette,
+} from "../extensions/jefferson/components/reference/palette.ts";
 import { createReferenceView } from "../extensions/jefferson/components/reference/reference-view.ts";
 import type {
   ReferenceContent, ReferenceLine, SectionKey,
 } from "../extensions/jefferson/components/reference/reference-lines.ts";
 import { GAP, SECTIONS } from "../extensions/jefferson/components/reference/reference-sections.ts";
+import { WORDMARK_STOPS } from "../extensions/jefferson/components/reference/wordmark.ts";
 import { themeFor } from "./fake-theme.ts";
 
 test("V0 the theme helper renders in either colour mode, and its tokens are distinct", () => {
@@ -1783,4 +1787,121 @@ test("redgreen M18 each line copies the text a format writes, whatever the width
   assert.ok(visible(markedRow).includes("$bar(contextPercen…"), "the written column draws the clip");
   clipped.handleInput("c");
   assert.deepEqual(narrow.calls, ["$bar(contextPercent)"], "and the clipboard holds it whole");
+});
+
+test("redgreen look-appearance themeFor selects dark by default and light when requested", () => {
+  // The view paints every readable role from the theme's appearance, so the helper has to be able to
+  // build one: pi detects `light` from a theme's own colours, and a fixture's dark placeholders would
+  // never answer it (design D1, D10).
+  assert.equal(themeFor("truecolor").appearance, "dark", "dark when the appearance is not named");
+  assert.equal(themeFor("truecolor", "light").appearance, "light");
+  assert.equal(themeFor("truecolor", "dark").appearance, "dark");
+  assert.equal(themeFor("256color").appearance, "dark");
+  assert.equal(themeFor("256color", "light").appearance, "light");
+});
+
+// ---- The palette: the painting's colours in one home, and the roles a frame paints (task 1.2) ----
+
+test("redgreen look-A1 the painting's hexes live once, and the eight group names arrive in R2's order", () => {
+  // `pink`, `magenta` and `purple` are the wordmark's own stops: one home for the three, so the art,
+  // the frame and a group heading can never drift apart (design D1, D2).
+  assert.deepEqual(
+    [PALETTE.pink, PALETTE.magenta, PALETTE.purple],
+    [WORDMARK_STOPS[0], WORDMARK_STOPS[1], WORDMARK_STOPS[2]],
+  );
+  assert.deepEqual(GROUP_COLOURS, ["sun", "sea", "teal", "sand", "gold", "pink", "magenta", "purple"]);
+  // Every group colour names a palette entry, and the other nine painting colours are the mock's.
+  for (const name of GROUP_COLOURS) assert.equal(PALETTE[name], PALETTE[name].toLowerCase());
+  assert.equal(PALETTE.sun, "#ff7a3d");
+  assert.equal(PALETTE.sea, "#3aa7ff");
+  assert.equal(PALETTE.teal, "#2dd4bf");
+  assert.equal(PALETTE.sand, "#ffb100");
+  assert.equal(PALETTE.gold, "#ffd36b");
+  assert.equal(PALETTE.star, "#fff6d0");
+  assert.equal(PALETTE.name, "#f4efff");
+  assert.equal(PALETTE.shows, "#ffcf5c");
+  assert.equal(PALETTE.number, "#5fc4b8");
+  assert.equal(PALETTE.meaning, "#a39cbd");
+  assert.equal(PALETTE.quieter, "#5f5878");
+  assert.equal(PALETTE.faint, "#3a3450");
+  assert.equal(PALETTE.selBg, "#2b1f42");
+  assert.equal(PALETTE.pillBg, "#241d36");
+  assert.equal(PALETTE.ink, "#16121f");
+});
+
+test("redgreen look-A2 a group's colour comes from its collapsed title, the same on every frame", () => {
+  // A provider's group has no palette of its own, so its colour is a hash of its title: stable across
+  // calls and frames, spread over more than one colour, and always one of the eight (design D2).
+  for (const label of ["Model", "Cost", "Context", "Tokens this session"]) {
+    assert.equal(colourFor(label), colourFor(label), `${label} keeps its colour`);
+    assert.ok(GROUP_COLOURS.includes(colourFor(label)), `${label} takes one of the eight`);
+  }
+  const spread = new Set(["Model", "Cost", "Context", "Status", "Workspace", "Tokens"].map(colourFor));
+  assert.ok(spread.size >= 2, `distinct labels spread over the palette: ${JSON.stringify([...spread])}`);
+  // The boundaries: an empty title, and one that differs only in the whitespace around it.
+  assert.ok(GROUP_COLOURS.includes(colourFor("")));
+  assert.equal(colourFor(" Cost "), colourFor("Cost"), "the collapse is part of the colour");
+  assert.equal(colourFor("Tokens   this\tsession"), colourFor("Tokens this session"));
+});
+
+test("redgreen look-A3 the pill background keeps the mock in truecolor and stays distinct in 256 colours", () => {
+  // pi-tui folds `#241d36` and the selection's `#2b1f42` onto one 256-colour index, so the pill takes
+  // index 235 there and the mock's own hex in truecolor (design D1).
+  const dark = createPalette(themeFor("truecolor", "dark"));
+  assert.ok(dark.pill(false, "pink", "v", "variables").includes("\x1b[48;2;36;29;54m"), dark.pill(false, "pink", "v", "variables"));
+  assert.ok(dark.badge("esc").includes("\x1b[48;2;36;29;54m"));
+  assert.equal(dark.bandBg, "\x1b[48;2;43;31;66m");
+  // The open pill fills in the section's own colour, with the page's ink on it.
+  assert.ok(dark.pill(true, "pink", "v", "variables").includes("\x1b[48;2;253;48;100m"));
+  assert.ok(dark.pill(true, "pink", "v", "variables").includes("\x1b[38;2;22;18;31m"));
+
+  const few = createPalette(themeFor("256color", "dark"));
+  assert.ok(few.pill(false, "pink", "v", "variables").includes("\x1b[48;5;235m"));
+  assert.ok(few.badge("esc").includes("\x1b[48;5;235m"));
+  assert.equal(few.bandBg, "\x1b[48;5;17m");
+  assert.ok(few.role("faint", "x").startsWith("\x1b[38;5;59m"), few.role("faint", "x"));
+  for (const drawn of [
+    few.pill(false, "pink", "v", "variables"), few.badge("esc"), few.role("name", "x"), few.role("shows", "x"),
+  ]) {
+    assert.ok(!drawn.includes("38;2;") && !drawn.includes("48;2;"), `no 24-bit code in ${JSON.stringify(drawn)}`);
+  }
+});
+
+test("redgreen look-A4 a light theme adapts every readable role and keeps the painting's furniture", () => {
+  // On a dark terminal every role is the painting's colour and `name` is bold (design D1).
+  const dark = themeFor("truecolor");
+  const palette = createPalette(dark);
+  assert.equal(palette.role("name", "x"), "\x1b[38;2;244;239;255m\x1b[1mx\x1b[22m\x1b[39m");
+  assert.equal(palette.role("name", "x", true), "\x1b[38;2;253;48;100m\x1b[1mx\x1b[22m\x1b[39m");
+  assert.ok(palette.role("shows", "x").startsWith("\x1b[38;2;255;207;92m"));
+  assert.ok(palette.role("number", "x").startsWith("\x1b[38;2;95;196;184m"));
+  assert.ok(palette.role("meaning", "x").startsWith("\x1b[38;2;163;156;189m"));
+  assert.ok(palette.role("quieter", "x").startsWith("\x1b[38;2;95;88;120m"));
+  assert.ok(palette.role("placed", "x").startsWith("\x1b[38;2;45;212;191m"));
+  assert.equal(palette.cardTitle("sun", "x"), "\x1b[38;2;255;122;61m\x1b[1mx\x1b[22m\x1b[39m");
+  // A format-language example is the format language's own output, so no role paints it.
+  assert.equal(palette.role("raw", "\x1b[1mclaude\x1b[22m"), "\x1b[1mclaude\x1b[22m");
+  // The attributes ride in the same `theme.style` call, on either appearance.
+  assert.equal(palette.role("star", "x", false, { bold: true }), "\x1b[38;2;255;246;208m\x1b[1mx\x1b[22m\x1b[39m");
+  assert.equal(palette.role("meaning", "x", false, { italic: true }), "\x1b[38;2;163;156;189m\x1b[3mx\x1b[23m\x1b[39m");
+  assert.equal(palette.painting("sun", "x", { bold: true }), "\x1b[38;2;255;122;61m\x1b[1mx\x1b[22m\x1b[39m");
+
+  // A light terminal takes the theme's readable tokens and keeps the painting's furniture (R4 Q1 B).
+  const lightTheme = themeFor("truecolor", "light");
+  const light = createPalette(lightTheme);
+  assert.equal(light.role("name", "x"), `${lightTheme.getFgAnsi("text")}\x1b[1mx\x1b[22m\x1b[39m`);
+  assert.equal(light.role("name", "x", true), `${lightTheme.getFgAnsi("text")}\x1b[1mx\x1b[22m\x1b[39m`);
+  assert.ok(light.role("shows", "x").startsWith(lightTheme.getFgAnsi("text")));
+  assert.ok(light.role("meaning", "x").startsWith(lightTheme.getFgAnsi("muted")));
+  assert.ok(light.role("quieter", "x").startsWith(lightTheme.getFgAnsi("muted")));
+  assert.ok(light.role("faint", "x").startsWith(lightTheme.getFgAnsi("muted")));
+  assert.equal(light.painting("sun", "x", { bold: true }), "\x1b[38;2;255;122;61m\x1b[1mx\x1b[22m\x1b[39m");
+  assert.equal(light.cardTitle("sun", "x"), `${lightTheme.getFgAnsi("text")}\x1b[1mx\x1b[22m\x1b[39m`);
+  assert.ok(light.border("x").startsWith(lightTheme.getFgAnsi("borderMuted")));
+  assert.ok(light.fadeTail("x").startsWith(lightTheme.getFgAnsi("borderMuted")));
+  assert.equal(light.bandBg, lightTheme.getBgAnsi("selectedBg"));
+  // The pill and its badge are furniture, so they keep the painting on both appearances.
+  assert.ok(light.pill(false, "pink", "v", "variables").includes("\x1b[48;2;36;29;54m"));
+  assert.equal(light.role("star", "x", false, { bold: true }), `${lightTheme.getFgAnsi("text")}\x1b[1mx\x1b[22m\x1b[39m`);
+  assert.equal(light.role("meaning", "x", false, { italic: true }), `${lightTheme.getFgAnsi("muted")}\x1b[3mx\x1b[23m\x1b[39m`);
 });
