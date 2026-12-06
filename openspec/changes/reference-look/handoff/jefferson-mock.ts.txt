@@ -1,0 +1,445 @@
+/**
+ * Jefferson reference mock: a throwaway design mock for the /jefferson overlay's look, not part of
+ * pi-jefferson. `/jeffmock` opens it. Values are a static snapshot of Joel's session (2026-12-05);
+ * nothing here reads the store. The wordmark is read from the repository's test fixture. Delete this file once the look ships.
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { copyToClipboard, getAgentDir, type ExtensionAPI, type Theme } from "@earendil-works/pi-coding-agent";
+import { matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+
+// ─── palette, from the painting ──────────────────────────────────────────────────────────────────
+const C = {
+	pink: "#fd3064", magenta: "#f41cb0", purple: "#a41eff",
+	sun: "#ff7a3d", sea: "#3aa7ff", teal: "#2dd4bf", sand: "#ffb100", gold: "#ffd36b",
+	star: "#fff6d0", name: "#f4efff", shows: "#ffcf5c", number: "#5fc4b8", meaning: "#a39cbd",
+	dim: "#5f5878", faint: "#3a3450", selBg: "#2b1f42", pillBg: "#241d36", ink: "#16121f",
+};
+const STOPS = [C.pink, C.magenta, C.purple];
+
+const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const fg = (h: string, s: string) => `\x1b[38;2;${rgb(h).join(";")}m${s}\x1b[39m`;
+const bgc = (h: string, s: string) => `\x1b[48;2;${rgb(h).join(";")}m${s}\x1b[49m`;
+const bold = (s: string) => `\x1b[1m${s}\x1b[22m`;
+const ital = (s: string) => `\x1b[3m${s}\x1b[23m`;
+const R = "\x1b[0m";
+
+function along(t: number): string {
+	const at = Math.min(STOPS.length - 1.0001, Math.max(0, t * (STOPS.length - 1)));
+	const i = Math.floor(at), f = at - i, a = rgb(STOPS[i]), b = rgb(STOPS[i + 1]);
+	return `#${a.map((v, k) => Math.round(v + (b[k] - v) * f).toString(16).padStart(2, "0")).join("")}`;
+}
+const fit = (s: string, w: number) => {
+	const c = truncateToWidth(s, Math.max(0, w), "…");
+	return c + R + " ".repeat(Math.max(0, w - visibleWidth(c)));
+};
+const pad = (s: string, w: number) => s + " ".repeat(Math.max(0, w - visibleWidth(s)));
+function wrap(text: string, w: number): string[] {
+	if (w <= 4) return [text];
+	const out: string[] = [];
+	let line = "";
+	for (const word of text.split(" ")) {
+		if (line && visibleWidth(line) + 1 + visibleWidth(word) > w) { out.push(line); line = word; } else line = line ? `${line} ${word}` : word;
+	}
+	if (line) out.push(line);
+	return out;
+}
+
+// ─── snapshot data ───────────────────────────────────────────────────────────────────────────────
+type Var = { name: string; shows: string; number?: string; meaning: string; forms?: { name: string; shows: string; meaning: string }[] };
+type Group = { title: string; colour: string; vars: Var[] };
+
+const JEFFERSON: Group[] = [
+	{ title: "Model", colour: C.sun, vars: [
+		{ name: "$provider", shows: "anthropic", meaning: "the provider the session is running" },
+		{ name: "$model", shows: "claude-opus-5-5", meaning: "the model the session is running" },
+		{ name: "$thinking", shows: "medium", meaning: "the thinking level pi is using" },
+	] },
+	{ title: "Context", colour: C.sea, vars: [
+		{ name: "$contextTokens", shows: "455k", number: "454,746", meaning: "how many tokens the context window holds now" },
+		{ name: "$contextWindow", shows: "1.0M", number: "1,000,000", meaning: "how many tokens the context window holds in all" },
+		{ name: "$contextPercent", shows: "45.5%", number: "45.47", meaning: "the share of the context window used" },
+	] },
+	{ title: "Messages", colour: C.teal, vars: [
+		{ name: "$totalMessages", shows: "1672", number: "1,672", meaning: "every message in the session" },
+		{ name: "$userMessages", shows: "94", number: "94", meaning: "the messages you sent" },
+		{ name: "$assistantMessages", shows: "847", number: "847", meaning: "the messages the assistant sent" },
+		{ name: "$toolCalls", shows: "722", number: "722", meaning: "the tool calls the assistant asked for" },
+		{ name: "$toolResults", shows: "722", number: "722", meaning: "the tool results that came back" },
+	] },
+	{ title: "Tokens, this session", colour: C.sand, vars: [
+		{ name: "$inputTokens", shows: "120k", number: "120,437", meaning: "input tokens sent this session" },
+		{ name: "$outputTokens", shows: "413k", number: "412,964", meaning: "output tokens written this session" },
+		{ name: "$cacheReadTokens", shows: "269M", number: "268,727,140", meaning: "input read from the prompt cache this session" },
+		{ name: "$cacheWriteTokens", shows: "10M", number: "10,244,843", meaning: "input written to the prompt cache this session" },
+		{ name: "$totalTokens", shows: "280M", number: "279,505,384", meaning: "the session's four token counts added" },
+		{ name: "$promptTokens", shows: "279M", number: "279,092,420", meaning: "every input token, cached or not" },
+		{ name: "$cachedPercent", shows: "96.3%", number: "96.29", meaning: "the share of the prompt that came from cache" },
+		{ name: "$uncachedTokens", shows: "10M", number: "10,365,280", meaning: "input and cache writes, which no cache read supplied" },
+	] },
+	{ title: "Tokens, last turn", colour: C.gold, vars: [
+		{ name: "$turnInputTokens", shows: "4", number: "4", meaning: "input tokens in the latest response" },
+		{ name: "$turnOutputTokens", shows: "236", number: "236", meaning: "output tokens in the latest response" },
+		{ name: "$turnCacheReadTokens", shows: "710k", number: "710,133", meaning: "cache reads in the latest response" },
+		{ name: "$turnCacheWriteTokens", shows: "2.2k", number: "2,183", meaning: "cache writes in the latest response" },
+		{ name: "$turnTotalTokens", shows: "713k", number: "712,556", meaning: "the latest response's four counts added" },
+	] },
+	{ title: "Cost", colour: C.pink, vars: [
+		{ name: "$cost", shows: "$113.711", number: "113.71", meaning: "what the session has spent so far, in dollars" },
+		{ name: "$rebilledCost", shows: "$43.567", number: "43.57", meaning: "dollars the cache misses billed again" },
+		{ name: "$rebilledTokens", shows: "9.1M", number: "9,094,218", meaning: "tokens the cache misses billed again" },
+		{ name: "$cacheMisses", shows: "38", number: "38", meaning: "how many cache misses were billed again" },
+	] },
+	{ title: "Workspace", colour: C.magenta, vars: [
+		{ name: "$sessionName", shows: "pi-jefferson", meaning: "the name the session was given" },
+		{ name: "$path", shows: "pi-jefferson", meaning: "the working directory's own name", forms: [
+			{ name: "$path|relative", shows: "~/Projects/pi-jefferson", meaning: "pi's own rule, ~ for your home folder" },
+			{ name: "$path|absolute", shows: "/Users/joelleibow/Projects/pi-jefferson", meaning: "the full path" },
+		] },
+		{ name: "$branch", shows: "reference-overlay", meaning: "the git branch the working directory is on" },
+	] },
+	{ title: "Status", colour: C.purple, vars: [
+		{ name: "$status", shows: "anthropic $20.00 left", meaning: "the statuses other extensions have set" },
+		{ name: "$notice", shows: "", meaning: "pi's latest notice, in its kind's own words" },
+	] },
+];
+const OPENROUTER: Group[] = [{ title: "", colour: C.teal, vars: [
+	{ name: "$openrouter.balance", shows: "$111.17", number: "111.17", meaning: "" },
+	{ name: "$openrouter.spend", shows: "$75.38", number: "75.38", meaning: "" },
+	{ name: "$openrouter.spendToday", shows: "$18.80", number: "18.80", meaning: "" },
+] }];
+const TAIKNR: Group[] = [{ title: "", colour: C.teal, vars: [
+	{ name: "$taiknr.contextTokens", shows: "714k", number: "713,902", meaning: "" },
+	{ name: "$taiknr.contextPercent", shows: "71.4%", number: "71.39", meaning: "" },
+	{ name: "$taiknr.tokensHeldBackTurn", shows: "420k", number: "420,118", meaning: "" },
+	{ name: "$taiknr.pendingArchive", shows: "0", number: "0", meaning: "" },
+	{ name: "$taiknr.trueTotalDollars", shows: "$119.20", number: "119.20", meaning: "" },
+	{ name: "$taiknr.taiknrLessTotalDollars", shows: "$172.76", number: "172.76", meaning: "" },
+	{ name: "$taiknr.savingDollars", shows: "$53.56", number: "53.56", meaning: "" },
+	{ name: "$taiknr.recallRunning", shows: "false", meaning: "" },
+] }];
+const VAR_SOURCES: { label: string; groups: Group[] }[] = [
+	{ label: "Jefferson", groups: JEFFERSON }, { label: "openrouter", groups: OPENROUTER }, { label: "taiknr", groups: TAIKNR },
+];
+
+type Inst = { name: string; row: number; align: "left" | "right"; text: string; from: string; format: string; colour: string };
+const FOOTER: Inst[] = [
+	{ name: "notice", row: 1, align: "right", text: fg(C.sun, "Notice: Cache miss after 6m idle: 412k tokens re-billed"), from: "Jefferson ships it", format: "$timed(notice, 8)", colour: C.sun },
+	{ name: "path", row: 2, align: "left", text: fg("#8ec5ff", "󰝰 ") + fg(C.name, "~/Projects/pi-jefferson"), from: "your file", format: "󰝰|syntaxFunction $path|relative", colour: C.sea },
+	{ name: "model", row: 2, align: "right", text: fg(C.name, "claude-opus-5-5") + fg(C.dim, " via ") + fg("#f08a8a", "Anthropic"), from: "your file", format: "$model via|dim $provider|capitalize|mdCode", colour: C.sun },
+	{ name: "thinking", row: 2, align: "right", text: fg(C.dim, " · ") + fg(C.teal, "Medium"), from: "your file", format: "$thinking|capitalize, label \" · \"", colour: C.teal },
+	{ name: "gitInfo", row: 3, align: "left", text: fg("#f07a7a", " ") + fg(C.name, "reference-overlay"), from: "your file defines it", format: "|toolDiffRemoved $branch", colour: C.magenta },
+	{ name: "context", row: 3, align: "right", text: fg(C.dim, "[") + fg("#b9b4c8", "███████████") + fg(C.faint, "█████") + fg(C.dim, "] · ") + fg(C.name, "714K/1M"), from: "Jefferson ships it", format: "[$bar(taiknr.contextPercent)] · $taiknr.contextTokens|compact/$contextWindow|compact", colour: C.sea },
+	{ name: "tokenUsageInTurn", row: 4, align: "right", text: fg(C.purple, "󱦙 ") + fg(C.sand, "  ") + fg(C.name, "4") + fg(C.sea, "  ") + fg(C.dim, "and ") + fg(C.name, "236") + fg(C.sea, " ") + fg(C.dim, " · ") + fg(C.name, "710K") + fg(C.dim, " and ") + fg(C.name, "2.2K"), from: "your file defines it", format: "󱦙|thinkingMax |bashMode  $turnInputTokens|compact …", colour: C.gold },
+	{ name: "taiknrUsageInTurn", row: 5, align: "right", text: fg(C.name, "420K ") + fg(C.sand, " ") + fg(C.name, "unsent (withheld in archive) · 0 ") + fg(C.sand, " ") + fg(C.name, "sent (unarchived)"), from: "your file defines it", format: "$taiknr.tokensHeldBackTurn|compact |bashMode unsent …", colour: C.teal },
+	{ name: "monetaryUsage", row: 6, align: "right", text: fg("#6fdbab", " ") + fg(C.name, "$119.20") + fg(C.dim, " vs ") + fg(C.pink, "󰠟 ") + fg(C.name, "$172.76") + fg(C.dim, " · ") + fg(C.gold, "󱀇 ") + fg(C.name, "$53.56"), from: "your file defines it", format: "|thinkingMinimal $taiknr.trueTotalDollars|currency vs|dim …", colour: C.pink },
+];
+
+type InstDef = { name: string; format: string; placed?: string };
+const INST_SOURCES: { label: string; items: InstDef[] }[] = [
+	{ label: "Jefferson", items: [
+		{ name: "notice", format: "$timed(notice, 10)", placed: "row 1" }, { name: "path", format: "$path", placed: "row 2" },
+		{ name: "model", format: "$model", placed: "row 2" }, { name: "thinking", format: "$thinking", placed: "row 2" },
+		{ name: "branch", format: "$branch" }, { name: "context", format: "$contextPercent/$contextWindow", placed: "row 3" },
+		{ name: "tokens", format: "$totalTokens" }, { name: "cost", format: "$cost" }, { name: "spacer", format: "", placed: "row 3" }, { name: "blank", format: "" },
+	] },
+	{ label: "your file", items: [
+		{ name: "gitInfo", format: "|toolDiffRemoved $branch", placed: "row 3" },
+		{ name: "tokenUsageInTurn", format: "󱦙|thinkingMax |bashMode …", placed: "row 4" },
+		{ name: "taiknrActivity", format: "$taiknr.recallRunning", placed: "row 5" },
+		{ name: "taiknrUsageInTurn", format: "$taiknr.tokensHeldBackTurn|compact …", placed: "row 5" },
+		{ name: "monetaryUsage", format: "|thinkingMinimal $taiknr.trueTotalDollars|currency …", placed: "row 6" },
+	] },
+	{ label: "taiknr", items: [{ name: "taiknr.savings", format: "$taiknr.state" }, { name: "taiknr.recall", format: "$taiknr.recallIds" }] },
+];
+
+const MODS: { title: string; colour: string; rows: { name: string; example: string; meaning: string }[] }[] = [
+	{ title: "String", colour: C.sun, rows: [
+		{ name: "|capitalize", example: "Claude-opus-5-5", meaning: "the first letter in capitals" },
+		{ name: "|upper", example: "CLAUDE-OPUS-5-5", meaning: "every letter in capitals" },
+		{ name: "|lower", example: "claude-opus-5-5", meaning: "every letter in lower case" },
+	] },
+	{ title: "Text attributes", colour: C.sea, rows: [
+		{ name: "|bold", example: bold("claude-opus-5-5"), meaning: "heavier text" },
+		{ name: "|dim", example: `\x1b[2mclaude-opus-5-5\x1b[22m`, meaning: "fainter text" },
+		{ name: "|italic", example: ital("claude-opus-5-5"), meaning: "slanted text" },
+		{ name: "|underline", example: `\x1b[4mclaude-opus-5-5\x1b[24m`, meaning: "a line under the text" },
+		{ name: "|inverse", example: `\x1b[7mclaude-opus-5-5\x1b[27m`, meaning: "foreground and background swapped" },
+		{ name: "|strikethrough", example: `\x1b[9mclaude-opus-5-5\x1b[29m`, meaning: "a line through the text" },
+	] },
+	{ title: "Number  ·  on $totalTokens = 279,505,384", colour: C.sand, rows: [
+		{ name: "|group", example: "279,505,384", meaning: "digits in groups" }, { name: "|compact", example: "280M", meaning: "a short form" },
+		{ name: "|long", example: "280 million", meaning: "a short form, spelled out" }, { name: "|currency", example: "$279,505,384.00", meaning: "as money" },
+		{ name: "|percent", example: "279,505,384%", meaning: "as a percentage of 100" }, { name: "|decimal", example: "279,505,384.00", meaning: "two decimal places" },
+		{ name: "|round", example: "279,505,384", meaning: "to a whole number" }, { name: "|sign", example: "+279,505,384", meaning: "with its sign" },
+		{ name: "|accounting", example: "279,505,384", meaning: "negatives in brackets" }, { name: "|duration", example: "8y 10mo", meaning: "seconds as a duration" },
+		{ name: "|bytes", example: "279.5 MB", meaning: "bytes, base 1000" },
+	] },
+	{ title: "Colours  ·  your running theme", colour: C.magenta, rows: [] },
+	{ title: "Visuals", colour: C.purple, rows: [
+		{ name: "$bar(contextPercent)", example: fg("#b9b4c8", "█████") + fg(C.faint, "█████"), meaning: "fills to the number's share" },
+		{ name: "$timed(notice, 8)", example: fg(C.dim, "shows 8s, then hides"), meaning: "shows after each change" },
+	] },
+];
+const COLOURS = ["accent", "success", "warning", "error", "muted", "mdHeading", "mdLinkUrl", "mdCode", "syntaxFunction", "syntaxString", "syntaxComment", "toolDiffRemoved", "bashMode", "thinkingMax", "thinkingMinimal"];
+
+// ─── view ────────────────────────────────────────────────────────────────────────────────────────
+type Section = "v" | "i" | "r" | "m";
+const SECTIONS: { key: Section; label: string; colour: string }[] = [
+	{ key: "v", label: "variables", colour: C.pink }, { key: "i", label: "instruments", colour: C.magenta },
+	{ key: "r", label: "rows", colour: C.purple }, { key: "m", label: "modifiers", colour: C.sea },
+];
+type Line = { text: (w: number, sel: boolean) => string[]; copy?: string };
+
+class Mock {
+	private section: Section = "v";
+	private source: Record<Section, number> = { v: 0, i: 0, r: 0, m: 0 };
+	private sel: Record<Section, number> = { v: 0, i: 0, r: 0, m: 0 };
+	private toast = "";
+	private toastTimer?: ReturnType<typeof setTimeout>;
+	private readonly tui: { requestRender(): void; terminal: { rows: number } };
+	private readonly theme: Theme;
+	private readonly done: () => void;
+	private readonly art: { width: number; rows: [string, string | null, string | null][][] };
+
+	constructor(tui: { requestRender(): void; terminal: { rows: number } }, theme: Theme, done: () => void) {
+		this.tui = tui; this.theme = theme; this.done = done;
+		this.art = JSON.parse(readFileSync(join(process.env.HOME ?? "", "Projects", "pi-jefferson", "tests", "fixtures", "wordmark-half.json"), "utf8"));
+	}
+
+	private sources(): string[] {
+		if (this.section === "v") return VAR_SOURCES.map((s) => s.label);
+		if (this.section === "i") return INST_SOURCES.map((s) => s.label);
+		return [];
+	}
+
+	handleInput(data: string): void {
+		if (matchesKey(data, "escape") || data === "q") { clearTimeout(this.toastTimer); this.done(); return; }
+		const n = this.sources().length;
+		if (data === "v" || data === "i" || data === "r" || data === "m") this.section = data;
+		else if (matchesKey(data, "tab") && n) { this.source[this.section] = (this.source[this.section] + 1) % n; this.sel[this.section] = 0; }
+		else if (matchesKey(data, "shift+tab") && n) { this.source[this.section] = (this.source[this.section] + n - 1) % n; this.sel[this.section] = 0; }
+		else if (data === "j" || matchesKey(data, "down")) this.sel[this.section]++;
+		else if (data === "k" || matchesKey(data, "up")) this.sel[this.section] = Math.max(0, this.sel[this.section] - 1);
+		else if (matchesKey(data, "enter") || data === "c") { this.copy(); return; }
+		else return;
+		this.tui.requestRender();
+	}
+
+	private copy(): void {
+		const text = this.section === "r" ? FOOTER[this.sel.r]?.name : this.selectable(100)[this.sel[this.section]]?.copy;
+		if (!text) return;
+		copyToClipboard(text).then(() => { this.toast = `copied ${text}`; }, () => { this.toast = "could not copy"; }).finally(() => {
+			this.tui.requestRender();
+			clearTimeout(this.toastTimer);
+			this.toastTimer = setTimeout(() => { this.toast = ""; this.tui.requestRender(); }, 2000);
+		});
+	}
+
+	invalidate(): void {}
+
+	// ── pieces ──
+	private pill(label: string, key: string, on: boolean, colour: string): string {
+		if (on) return fg(colour, "") + bgc(colour, fg(C.ink, bold(` ${key} `) + `${label} `)) + fg(colour, "");
+		return fg(C.pillBg, "") + bgc(C.pillBg, fg(C.sand, bold(` ${key} `)) + fg(C.meaning, `${label} `)) + fg(C.pillBg, "");
+	}
+
+	private menu(): string {
+		return SECTIONS.map((s) => this.pill(s.label, s.key, s.key === this.section, s.colour)).join("  ");
+	}
+
+	private tabs(inner: number): string[] {
+		const labels = this.sources();
+		if (!labels.length) return [];
+		const on = this.source[this.section];
+		let top = fg(C.dim, "  ");
+		let under = "  ";
+		labels.forEach((l, i) => {
+			const t = ` ${i === on ? "◆" : "◇"} ${l} `;
+			top += i === on ? fg(C.star, bold(t)) : fg(C.meaning, t);
+			under += i === on ? fg(C.sand, "━".repeat(visibleWidth(t))) : fg(C.faint, "─".repeat(visibleWidth(t)));
+			top += "  "; under += fg(C.faint, "──");
+		});
+		top += fg(C.dim, ital("tab ⇥ for more"));
+		under += fg(C.faint, "─".repeat(Math.max(0, inner - visibleWidth(under))));
+		return [top, under];
+	}
+
+	private heading(title: string, colour: string, w: number): string {
+		if (!title) return "";
+		const head = `${fg(colour, "✦")} ${fg(colour, bold(title))} `;
+		const left = Math.max(0, w - visibleWidth(head));
+		let rule = "";
+		for (let i = 0; i < left; i++) rule += fg(i < left * 0.35 ? colour : i < left * 0.7 ? C.faint : C.ink, "─");
+		return head + rule;
+	}
+
+	private row(sel: boolean, cells: string): string {
+		return sel ? bgc(C.selBg, cells) : cells;
+	}
+
+	// ── sections as selectable lines plus decoration ──
+	private selectable(w: number): Line[] {
+		return this.body(w).filter((l): l is Line => typeof l !== "string" && !!l.copy);
+	}
+
+	private body(w: number): (string | Line)[] {
+		if (this.section === "v") return this.variables(w);
+		if (this.section === "i") return this.instruments(w);
+		if (this.section === "m") return this.modifiers(w);
+		return [];
+	}
+
+	private variables(w: number): (string | Line)[] {
+		const src = VAR_SOURCES[this.source.v];
+		const out: (string | Line)[] = [];
+		if (src.label !== "Jefferson") {
+			out.push(`  ${fg(C.gold, "✦")} ${fg(C.meaning, "from your extension")} ${fg(C.star, bold(src.label))}${fg(C.meaning, " · write them as ")}${fg(C.sand, `$${src.label}.‹variable›`)}`, "");
+		}
+		const all = src.groups.flatMap((g) => g.vars.flatMap((v) => [v.name, ...(v.forms ?? []).map((f) => `  ${f.name}`)]));
+		const nameW = Math.max(...all.map((n) => visibleWidth(n))) + 3;
+		const showsW = Math.min(26, Math.max(10, ...src.groups.flatMap((g) => g.vars.map((v) => visibleWidth(v.shows)))) + 2);
+		const numW = 14;
+		const meanW = Math.max(12, w - 4 - nameW - showsW - numW);
+		out.push(fg(C.dim, `    ${pad("name", nameW)}${pad("shows", showsW)}${pad("number", numW)}meaning`));
+		const line = (name: string, shows: string, number: string, meaning: string, colour: string, indent: boolean): Line => ({
+			copy: name.trim(),
+			text: (_w, sel) => {
+				const m = wrap(meaning, meanW);
+				const mark = sel ? fg(C.pink, "✦ ") : "  ";
+				const nm = indent ? fg(C.meaning, `  ${name}`) : fg(sel ? C.pink : C.name, bold(name));
+				const first = `  ${mark}${pad(nm, nameW)}${fit(fg(C.shows, shows), showsW)}${fit(fg(C.number, number), numW)}${fg(C.meaning, m[0] ?? "")}`;
+				const rest = m.slice(1).map((t) => `  ${" ".repeat(2 + nameW + showsW + numW)}${fg(C.meaning, t)}`);
+				return [first, ...rest].map((t) => this.row(sel, pad(t, w)));
+			},
+		});
+		for (const g of src.groups) {
+			if (g.title) out.push("", this.heading(g.title, g.colour, w));
+			for (const v of g.vars) {
+				out.push(line(v.name, v.shows, v.number ?? "", v.meaning, g.colour, false));
+				for (const f of v.forms ?? []) out.push(line(f.name, f.shows, "", f.meaning, g.colour, true));
+			}
+		}
+		return out;
+	}
+
+	private instruments(w: number): (string | Line)[] {
+		const src = INST_SOURCES[this.source.i];
+		const out: (string | Line)[] = [fg(C.dim, `    ${pad("instrument", 22)}${pad("in your footer", 18)}default format`)];
+		for (const it of src.items) {
+			out.push({ copy: it.name, text: (_w, sel) => [this.row(sel, pad(`  ${sel ? fg(C.pink, "✦ ") : "  "}${pad(fg(sel ? C.pink : C.name, bold(it.name)), 22)}${pad(it.placed ? fg(C.teal, `● ${it.placed}`) : fg(C.faint, "○ not placed"), 18)}${fg(C.shows, it.format || fg(C.dim, "(draws nothing)"))}`, w))] });
+		}
+		return out;
+	}
+
+	private modifiers(w: number): (string | Line)[] {
+		const out: (string | Line)[] = [fg(C.dim, `    ${pad("write", 24)}${pad("looks like", 30)}meaning`)];
+		for (const g of MODS) {
+			out.push("", this.heading(g.title, g.colour, w));
+			const rows = g.rows.length ? g.rows : COLOURS.map((c) => ({ name: `|${c}`, example: (() => { try { return this.theme.fg(c as never, "claude-opus-5-5"); } catch { return "?"; } })(), meaning: "" }));
+			for (const r of rows) out.push({ copy: r.name, text: (_w, sel) => [this.row(sel, pad(`  ${sel ? fg(C.pink, "✦ ") : "  "}${pad(fg(sel ? C.pink : C.name, bold(r.name)), 24)}${pad(r.example, 30)}${fg(C.meaning, r.meaning)}`, w))] });
+		}
+		return out;
+	}
+
+	private rows(w: number): string[] {
+		const idx = Math.min(this.sel.r, FOOTER.length - 1);
+		this.sel.r = idx;
+		const picked = FOOTER[idx];
+		const pw = Math.min(w - 8, 104);
+		const off = Math.floor((w - pw - 6) / 2);
+		const sp = " ".repeat(off);
+		const out: string[] = [];
+		out.push(`${sp}${fg(C.dim, ital("this is your footer, just as it sits under the editor"))}`);
+		out.push(`${sp}${fg(C.faint, "      ╭" + "─".repeat(pw + 2) + "╮")}`);
+		let pointerCol = -1;
+		for (let r = 1; r <= 6; r++) {
+			const left = FOOTER.filter((f) => f.row === r && f.align === "left");
+			const right = FOOTER.filter((f) => f.row === r && f.align === "right");
+			const draw = (f: Inst) => (f === picked ? bgc(C.selBg, `\x1b[4m${f.text}\x1b[24m`) : f.text);
+			const L = left.map(draw).join(" ");
+			const Rt = right.map(draw).join("");
+			const gap = Math.max(1, pw - visibleWidth(L) - visibleWidth(Rt));
+			const content = L + " ".repeat(gap) + Rt;
+			if (picked.row === r) {
+				let col = 0;
+				for (const f of left) { if (f === picked) pointerCol = col + Math.floor(visibleWidth(f.text) / 2); col += visibleWidth(f.text) + 1; }
+				col = visibleWidth(L) + gap;
+				for (const f of right) { if (f === picked) pointerCol = col + Math.floor(visibleWidth(f.text) / 2); col += visibleWidth(f.text); }
+			}
+			const label = picked.row === r ? fg(C.pink, bold(`row ${r} `)) : fg(C.dim, `row ${r} `);
+			out.push(`${sp}${label}${fg(C.faint, "│ ")}${fit(content, pw)}${fg(C.faint, " │")}`);
+		}
+		out.push(`${sp}${fg(C.faint, "      ╰" + "─".repeat(pw + 2) + "╯")}`);
+		const pc = Math.max(0, pointerCol) + 8;
+		out.push(`${sp}${" ".repeat(pc)}${fg(C.pink, "✦")}`);
+		out.push(`${sp}${" ".repeat(pc)}${fg(C.pink, "│")}`);
+		const cw = pw + 8;
+		const title = ` ✦ ${picked.name} `;
+		out.push(`${sp}${fg(picked.colour, "╭─" + bold(title) + "─".repeat(Math.max(0, cw - 3 - visibleWidth(title))) + "╮")}`);
+		const field = (k: string, v: string) => `${sp}${fg(picked.colour, "│")} ${fit(fg(C.dim, pad(k, 10)) + v, cw - 4)} ${fg(picked.colour, "│")}`;
+		out.push(field("from", fg(C.star, picked.from)));
+		out.push(field("where", fg(C.meaning, `row ${picked.row}, ${picked.align === "left" ? "on the left" : "on the right"}`)));
+		out.push(field("format", fg(C.shows, picked.format)));
+		out.push(`${sp}${fg(picked.colour, "╰" + "─".repeat(cw - 2) + "╯")}`);
+		out.push("", `${sp}${fg(C.dim, ital("read from"))} ${fg(C.meaning, "~/.pi/agent/pi-jefferson.json")}`);
+		return out;
+	}
+
+	render(width: number): string[] {
+		const inner = width - 4;
+		const height = Math.max(20, this.tui.terminal.rows - 2);
+		// header
+		const head: string[] = [""];
+		for (const row of this.art.rows) {
+			let l = "  ";
+			for (const [ch, f, b] of row) l += f === null && b === null ? " " : `${f ? `\x1b[38;2;${rgb(f).join(";")}m` : ""}${b ? `\x1b[48;2;${rgb(b).join(";")}m` : ""}${ch}${R}`;
+			head.push(l);
+		}
+		head.push("", `  ${fg(C.gold, "✦")} ${fg(C.meaning, ital("a cosmic star dragon's guide to your footer"))}`, "", `  ${this.menu()}`, "");
+		head.push(...this.tabs(inner));
+		if (this.sources().length) head.push("");
+		// body
+		let body: string[];
+		if (this.section === "r") body = this.rows(inner);
+		else {
+			const items = this.body(inner);
+			const sel = items.filter((l): l is Line => typeof l !== "string" && !!l.copy);
+			this.sel[this.section] = Math.min(this.sel[this.section], sel.length - 1);
+			const chosen = sel[this.sel[this.section]];
+			body = [];
+			let selAt = 0;
+			for (const it of items) {
+				if (typeof it === "string") { body.push(it); continue; }
+				if (it === chosen) selAt = body.length;
+				body.push(...it.text(inner, it === chosen));
+			}
+			const room = height - 2 - head.length - 2;
+			const start = Math.max(0, Math.min(selAt - Math.floor(room / 3), body.length - room));
+			body = body.slice(start, start + room);
+		}
+		const keys = (k: string, l: string) => `${bgc(C.pillBg, fg(C.sand, ` ${k} `))} ${fg(C.dim, l)}`;
+		const hints = this.toast
+			? `  ${fg(C.teal, "✦")} ${fg(C.star, this.toast)}`
+			: `  ${[keys("j k", "move"), keys("⏎", "copy"), this.sources().length ? keys("⇥", "sources") : "", keys("esc", "close")].filter(Boolean).join("   ")}`;
+		const content = [...head, ...body];
+		while (content.length < height - 4) content.push("");
+		content.push("", hints);
+		const edge = (i: number, n: number, ch: string) => fg(along(n <= 1 ? 0 : i / (n - 1)), ch);
+		const top = [...`╭${"─".repeat(width - 2)}╮`].map((ch, i) => edge(i, width, ch)).join("");
+		const bottom = [...`╰${"─".repeat(width - 2)}╯`].map((ch, i) => edge(i, width, ch)).join("");
+		return [top, ...content.slice(0, height - 2).map((l) => `${fg(STOPS[0], "│")} ${fit(l, inner)} ${fg(STOPS[2], "│")}`), bottom];
+	}
+}
+
+export default function jeffMock(pi: ExtensionAPI) {
+	pi.registerCommand("jeffmock", {
+		description: "Design mock of the /jefferson reference overlay",
+		handler: async (_args, ctx) => {
+			if (!ctx.hasUI) return;
+			await ctx.ui.custom<void>((tui, theme, _k, done) => new Mock(tui as never, theme, () => done()), {
+				overlay: true, overlayOptions: { anchor: "center", width: "92%", minWidth: 90, margin: 1 },
+			});
+		},
+	});
+}
