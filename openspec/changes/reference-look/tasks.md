@@ -105,7 +105,7 @@ Every scenario across `specs/reference-overlay`, `specs/statusline`, and `specs/
 | The overlay leaves the store's readings alone | A timed piece Rows shows | 2.2, 3.3 | `redgreen look-B4 the picture hands the store no instant while the footer still hands its own` (`tests/footer-picture.test.ts`), `"redgreen readiness-R1-6 a timed piece Rows shows hands the store no instant"` (`tests/reference-content.test.ts`) |
 | The overlay leaves the store's readings alone | Rows open over a showing timed piece | 2.2, 3.3, 3.4.4 | `redgreen look-B4 the picture hands the store no instant while the footer still hands its own` (`tests/footer-picture.test.ts`), `"redgreen readiness-R1-6 a timed piece Rows shows hands the store no instant"` (`tests/reference-content.test.ts`), `redgreen look-rows-timed Rows open over a showing timed piece arms no timer, and the footer's piece still hides on time` (`tests/jefferson.test.ts`) |
 | Each Instruments tab is one table per source | Jefferson's tab | 3.2, 3.4.1 | `"redgreen E1 Jefferson's Instruments tab…"`, `"redgreen S2 Instruments' width table…"` (`tests/reference-content.test.ts`, `tests/reference-view.test.ts`) |
-| Each Instruments tab is one table per source | A format longer than its column | 3.4.1 | `"redgreen S2 Instruments' width table…"`, `"V4 a wide glyph at the clip boundary…"`, `"V13 a number wider than its column…"` (`tests/reference-view.test.ts`) |
+| Each Instruments tab is one table per source | A format longer than its column | 3.4.1 | `"redgreen S2 Instruments' width table…"`, `V4 a wide glyph at the wrap boundary keeps the column's width`, `"V13 a number wider than its column…"` (`tests/reference-view.test.ts`) |
 | Each Instruments tab is one table per source | Default label drops first | 3.1, 3.4.1 | `redgreen look-C2 Instruments' four columns, with the default label first to give way`, `"redgreen S2 Instruments' width table…"` (`tests/reference-view.test.ts`) |
 | Each Instruments tab is one table per source | Footer placement drops before default format | 3.1, 3.4.1 | `redgreen look-C2 Instruments' four columns, with the default label first to give way`, `"redgreen S2 Instruments' width table…"` (`tests/reference-view.test.ts`) |
 | Each Instruments tab is one table per source | Matching placements by full identity | 3.2 | `redgreen look-inst-identity Instruments matches placements by full identity` (`tests/reference-content.test.ts`) |
@@ -443,7 +443,7 @@ Group 3 is one flag-day. 3.1 changes the seam's types (`ReferenceTab`, `SectionS
       - the band opens after the codes at the anchor's first column, and `redgreen look-E3` fails;
       - the pointer block drops before the picture's other rows, and `redgreen look-picture-window` fails at `ROWS_BODY_FLOOR - 1`;
       - the view draws the card title through `painting(cardColour, …)` instead of `cardTitle(…)`, and `redgreen look-picture-light` fails at the title;
-      - the card's width is computed without its clamp (`design D5` Narrow renders), and every render below `8` columns in `redgreen look-picture-narrow` throws `RangeError` from a negative `repeat` count;
+      - `cardBottomRow` repeats its edge without its clamp, and every render at `8` columns or fewer in `redgreen look-picture-narrow` throws `RangeError` from a negative `repeat` count;
       - the view clips each picture row one column narrower than `pictureWidth`, and `redgreen look-picture-parity` fails.
 
   - [x] 3.4.4 Update `startup.ts` `minWidth: 78` and end-to-end tests in `tests/jefferson.test.ts`.

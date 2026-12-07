@@ -13,8 +13,6 @@
  * from `extensions/jefferson/`, so nothing of Jefferson's outside this directory may appear (ADR
  * 0009).
  */
-import { visibleWidth } from "@earendil-works/pi-tui";
-
 import type { SectionColumns, SectionFacts, SectionKey, SectionSpec } from "./reference-lines.ts";
 
 /** How many spaces stand between one column and the next, in every section's plan (part 1's D2). */

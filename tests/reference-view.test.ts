@@ -17,12 +17,12 @@ import { referenceContent } from "../extensions/jefferson/reference-content.ts";
 import { INSTANT_NAMES, type Instants, type Readings } from "../extensions/jefferson/data/session-data-store.ts";
 import { readThroughSource } from "./configuration-source.ts";
 import type {
-  ReferenceContent, ReferencePictureBody, ReferencePictureItem, ReferenceTableBody, ReferenceTableLine,
+  ReferenceContent, ReferencePictureBody, ReferencePictureItem, ReferenceTableLine,
   SectionColumns, SectionKey,
 } from "../extensions/jefferson/components/reference/reference-lines.ts";
 import {
-  CARD_FIELD_ROW_CAP, GAP, INSTRUMENTS_COLUMNS, MEANING_ROW_CAP, MODIFIERS_COLUMNS, ROWS_BODY_FLOOR,
-  SECTIONS, SENTENCE_ROW_CAP, TABLE_BODY_FLOOR, VARIABLES_COLUMNS, pictureWidthOf,
+  CARD_FIELD_ROW_CAP, GAP, HEADER_INSET, INSTRUMENTS_COLUMNS, MEANING_ROW_CAP, MODIFIERS_COLUMNS,
+  ROWS_BODY_FLOOR, SECTIONS, SENTENCE_ROW_CAP, TABLE_BODY_FLOOR, VARIABLES_COLUMNS, pictureWidthOf,
 } from "../extensions/jefferson/components/reference/reference-sections.ts";
 import { WORDMARK_ROWS, WORDMARK_STOPS } from "../extensions/jefferson/components/reference/wordmark.ts";
 import { themeFor } from "./fake-theme.ts";
@@ -1373,6 +1373,14 @@ test("redgreen look-E2 the picked instrument is underlined on the band, and the 
   const banded = rendered.filter(line => line.includes(paints.bandBg));
   assert.equal(banded.length, 1, "one picture line carries the band");
   assert.ok(banded[0]!.includes("\x1b[4m"), "and the underline inside it");
+  // The pointer drops from the anchor's middle, in the card's own colour (design D7).
+  const underlined = stylesOf(banded[0]!).flatMap((style, at) => (style.underline ? [at] : []));
+  assert.equal(underlined.length, 10, "the anchor's ten columns are underlined");
+  const pointer = rendered.find(line => visible(line).slice(2, -2).trim() === "✦");
+  assert.ok(pointer !== undefined, "the pointer is drawn");
+  assert.equal(visible(pointer).indexOf("✦"), underlined[0]! + Math.floor(underlined.length / 2),
+    "and drops from the underlined text's middle");
+  assert.ok(pointer.includes(paints.painting("sea", "✦")), "in the card's own colour");
   const star = rendered.find(line => visible(line).includes("✦ path"));
   assert.ok(star !== undefined, "the card's title names the instrument");
   assert.ok(drawn.some(line => line.includes("row 1, on the left")), "and the card says where it sits");
@@ -1403,7 +1411,6 @@ test("redgreen look-E3 a picked instrument's own background covers its columns a
   assert.ok(item.anchor !== undefined, "the styled placement has an anchor");
   // The picture's own inset, label and left border come before its text, inside the frame's `│ `.
   const textAt = 2 + 2 + body.labelWidth + 2;
-  const paints = createPalette(themeFor("truecolor"));
   const styles = stylesOf(row).slice(textAt + item.anchor.start, textAt + item.anchor.start + item.anchor.width);
   assert.equal(styles.length, item.anchor.width, "the anchor's own columns are drawn");
   for (const [at, style] of styles.entries()) {
@@ -1429,13 +1436,13 @@ test("redgreen look-E4 a placement with no drawn columns drops its pointer from 
   ];
   for (const [name, content] of cases) {
     const rendered = viewAt({ rows: 34, content: () => content }).render(78);
-    const drawn = rendered.map(visible);
     assert.equal(rendered.some(line => line.includes("\x1b[4m")), false, `${name}: nothing is underlined`);
     const pointer = rendered.find(line => visible(line).slice(2, -2).trim() === "✦");
     assert.ok(pointer !== undefined, `${name}: the pointer is drawn`);
     // The pointer drops from the middle of the `row N` label, which starts after the header inset.
     const at = visible(pointer).indexOf("✦");
-    assert.ok(at >= 2 && at <= 2 + 6, `${name}: the pointer drops from the label's own columns: ${at}`);
+    assert.equal(at, 2 + HEADER_INSET + Math.floor(visibleWidth("row 1") / 2),
+      `${name}: the pointer drops from the label's middle`);
   }
   // The card says why only for the two ways the footer's own columns are the reason: the reader sees
   // a `draws` line for a placement past the tenth and none for an empty draw, whose card says what
@@ -1607,6 +1614,18 @@ test("redgreen look-picture-light on a light theme every Rows element draws desi
   assert.ok(title !== undefined, "the card's title is drawn");
   assert.ok(title.includes(light.getFgAnsi("text")), "the name takes the theme's own text");
   assert.ok(title.includes(createPalette(light).painting("sea", "╭─")), "and the border keeps the painting");
+  // The title's star is furniture and keeps the card's colour; only the name after it is text, which
+  // a light terminal draws in its own colour (design D1; owner-rulings.md R4 Q1 B).
+  const sea = createPalette(light).painting("sea", "✦");
+  const seaFg = sea.slice(0, sea.indexOf("✦"));
+  const fgBefore = (line: string): string | undefined =>
+    line.slice(0, line.indexOf("✦")).match(/\x1b\[38;[0-9;]*m/g)?.at(-1);
+  assert.equal(fgBefore(title), seaFg, "and the title's star keeps the card's colour");
+  const pointer = rendered.find(line => visible(line).slice(2, -2).trim() === "✦");
+  assert.ok(pointer !== undefined && fgBefore(pointer) === seaFg, "and so does the pointer");
+  const readFrom = rendered.find(line => visible(line).includes("read from"));
+  assert.ok(readFrom !== undefined && readFrom.includes(createPalette(light).role("quieter", "read from", false, { italic: true })),
+    "`read from` is the theme's muted, italic");
   assert.equal(rendered.some(line => line.includes(light.getBgAnsi("selectedBg"))), true, "the band is the theme's selection");
   const from = rendered.find(line => visible(line).includes("Jefferson ships it"));
   assert.ok(from !== undefined && from.includes(light.getFgAnsi("text")), "`from` takes the theme's text");
@@ -3004,15 +3023,42 @@ test("redgreen look-wrap-rules column-safe wrapping, continuation alignment, and
   const continuation = wrapped[first + 1]!;
   assert.equal(continuation.slice(0, continuation.indexOf("word") >= 0 ? continuation.indexOf("word") : 0).trim(), "",
     "the earlier columns of a continuation row are blank");
-  assert.ok(continuation.indexOf("word") > 0, "and its text sits under the meaning column");
+  assert.equal(continuation.indexOf("word"), wrapped[first]!.indexOf("word"),
+    "and its text starts at the meaning column's first column");
   // A 4,000-character unspaced meaning hard-breaks to the cap and marks the cut.
   const long = viewAt({
     rows: 30,
     content: () => probeContent({ name: "$a", meaning: "z".repeat(4000) }),
   }).render(78).map(innerOf);
   const cut = long.filter(line => line.includes("z"));
-  assert.ok(cut.length >= 1 && cut.length <= 4, `no more than the cap: ${cut.length}`);
+  assert.equal(cut.length, MEANING_ROW_CAP, "exactly the cap's rows");
   assert.ok(cut.at(-1)!.includes("…"), "and the last kept row marks the cut");
+  // A 40-character label in Instruments is a one-row cell: the meaning role's cap is one there, so
+  // it clips with `…` rather than wrapping (design D5, D10).
+  const instruments = viewAt({
+    rows: 30,
+    content: () => ({
+      sources: [{ name: "jefferson", label: "Jefferson" }],
+      tab: {
+        source: "jefferson", label: "Jefferson",
+        body: {
+          kind: "table",
+          columns: INSTRUMENTS_COLUMNS,
+          sentence: undefined,
+          entries: [{
+            kind: "line", id: "a", name: "a", shownName: "a",
+            cells: [
+              { text: "jefferson.default.a" }, { text: "○ not drawn" },
+              { text: "tagged ".repeat(6).slice(0, 40) }, { text: "$model" },
+            ],
+          }],
+        },
+      },
+    }),
+  }).render(120).map(innerOf);
+  const labelled = instruments.filter(line => line.includes("tagged"));
+  assert.equal(labelled.length, 1, "a 40-character label takes one row");
+  assert.ok(labelled[0]!.includes("…"), "and clips with the mark");
   // An empty meaning takes one row.
   const empty = viewAt({ rows: 30, content: () => probeContent({ name: "$a", meaning: "" }) }).render(78).map(innerOf);
   assert.equal(empty.filter(line => line.includes("$a")).length, 1, "an empty meaning takes one row");

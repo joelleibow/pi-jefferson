@@ -17,7 +17,7 @@ import {
 
 import { createPalette, type Palette } from "./palette.ts";
 import type {
-  ReferenceCell, ReferenceContent, ReferencePictureBody, ReferencePictureItem, ReferencePictureRow,
+  ReferenceContent, ReferencePictureBody, ReferencePictureItem, ReferencePictureRow,
   ReferenceSource, ReferenceTableBody, ReferenceTableLine, SectionFacts, SectionKey, TextRun,
 } from "./reference-lines.ts";
 import {
@@ -663,13 +663,6 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
       const gapOf = (index: number): number => (index === plan.length - 1 ? 0 : GAP);
       const widthOf = (index: number): number => Math.max(0, (plan[index] ?? 0) - gapOf(index));
 
-      /** One cell, painted in its role and padded to its column's whole width. */
-      const cellOf = (cell: ReferenceCell, index: number, text: string, picked: boolean): string => {
-        const role = cell.role ?? columns.roles[index] ?? "name";
-        const painted = text === "" ? "" : palette.role(role, text, picked);
-        return fitColumns(painted, plan[index] ?? 0, "");
-      };
-
       /** One line's physical rows: its cells wrapped to their caps, the later rows under their own column. */
       const lineRows = (line: ReferenceTableLine, picked: boolean): string[] => {
         const wrapped = line.cells.map((cell, index) =>
@@ -678,8 +671,8 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
         const height = Math.max(1, ...wrapped.map(rows => rows.length));
         const rows: string[] = [];
         for (let at = 0; at < height; at++) {
-          const cells = line.cells.map((cell, index) => {
-            const text = wrapped[index]?.[at] ?? "";
+          const cells = wrapped.map((cellRows, index) => {
+            const text = cellRows[at] ?? "";
             return text === "" ? spaces(plan[index] ?? 0) : fitColumns(text, plan[index] ?? 0, "");
           }).join("");
           const gutter = picked && at === 0 ? palette.painting("pink", CURSOR) : spaces(GUTTER);
@@ -755,7 +748,13 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
       const title = truncateToWidth(` ${POINTER} ${item.cardTitle} `, Math.max(0, cardWidth - 4), TAB_MARK);
       const head = `${spaces(HEADER_INSET)}${palette.painting(item.cardColour, `${TOP_LEFT}${EDGE}`)}`;
       const rest = Math.max(0, cardWidth - 3 - visibleWidth(title));
-      return `${head}${palette.cardTitle(item.cardColour, title)}${palette.painting(item.cardColour, `${EDGE.repeat(rest)}${TOP_RIGHT}`)}`;
+      // The title's star is furniture and keeps the card's colour; only the name after it is text,
+      // which a light terminal draws in its own text colour (design D1; owner-rulings.md R4 Q1 B).
+      const star = ` ${POINTER}`;
+      const painted = title.startsWith(star)
+        ? `${palette.painting(item.cardColour, star, { bold: true })}${palette.cardTitle(item.cardColour, title.slice(star.length))}`
+        : palette.cardTitle(item.cardColour, title);
+      return `${head}${painted}${palette.painting(item.cardColour, `${EDGE.repeat(rest)}${TOP_RIGHT}`)}`;
     };
 
     /** One field's rows: its key in the card's key column, and its value wrapped under it (D7). */
@@ -796,7 +795,7 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
 
     /** Rows' body: the picture, its pointer, its card and its statement, filled in D7's order. */
     const pictureBody = (picture: ReferencePictureBody, picked: ReferencePictureItem | undefined): string[] => {
-      const cardWidth = Math.max(0, inner - 2 * HEADER_INSET);
+      const cardWidth = inner - 2 * HEADER_INSET;
       const lines = picture.pictureLines;
       const pickedLine = picked?.lineIndex;
       let card: { top: string | undefined; fields: string[]; bottom: string | undefined } = { top: undefined, fields: [], bottom: undefined };
