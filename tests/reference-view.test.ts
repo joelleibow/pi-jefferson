@@ -503,6 +503,10 @@ test("V12 the sentence wraps whole to its cap at 78 and 76, and taiknr's takes o
     const joined = rows.map(line => line.slice(2, -2)).join("");
     assert.ok(joined.includes(`$${name}.‹variable›`), `${width}: the whole way to write a name survives`);
     assert.equal(joined.includes("…"), false, `${width}: and nothing is cut`);
+    for (const line of rows) {
+      const text = line.slice(2, -2);
+      assert.equal(text.length - text.trimStart().length, 2, `${width}: each row starts at the table's inset`);
+    }
   }
   // taiknr's own sentence takes one row at the same width.
   assert.equal(rowsOfSentence("taiknr", "taiknr", 78).length, 1);
@@ -1176,7 +1180,6 @@ function rowsContent(options: {
   statement?: Partial<ReferencePictureBody["statement"]>;
   anchors?: readonly (readonly [number, number] | undefined)[];
   cardColour?: ReferencePictureBody["items"][number]["cardColour"];
-  squeezed?: boolean;
 } = {}): ReferenceContent {
   const names = options.names ?? ["taiknrUsageInTurn"];
   const pictureWidth = 60;
@@ -1190,7 +1193,6 @@ function rowsContent(options: {
       shownName: name,
       lineIndex: at,
       anchor: anchor === undefined ? undefined : { start: anchor[0], width: anchor[1] },
-      squeezed: options.squeezed ?? false,
       cardTitle: name,
       cardColour: options.cardColour ?? "sea",
       fields: [
@@ -1470,7 +1472,7 @@ test("redgreen look-E4 a placement with no drawn columns drops its pointer from 
   const cases: ReadonlyArray<readonly [string, ReferenceContent]> = [
     ["past the tenth", rowsContent({ names: ["spacer"], anchors: [undefined], draws: "not drawn (past the tenth)" })],
     ["spacer", rowsContent({ names: ["spacer"], anchors: [undefined], format: "(draws nothing)" })],
-    ["squeezed", rowsContent({ names: ["spacer"], anchors: [undefined], draws: "not drawn (no columns left in this row)", squeezed: true })],
+    ["squeezed", rowsContent({ names: ["spacer"], anchors: [undefined], draws: "not drawn (no columns left in this row)" })],
     ["no sample", rowsContent({ names: ["blank"], anchors: [undefined], format: "(draws nothing)" })],
   ];
   for (const [name, content] of cases) {
@@ -1554,6 +1556,13 @@ test("redgreen look-picture-walk Rows frames the live picture, walks placements 
   assert.ok(rendered[cardBottom + 2]!.includes(paints.role("quieter", "no configuration file")), "its outcome is quieter");
   assert.ok(rendered[cardBottom + 2]!.includes(paints.role("meaning", "~/pi-jefferson.json")), "its path the meaning role");
   assert.ok(rendered[cardBottom + 3]!.includes(paints.role("meaning", "the default row draws")), "and so is its reason");
+  // The caption, the statement's outcome and its reason each start in the column the card's own
+  // border does, the header's inset (design D5, D7).
+  const inset = drawn[cardBottom]!.indexOf("╰");
+  const caption = drawn.find(line => line.includes("this is your footer"))!;
+  for (const [what, line] of [["the caption", caption], ["the outcome", drawn[cardBottom + 2]!], ["the reason", drawn[cardBottom + 3]!]] as const) {
+    assert.equal(line.length - line.trimStart().length, inset, `${what} starts in the card's own column`);
+  }
   // The highlight walks the placements in written order, and each copy carries that placement's own
   // spelling, so two placements carrying one name are both reachable in turn.
   const written = ["spacer", "spacer", "context"];
@@ -1866,6 +1875,15 @@ test("redgreen look-picture-parity an unpicked picture row is the footer's own r
       assert.ok(checked >= 1, `${width}: at least one unpicked row was compared`);
     };
     unpicked(view.render(width), body.items[0]!.lineIndex);
+    // The footer's gap lines draw inside the same two sides as its rows, their label's columns left
+    // blank (design D7: `rowGap` renders as unlabelled blank rows inside the picture border).
+    const framedPicture = view.render(width).map(innerOf);
+    const top = framedPicture.findIndex(line => line.trimStart().startsWith("╭"));
+    const bottom = framedPicture.findIndex((line, at) => at > top && line.trimStart().startsWith("╰"));
+    assert.equal(bottom - top - 1, body.pictureLines.length, `${width}: every picture line draws between the edges`);
+    for (let at = top + 1; at < bottom; at++) {
+      assert.equal(framedPicture[at]!.indexOf("│"), framedPicture[top]!.indexOf("╭"), `${width}, line ${at}: the picture's left side`);
+    }
     // Walking the pick off row 1 makes row 1 an unpicked row like any other.
     view.handleInput("j");
     view.handleInput("j");
@@ -2057,6 +2075,7 @@ test("V28 enter and c copy a variable's name and a form's, as written", async ()
   clipboard.pending[0]!.resolve();
   await flushed();
   assert.equal(hintRow(view.render(76)), "✦ copied $path", "the confirmation names what it copied");
+  assert.ok(innerOf(view.render(76).at(-2)!).startsWith("  ✦ copied"), "its star at column 2, the cursor's own column (design D8)");
   view.handleInput("j");
   view.handleInput("c");
   assert.deepEqual(clipboard.calls, ["$path", "$path|relative"], "a form copies with its `|`");
@@ -2953,6 +2972,7 @@ test("redgreen look-D7 badge hints and the toast", () => {
   const paints = createPalette(themeFor("truecolor"));
   const hints = rendered.at(-2)!;
   assert.equal(hintRow(rendered), hintLine(true), "the hints, literal");
+  assert.ok(innerOf(hints).startsWith("   j k "), "two columns in, then the first badge's own space, as the mock draws them");
   assert.ok(hints.includes(paints.badge("j k")), "each key is a badge");
   assert.ok(hints.includes(paints.badge("esc")), "the close key too");
   assert.ok(hints.includes(paints.role("quieter", "move")), "and each label the quieter role");
@@ -2967,6 +2987,8 @@ test("redgreen look-D8 the header band draws at its threshold, whole, and is gon
   const artRows = (lines: readonly string[]): number => lines.filter(line => /[█▀▄]/.test(line)).length;
   assert.equal(artRows(drawn(27)), WORDMARK_ROWS.length, "the art is whole at its threshold");
   assert.ok(drawn(27).some(line => line.includes("a cosmic star dragon's guide to your footer")), "and the tagline");
+  assert.ok(drawn(27).some(line => line.startsWith("  ✦ a cosmic star dragon's guide")),
+    "its star at column 2, the cursor's own column (design D5)");
   assert.equal(drawn(27).length, 27, "the frame keeps the height it was given");
   assert.equal(artRows(drawn(26)), 0, "one row below the threshold no art row draws");
   assert.equal(drawn(26).some(line => line.includes("cosmic star dragon")), false, "and no tagline either");

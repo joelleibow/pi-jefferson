@@ -115,7 +115,7 @@ const SIDE = "│";
 const PICTURE_LEFT = "│";
 const PICTURE_RIGHT = "│";
 
-/** The card's key column, and the row a card's title and statement occupy (design D5, D7). */
+/** The card's key column: the columns a field's key takes, its value wrapping after them (design D3, D5). */
 const CARD_KEY_WIDTH = 10;
 
 /** The reset every clip writes, and the one a band reopens itself after (design D5). */

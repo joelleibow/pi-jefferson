@@ -39,7 +39,7 @@ import {
   DEFAULT_CELL_TEXT, FOUNDATIONAL_OPTIONS, OFFERED_OPTIONS,
 } from "../extensions/jefferson/components/instruments/instrument.ts";
 import {
-  CARD_FIELD_ROW_CAP, DRAWS_NOTHING, INSTRUMENTS_COLUMNS, MODIFIER_BAR_WIDTH, MODIFIERS_COLUMNS,
+  DRAWS_NOTHING, INSTRUMENTS_COLUMNS, MODIFIER_BAR_WIDTH, MODIFIERS_COLUMNS,
   NOT_DRAWN, VARIABLES_COLUMNS, pictureWidthOf,
 } from "../extensions/jefferson/components/reference/reference-sections.ts";
 import { INSTANT_NAMES, type Instants, type Readings } from "../extensions/jefferson/data/session-data-store.ts";
@@ -980,7 +980,7 @@ test("redgreen look-E1 Rows' body is the live picture, with its statement in eve
     .statement.path, "~/.pi/agent/pi-jefferson.json");
 });
 
-test("redgreen look-rows-holders Rows maps anchors, squeezed flags, past-tenth exclusions, and alignments from placements", () => {
+test("redgreen look-rows-holders Rows maps anchors, squeezed cells, past-tenth exclusions, and alignments from placements", () => {
   // A drawn placement points at the columns its own text takes; a squeezed one and one past its
   // row's tenth point at nothing and say why; and the card names the side its row wrote (design D4).
   const ten = Array.from({ length: 10 }, () => ({ instrument: "blank" }));
@@ -993,7 +993,7 @@ test("redgreen look-rows-holders Rows maps anchors, squeezed flags, past-tenth e
   const picture = pictureOf(rowsOf(read));
   const first = picture.items[0]!;
   assert.ok(first.anchor, "a drawn placement has an anchor");
-  assert.equal(first.squeezed, false);
+  assert.equal(first.fields.some(field => field.label === "draws"), false, "and says nothing about drawing nothing");
   assert.equal(fieldOf(first, "where").text, "row 1, on the left");
   assert.equal(fieldOf(picture.items[1]!, "where").text, "row 1, on the right");
   assert.equal(fieldOf(picture.items[2]!, "where").text, "row 1, in the center");
@@ -1001,7 +1001,6 @@ test("redgreen look-rows-holders Rows maps anchors, squeezed flags, past-tenth e
   const eleventh = picture.items[picture.items.length - 1]!;
   assert.equal(eleventh.name, "branch");
   assert.equal(eleventh.anchor, undefined, "past the tenth it has no anchor");
-  assert.equal(eleventh.squeezed, false, "and is not squeezed");
   assert.equal(fieldOf(eleventh, "draws").text, `${NOT_DRAWN} (past the tenth)`);
   assert.equal(fieldOf(eleventh, "where").text, "row 2, in the center", "the alignment is kept past the tenth");
   // A row squeezed to no columns says so, and one that simply draws nothing does not. The picture is
@@ -1010,8 +1009,8 @@ test("redgreen look-rows-holders Rows maps anchors, squeezed flags, past-tenth e
     rows: [[{ instrument: "branch" }, { instrument: "path" }, { instrument: "model" }, { instrument: "context" }]],
   });
   const squeezed = pictureOf(referenceContent(inputsFrom(tight), "rows", undefined, 20));
-  const pinched = squeezed.items.find(item => item.squeezed);
-  assert.ok(pinched, `the host gave a cell no columns: ${JSON.stringify(squeezed.items.map(item => [item.name, item.anchor, item.squeezed]))}`);
+  const pinched = squeezed.items.find(item => item.fields.some(field => field.text === `${NOT_DRAWN} (no columns left in this row)`));
+  assert.ok(pinched, `the host gave a cell no columns: ${JSON.stringify(squeezed.items.map(item => [item.name, item.anchor]))}`);
   assert.equal(pinched.anchor, undefined, "a squeezed cell has no anchor");
   assert.equal(fieldOf(pinched, "draws").text, `${NOT_DRAWN} (no columns left in this row)`);
   assert.deepEqual([fieldOf(pinched, "draws").role, fieldOf(pinched, "draws").rowCap], ["meaning", 1],
@@ -1027,9 +1026,9 @@ test("redgreen look-rows-card Rows card fields carry label, text, role, and rowC
   const picture = pictureOf(content);
   const model = picture.items[0]!;
   assert.deepEqual(model.fields.map(field => [field.label, field.role, field.rowCap]), [
-    ["from", "star", CARD_FIELD_ROW_CAP],
+    ["from", "star", 2],
     ["where", "meaning", 1],
-    ["format", "shows", CARD_FIELD_ROW_CAP],
+    ["format", "shows", 2],
   ]);
   const shippedModel = SHIPPED.instruments.find(one => writtenName(one.name) === "model")!;
   assert.equal(fieldOf(model, "format").text, shippedModel.defaultFormat, "the format in force");
@@ -1047,7 +1046,7 @@ test("redgreen look-rows-card Rows card fields carry label, text, role, and rowC
   const ten = Array.from({ length: 10 }, () => ({ instrument: "blank" }));
   const past = pictureOf(rowsOf(readThroughSource({ rows: [[...ten, { instrument: "branch" }]] }))).items[10]!;
   assert.deepEqual(past.fields.map(field => [field.label, field.role, field.rowCap]), [
-    ["from", "star", CARD_FIELD_ROW_CAP],
+    ["from", "star", 2],
     ["where", "meaning", 1],
     ["draws", "meaning", 1],
   ]);
@@ -1824,6 +1823,11 @@ test("redgreen look-inst-identity Instruments matches placements by full identit
   assert.equal(named(content, "model").texts[1], "● row 1", "`model` matches `jefferson.default.model`");
   assert.equal(named(content, "branch").texts[1], "● row 1");
   assert.equal(named(content, "notice").texts[1], "○ not placed", "and one the row does not write is unplaced");
+  // The file's own tab matches the same way: a definition is placed by its full name, never by the
+  // bare key the row wrote (design D5; spec "Each Instruments tab is one table per source").
+  const defined = readThroughSource({ instruments: { pomodoro: { format: "$contextPercent" } }, rows: [[{ instrument: "pomodoro" }]] });
+  const file = referenceContent(inputsFrom(defined), "instruments", "jefferson.custom", WIDTH);
+  assert.equal(named(file, "pomodoro").texts[1], "● row 1", "a placed definition is marked placed on its own tab");
 });
 
 test("redgreen look-inst-states Instruments marks placement states and composes past-tenth from NOT_DRAWN", () => {

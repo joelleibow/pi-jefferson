@@ -133,8 +133,6 @@ export interface ReferencePictureItem {
   readonly lineIndex: number;
   /** The columns the instrument's own text takes, or `undefined` when it drew none (design D4). */
   readonly anchor?: { readonly start: number; readonly width: number } | undefined;
-  /** Whether the host gave it no columns while it had text to draw (design D4). */
-  readonly squeezed: boolean;
   /** The card's title: the spelling the row wrote, collapsed and trimmed. */
   readonly cardTitle: string;
   /** The painting colour the card is framed in. */

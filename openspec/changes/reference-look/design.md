@@ -178,7 +178,7 @@ direction one-way (builders already import `reference-lines.ts` and `reference-s
 - `extensions/jefferson/reference-rows.ts` — calls `renderFooterPicture` at `pictureWidthOf(inner,
   labelWidth)` over `inputs.configuration.rows` with the reader `D7` states (recording nothing); builds
   `ReferencePictureBody` with caption, `pictureLines`, `items` (id, copy `name`, `shownName`, `lineIndex`,
-  `anchor`, `squeezed`, `cardTitle`, `cardColour: colourFor(placement.full)`, `fields`, reading each item's
+  `anchor`, `cardTitle`, `cardColour: colourFor(placement.full)`, `fields`, reading each item's
   `format` separately per `D7`), and 5-state `statement` with `homeRelative`. Passes `inputs.sample` and
   `inputs.theme` as received so containment runs through `containProvided`.
 - `extensions/jefferson/reference-modifiers.ts` — emits `ReferenceTableBody` carrying
@@ -387,7 +387,7 @@ tier 5 (today `reference-view.ts:432` reads `tab.sentence`). Rows' former second
 - **`ReferencePictureBody` (`kind: "picture"`):** `caption: string`, `pictureWidth: number`,
   `labelWidth: number`, `pictureLines: readonly ReferencePictureRow[]` (`{ label?: string | undefined, text: string }`),
   `items: readonly ReferencePictureItem[]` (`{ id, name, shownName, lineIndex, anchor?: { start, width } | undefined,
-  squeezed: boolean, cardTitle, cardColour: GroupColour, fields: readonly ReferenceCardField[] }`), and
+  cardTitle, cardColour: GroupColour, fields: readonly ReferenceCardField[] }`), and
   `statement: ReferencePictureStatement` (`{ label, separator, path, detail?: string | undefined, italicLabel }`).
   The repository compiles with `exactOptionalPropertyTypes`, so a member a builder may set to
   `undefined` (`ReferenceCell.role`, `TextRun.bold`, `ReferencePictureRow.label`,
@@ -457,7 +457,6 @@ exported as types only beside the function:
   (`configuration.ts:780-782` and `:867-880`). For each placement:
   - the matching `TextAnchor` is the entry in `picture.anchors` whose `holder` is `placement.holder`
     (supplying `anchor: { start, width }` on `ReferencePictureItem`, or `undefined` when absent);
-  - `squeezed` is `placement.holder !== undefined && picture.squeezed.has(placement.holder)`;
   - `lineIndex` is `(placement.row - 1) * (1 + rowGap)`, which equals the matching `TextAnchor`'s `line`
     when there is an anchor.
   A placement past its row's tenth has no holder, so it has no anchor and is not squeezed.

@@ -168,7 +168,6 @@ export const rowsPage: SectionBuilder = (inputs, _source, width) => {
       shownName: shown,
       lineIndex: (placement.row - 1) * (1 + rowGap),
       anchor: found === undefined ? undefined : { start: found.start, width: found.width },
-      squeezed,
       cardTitle: shown,
       cardColour,
       fields: fieldsOf(placement, inputs, squeezed),
