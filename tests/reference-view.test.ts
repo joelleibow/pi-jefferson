@@ -1588,10 +1588,20 @@ test("redgreen look-picture-card a card's title clips inside its border, and its
   assert.ok(title.includes(paints.painting(body.items[0]!.cardColour, "╭─")), "with its left corner in the card's colour");
   assert.ok(innerOf(title).trimEnd().endsWith("╮"), "and its right corner drawn");
   assert.ok(innerOf(title).includes("…"), `the long name clips with a mark: ${JSON.stringify(innerOf(title))}`);
+  // Every row of the card, the clipped title's included, ends in the picture's own right column (design D7).
+  const pictureEnd = drawn.find(line => line.trimStart().startsWith("row 1"))?.trimEnd().length;
+  assert.ok(pictureEnd !== undefined, "the picture's row is drawn");
+  const cardTop = drawn.findIndex(line => line.trimStart().startsWith("╭─") && line.includes("✦"));
+  const cardEnd = drawn.findIndex((line, at) => at > cardTop && line.trimStart().startsWith("╰"));
+  for (let at = cardTop; at <= cardEnd; at++) {
+    assert.equal(drawn[at]!.trimEnd().length, pictureEnd, `line ${at}: the card ends where the picture does`);
+  }
   // The wrapped `format` field takes its cap of rows and marks the cut.
   const formatRows = drawn.filter(line => line.includes("$contextPercent"));
   assert.equal(formatRows.length, CARD_FIELD_ROW_CAP, "the format field takes its two rows");
   assert.ok(formatRows.at(-1)!.includes("…"), `and its last marks the cut: ${JSON.stringify(formatRows.at(-1))}`);
+  assert.ok(formatRows[0]!.includes("format ") && !formatRows[1]!.includes("format "),
+    "and its key stands on the first row only");
   // The reason wraps under the statement's own lead to its cap, the last row marked.
   const reasonRows = drawn.filter(line => line.includes("the rows value is not a list") || line.includes("rows of the body"));
   assert.equal(reasonRows.length, 2, "the reason takes its two rows");
@@ -1599,6 +1609,21 @@ test("redgreen look-picture-card a card's title clips inside its border, and its
   const label = rendered.find(line => line.includes("read from"));
   assert.ok(label !== undefined, "the statement's label draws");
   assert.ok(label.includes(paints.role("quieter", "read from", false, { italic: true })), "and it is italic");
+  // An unbroken value fills its wrap width to the column, so the card's interior and the statement
+  // must each wrap at their own width, or the border's clip silently takes the cut's `…` (design D5's
+  // wrap widths, `cardWidth - 14` among them).
+  const unbroken = (): ReferenceContent => rowsContent({
+    names: ["context"], anchors: [[0, 8]], from: "y".repeat(200),
+    statement: { label: "rejected; the default row draws", separator: " · ", path: "~/pi-jefferson.json", italicLabel: false, detail: "z".repeat(300) },
+  });
+  const filled = viewAt({ rows: 34, content: unbroken }).render(78).map(innerOf);
+  const fromRows = filled.filter(line => line.includes("yyyy"));
+  assert.equal(fromRows.length, CARD_FIELD_ROW_CAP, "the unbroken field takes its two rows");
+  assert.ok(fromRows.at(-1)!.includes("…"), "and its last still marks the cut");
+  const zRows = filled.filter(line => line.includes("zzzz"));
+  assert.equal(zRows.length, 2, "the unbroken reason takes its two rows");
+  assert.equal(zRows[0]!.includes("…"), false, "its first whole");
+  assert.ok(zRows.at(-1)!.includes("…"), "and its last marking the cut");
 });
 
 test("redgreen look-picture-empty an empty picture body draws caption, picture, and statement with no pointer or card", () => {
@@ -1883,6 +1908,19 @@ test("redgreen look-picture-window Rows windows tall pictures and drops below it
   assert.ok(short.some(line => line.includes("rejected; the default row draws")), "and the outcome is still drawn");
   assert.equal(short.some(line => line.includes("this is your footer")), false, "with the caption gone");
   assert.equal(short.some(line => line.trim() === "✦"), false, "and no pointer, the connectors being gone");
+  // Then the card goes from the bottom up: its bottom border, its fields from the last, and its
+  // title last of all (design D7 (a)).
+  const cardRows = (drawn: readonly string[]): string[] => drawn.flatMap(line => {
+    const text = line.trim();
+    if (text.startsWith("╭─ ✦")) return ["title"];
+    if (text.startsWith("╰")) return ["bottom"];
+    const field = /^│ (\S+)/.exec(text);
+    return field === null ? [] : [field[1]!];
+  });
+  assert.deepEqual(cardRows(pictureAt(core - 2)), ["title", "from", "where", "format", "bottom"], "the statement gone, the card is whole");
+  assert.deepEqual(cardRows(pictureAt(core - 3)), ["title", "from", "where", "format"], "then its bottom border goes");
+  assert.deepEqual(cardRows(pictureAt(core - 4)), ["title", "from", "where"], "then its last field");
+  assert.deepEqual(cardRows(pictureAt(2)), ["title"], "and its title is the last of it to go");
   // At a single body row only the picked row is left.
   const one = pictureAt(1);
   assert.deepEqual(rowsDrawn(one), [1], "one row draws the picked row alone");

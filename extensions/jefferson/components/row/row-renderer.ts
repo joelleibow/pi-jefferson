@@ -248,7 +248,6 @@ export function renderFooterPicture<T extends Instrument>(
     else held.push(one);
   });
   const lines = tree.render(width);
-  tree.invalidate();
 
   const anchors: TextAnchor<T>[] = [];
   const squeezed = new Set<Cell<T>["holder"]>();
