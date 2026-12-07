@@ -543,7 +543,7 @@ threshold):
   - `MODIFIERS_COLUMNS.rowCaps = [1, 1, MEANING_ROW_CAP]`.
   A cap of `1` is the one-row rule: the cell clips with `…`. The view never infers wrapping from a role
   (the `"meaning"` role also paints Instruments' `label` column and indented form names, and neither
-  wraps). A line's height is the most rows any of its cells takes, and on every row after the first:
+  wraps). A cell whose column the plan gives `0` has given way: the view does not wrap it, and it takes no rows. A line's height is the most rows any of its cells takes, and on every row after the first:
   - the gutter is two spaces, because the `✦ ` marker sits on the first row only;
   - a cell that has no row there is blank across its column's width;
   - each wrapping cell draws its next row in its own column (so a wrapped meaning sits under the

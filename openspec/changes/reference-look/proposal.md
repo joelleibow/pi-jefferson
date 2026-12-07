@@ -166,7 +166,7 @@ None. Every capability belongs to the existing `reference-overlay`, `statusline`
 ## Impact
 
 - **Overlay view, palette and section specs:** `extensions/jefferson/components/reference/`
-  (`reference-view.ts`, `reference-sections.ts`, `reference-lines.ts`, `wordmark.ts`, plus one
+  (`reference-view.ts`, `reference-sections.ts`, `reference-lines.ts`, plus one
   palette module deriving shared stops from `WORDMARK_STOPS`) for palette roles via
   `theme.style`/`parseColor`, light-theme adaptation, pills, tab windowing and underlines, heading
   fades, wrapping caps, physical-row budget and scroll, badges, toast/refusal, and rendering the

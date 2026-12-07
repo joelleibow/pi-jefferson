@@ -3356,6 +3356,28 @@ test("redgreen look-wrap-band the band covers every wrapped row of the highlight
   assert.ok(innerOf(moved[0]!).includes("$b"), "to the line it moved to");
 });
 
+test("redgreen look-wrap-given-way a column that gives way takes no rows, so each line keeps one row", () => {
+  // At 70 columns Variables' plan gives `meaning` 0 for a 21-column name, and at 61 Modifiers' does
+  // too (design D5): the meaning a given-way column holds draws nothing and adds no row, so the next
+  // line starts on the very next row and the band covers the highlighted line's one row (spec "One
+  // column either side of it" and "One column either side of the meaning threshold").
+  const variables = (): ReferenceContent => ({
+    sources: [{ name: "jefferson", label: "Jefferson" }],
+    tab: tabOf(["$model", "$turnCacheWriteTokens"]),
+  });
+  const rendered = viewAt({ rows: 40, content: variables }).render(70);
+  const text = rendered.map(line => visible(line));
+  const first = text.findIndex(line => line.includes("$model"));
+  assert.ok(text[first + 1]!.includes("$turnCacheWriteTokens"), "the next variable starts on the next row");
+  assert.equal(rendered.filter(line => line.includes(BAND)).length, 1, "the band covers one row");
+  const view = viewAt({ rows: 40, content: () => modifiersContent() });
+  view.render(61);
+  view.handleInput("m");
+  const modifiers = view.render(61).map(line => visible(line));
+  const bold = modifiers.findIndex(line => line.includes("|bold"));
+  assert.ok(modifiers[bold + 1]!.includes("|dim"), "Modifiers' next line starts on the next row");
+});
+
 test("redgreen look-budget-tiers 9-tier layoutOf drops breathing rows, tab strip, multi-row sentence, and small-height wrapped lines in order", () => {
   // The tiers go in design D6's order, and each is taken whole: the band last, then the breathing
   // rows, then the strip (design D6).

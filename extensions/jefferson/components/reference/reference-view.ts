@@ -665,9 +665,12 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
 
       /** One line's physical rows: its cells wrapped to their caps, the later rows under their own column. */
       const lineRows = (line: ReferenceTableLine, picked: boolean): string[] => {
+        // A column the plan gives 0 has given way, so its cell draws nothing and takes no row (D5).
         const wrapped = line.cells.map((cell, index) =>
-          wrapCell(cell.text === "" ? "" : palette.role(cell.role ?? columns.roles[index] ?? "name", cell.text, picked),
-            widthOf(index), capOf(index)));
+          (plan[index] ?? 0) === 0
+            ? []
+            : wrapCell(cell.text === "" ? "" : palette.role(cell.role ?? columns.roles[index] ?? "name", cell.text, picked),
+              widthOf(index), capOf(index)));
         const height = Math.max(1, ...wrapped.map(rows => rows.length));
         const rows: string[] = [];
         for (let at = 0; at < height; at++) {
