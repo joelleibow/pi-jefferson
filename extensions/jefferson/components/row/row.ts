@@ -14,14 +14,18 @@ export type Distribution = (typeof DISTRIBUTIONS)[number];
  * alignment its text is padded against. It carries no `instrument` key, because the holder is the one
  * copy of what the cell renders, and no name, because nothing outside the holder asks which
  * instrument a cell holds (design 9, D10).
+ *
+ * The instrument type is a parameter so the footer's own tree and the reference's picture can each
+ * hold what they were handed with no cast, while the default keeps every other reader on `Instrument`
+ * (design D4).
  */
-export interface Cell {
-  holder: { current: Instrument };
+export interface Cell<T extends Instrument = Instrument> {
+  holder: { current: T };
   align: CellAlign;
 }
 
 /** A normalized statusline row: one footer line, its cells sized by `distribution`. */
-export interface Row {
+export interface Row<T extends Instrument = Instrument> {
   distribution: Distribution;
-  cells: Cell[];
+  cells: Cell<T>[];
 }

@@ -4,18 +4,33 @@
  */
 import { homedir } from "node:os";
 
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { copyToClipboard, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { OverlayOptions } from "@earendil-works/pi-tui";
 
-import { acceptedWarning, configurationPaths, readConfiguration, type Configuration } from "./configuration.ts";
+import { createReferenceView } from "./components/reference/reference-view.ts";
+import {
+  acceptedWarning, configurationPaths, fileStateWarning, readConfiguration, type Configuration,
+} from "./configuration.ts";
 import { createProviderFields } from "./data/provider-fields.ts";
 import { feedSessionData } from "./data/session-data-feed.ts";
 import type { Readings } from "./data/session-data-store.ts";
 import { createFaultLedger } from "./faults.ts";
 import { installFooter } from "./footer-setup.ts";
+import { stillPendingExtension, stillUnknownName } from "./placement.ts";
 import { createRegistry } from "./registration.ts";
 import { createRegistrationListener } from "./registration-listener.ts";
+import { referenceContent } from "./reference-content.ts";
 import { FALLBACK, SHIPPED } from "./shipped.ts";
-import { variablesReport } from "./variables-report.ts";
+
+/** The overlay's geometry: the one home of its width, its anchor and its margins (design D1). */
+const overlayOptions = { anchor: "center", width: "90%", minWidth: 78, margin: 1 } as const satisfies OverlayOptions;
+
+/** What a rejection of the overlay's own promise is reported as, once. A non-Error has no message. */
+function openFailure(error: unknown): string {
+  return error instanceof Error
+    ? `pi-jefferson: the reference could not open: ${error.message}`
+    : "pi-jefferson: the reference could not open.";
+}
 
 /** One timer, and the cancel that clears it: the scheduler the composition root supplies. */
 function schedule(callback: () => void, delayMs: number): () => void {
@@ -62,6 +77,10 @@ export function startUp(pi: ExtensionAPI): void {
   // refuses a user theme that leaves a required token out or adds an unknown one. That is why a
   // format's colour needs no guard at render (design, "The theme's name set is invariant at the pin").
   //
+  // `theme.colors` enumerates all 56 tokens — the 49 foregrounds and the 7 backgrounds — on pi
+  // `1.4.0`, `1.7.0` and `1.8.0` (`theme.d.ts:67`), which is what the reference's Modifiers section
+  // reads to list the running theme's colours. Re-check it, and the 56, on every pi bump.
+  //
   // The pin: pi's `bindExtensions` emits `resources_discover` after every extension's `session_start`
   // handler, on every path that starts a session, and only when someone handles it, so handling it
   // is what makes it fire. No pi document promises that order (research-chidi.md §1; T4, corrected by
@@ -71,10 +90,10 @@ export function startUp(pi: ExtensionAPI): void {
     if (latest !== undefined) {
       // A name the registry answers by now is not unknown: a provider's own `session_start` handler
       // may have registered it after the document was read.
-      const unknown = latest.unknownNames.filter(name => registry.instrument(name.normalized) === undefined);
+      const unknown = latest.unknownNames.filter(name => stillUnknownName(name.normalized, registry));
       // A namespace that registered between the read and now is not pending: a provider's own
       // `session_start` handler may have registered it (design D12).
-      const pending = latest.pendingNamespaces.filter(one => !registry.hasRegistration(one.extension));
+      const pending = latest.pendingNamespaces.filter(one => stillPendingExtension(one.extension, registry));
       const warning = acceptedWarning(latest.path, unknown, pending);
       if (warning !== undefined) ctx.ui.notify(warning, "warning");
     }
@@ -93,8 +112,9 @@ export function startUp(pi: ExtensionAPI): void {
   // exists.
   let releasePrevious: (() => void) | undefined;
 
-  // Retained for the same reason: the live sample `/jefferson` prints every variable's text from, so
-  // the command answers with the session's own values rather than claiming there are none (D21).
+  // Retained for the same reason: the live sample `/jefferson`'s overlay reads every variable's text
+  // from, so the command answers with the session's own values rather than claiming there are none
+  // (D21).
   let liveSample: (() => Readings) | undefined;
 
   // The host does not dispose the footer on every reload, so the release runs on shutdown too:
@@ -115,22 +135,45 @@ export function startUp(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("jefferson", {
-    description: "List every variable, and what each one shows now",
+    description: "Show variables, instruments, rows and modifiers over the transcript",
     handler: async (_args, ctx) => {
-      // The tables are the command, so no argument asks for anything else, and a session whose store
-      // is released, or that never installed one, has none to print (owner-rulings.md, 2026-11-30).
-      // `VERSION` is deliberately not printed either: it is `0.0.0-alpha` while `package.json` says
-      // `0.1.1`, so it would report a wrong version.
+      // The command's whole answer is the overlay, so no argument asks for anything else, and a
+      // session whose store is released, or that never installed one, has none to draw
+      // (owner-rulings.md R1; design D1, D11).
       //
       // A released store reads no instant (`Readings.sampledAt`), and its footer is gone whichever
-      // path released it: the host disposing it for another footer, or the session's shutdown.
-      const readings = liveSample?.();
-      if (readings?.sampledAt === undefined) {
+      // path released it: the host disposing it for another footer, or the session's shutdown. The
+      // sample is read once here for that guard, and the content closure reads it per frame.
+      const sample = liveSample;
+      // The read that installed the footer, captured once at open as the sample is: the reference
+      // shows the file it read and the placements it recorded (design D1, D13).
+      const configuration = latest;
+      if (sample === undefined || configuration === undefined || sample().sampledAt === undefined) {
         ctx.ui.notify("pi-jefferson — no statusline footer is installed.", "info");
         return;
       }
-      // Jefferson's set first, then one table per extension, in registration order.
-      ctx.ui.notify(variablesReport(readings, registry.variableSets()), "info");
+      // The command does not await the overlay's promise: pi leaves it pending when it removes the
+      // overlay on a reload or a session switch, and an awaited one would queue input forever. Its
+      // rejection is reported once, at warning level, so nothing is swallowed (design D11).
+      const opened = ctx.ui.custom<undefined>((tui, theme, _keybindings, done) => createReferenceView({
+        theme,
+        // The usable rows: the terminal's less the overlay's margin above and below, floored at 1.
+        rows: () => {
+          const reported = tui.terminal.rows;
+          return typeof reported === "number" && reported > 0
+            ? Math.max(1, reported - overlayOptions.margin * 2)
+            : undefined;
+        },
+        requestRender: () => tui.requestRender(),
+        // One frame's content: the section the view holds and the source it asks for, built over the
+        // sample read once per call and never once at open (design D1).
+        content: (section, source, width) => referenceContent({
+          sample: sample(), registry, configuration, theme, record: fault => faults.record(fault),
+        }, section, source, width),
+        copy: copyToClipboard,
+        close: () => done(undefined),
+      }), { overlay: true, overlayOptions });
+      void opened.catch((error: unknown) => ctx.ui.notify(openFailure(error), "warning"));
     },
   });
 
@@ -160,7 +203,7 @@ export function startUp(pi: ExtensionAPI): void {
       report: fault => faults.record(fault),
     });
     latest = configuration;
-    const { rows, rowGap, warning, namesNotice } = configuration;
+    const { rows, rowGap, namesNotice } = configuration;
 
     const { store, release, attachFooterData, openNotice } = feedSessionData(
       pi, ctx, repaint, homedir, () => performance.now(), schedule, namesNotice,
@@ -174,7 +217,8 @@ export function startUp(pi: ExtensionAPI): void {
       registry.releaseWatches();
     };
 
-    if (warning !== undefined) ctx.ui.notify(warning, "warning");
+    const fileWarning = fileStateWarning(configuration.path, configuration.file);
+    if (fileWarning !== undefined) ctx.ui.notify(fileWarning, "warning");
 
     liveSample = () => store.sample();
     installFooter(ctx.ui, {

@@ -23,6 +23,7 @@ import {
   instrumentBindings,
   type BindInstrument,
   type ConfiguredInstrument,
+  type DrawnInstrument,
   type InstrumentSettings,
 } from "./components/instruments/instrument-binding.ts";
 import { OFFERED_OPTIONS, type InstrumentDeclaration } from "./components/instruments/instrument.ts";
@@ -43,7 +44,8 @@ import {
   type Parsed,
   type StateFormats,
 } from "./format.ts";
-import { isProvidedName, normalizeName } from "./registration.ts";
+import { pendingSentence, unknownSentence } from "./placement.ts";
+import { isProvidedName, normalizeName, writtenName } from "./registration.ts";
 import { readThresholds, type Threshold, type ThresholdFault } from "./thresholds.ts";
 import type { Readings } from "./data/session-data-store.ts";
 
@@ -96,12 +98,72 @@ export interface UnknownName {
 export interface PendingNamespace {
   /** The spelling the document used for the instrument, which is the one the warning quotes. */
   written: string;
+  /**
+   * The full name the placement means, which need not be the spelling the row used: the outcome rule
+   * matches every per-name fact by this name (design D3).
+   */
+  normalized: string;
   /** The extension whose registration the instrument waits on. */
   extension: string;
 }
 
+/**
+ * The file's own state, as the read found it: none at all, one it could not read or parse, one it
+ * rejected for a reason, or one it accepted — with whether that file places any row. It is the one
+ * home of why the default row may show, and each warning's words are composed from it (design D2).
+ */
+export type FileState =
+  | { readonly kind: "none" }
+  | { readonly kind: "unreadable" }
+  | { readonly kind: "rejected"; readonly reason: string }
+  | { readonly kind: "accepted"; readonly rows: boolean };
+
+/**
+ * One instrument a row writes, with the static facts the reference shows: the row and position it
+ * sits at (counted from 1, as every message counts them), the spelling the row used, the full name
+ * the registry and the definitions are keyed by, where the row put it, and the very holder object its
+ * cell holds — absent past its row's tenth, where the footer draws nothing (design D2, D4, D7).
+ */
+export interface Placement {
+  readonly row: number;
+  readonly position: number;
+  readonly written: string;
+  readonly full: string;
+  readonly holder: { readonly current: DrawnInstrument } | undefined;
+  /** The alignment the document wrote for it, `left` when it wrote none (design D4). */
+  readonly align: CellAlign;
+}
+
+/**
+ * One instrument the file in force defines: its bare key as a row writes it, the full name the read
+ * keys it by, and the top-level format exactly as the file wrote it (design D2, D14).
+ */
+export interface Definition {
+  readonly key: string;
+  readonly name: string;
+  readonly format: string;
+}
+
+/** One row as it was read, with the placements it wrote, so `rows` and `placements` come from one walk. */
+interface PlacedRow {
+  readonly row: Row<DrawnInstrument>;
+  readonly placements: readonly Placement[];
+}
+
 export interface Configuration {
-  rows: Row[];
+  rows: Row<DrawnInstrument>[];
+  /**
+   * Every instrument every row writes, including the entries past each row's tenth, in row order and
+   * then the row's order: one list the reference reads for the whole page (design D2).
+   */
+  placements: readonly Placement[];
+  /**
+   * Every name whose settings were refused, with the part the read or the join wrote for it, keyed by
+   * the full name. Returned by reference, so the join's later write reaches the reference (design D2).
+   */
+  refusals: ReadonlyMap<string, string>;
+  /** Every instrument the file in force defines, in the order the block wrote them (design D2). */
+  definitions: readonly Definition[];
   /** The empty lines the footer renders between each pair of rows. */
   rowGap: number;
   /**
@@ -111,6 +173,8 @@ export interface Configuration {
   namesNotice: boolean;
   /** The document path this read chose, which is the one its warnings print. */
   path: string;
+  /** The file's state, which the reference states once and the warnings are composed from (D2). */
+  file: FileState;
   /**
    * Every name the document names that no instrument answered, as data: startup drops the ones the
    * registry answers by the time startup completes and composes the rest (design 12).
@@ -118,9 +182,19 @@ export interface Configuration {
   unknownNames: readonly UnknownName[];
   /** Every namespace a placed instrument names that had not registered when the document was read. */
   pendingNamespaces: readonly PendingNamespace[];
-  /** Set only when a present document could not be read or was rejected. */
-  warning: string | undefined;
+  /**
+   * The tag the accepted document named, canonicalized, or `undefined` when it named none or the
+   * document was not accepted. The reference's `Number` examples format in it, matching what a
+   * placed instrument writes in the same locale (design D6).
+   */
+  locale: string | undefined;
 }
+
+/**
+ * The unreadable file's phrase, written once: `fileStateWarning` composes the warning from it and the
+ * reference states the same words in its source statement, so neither writes the phrase twice (D13).
+ */
+export const UNREADABLE = "could not be read or parsed";
 
 export const DEFAULT_CELLS = 10;
 export const MAX_CELLS = 10;
@@ -148,6 +222,11 @@ const NOTICE_VARIABLE = "notice";
 /** The full name a written `instruments` key or row entry could define: its own when it is dotted. */
 function definitionName(written: string): string {
   return written.includes(".") ? written : CUSTOM_PREFIX + written;
+}
+
+/** The bare key a full definition name is written by: the reverse of `definitionName` (design D2). */
+function definitionKey(name: string): string {
+  return name.startsWith(CUSTOM_PREFIX) ? name.slice(CUSTOM_PREFIX.length) : name;
 }
 
 /** The sentence a settings value that is not an object takes: one home for the two paths that refuse it. */
@@ -219,8 +298,11 @@ type SettingsOutcome =
 /** What one read gathers as it walks the document. */
 interface Reading {
   unknownNames: UnknownName[];
-  /** Each unresolved provided name, and every cell of this read that names it. */
-  holders: Map<string, Array<Cell["holder"]>>;
+  /**
+   * Each unresolved provided name, and every cell of this read that names it: the very holder object
+   * its cell holds, which the join writes through (design D2, D4).
+   */
+  holders: Map<string, Array<{ current: DrawnInstrument }>>;
   /** Each held instrument's raw block value, keyed by full name. */
   held: Map<string, unknown>;
   /** Each held instrument's full name, the keys it waits on, and the spelling it was written with. */
@@ -228,8 +310,11 @@ interface Reading {
   /** The document's own definitions, by full name: they last the read and never enter the registry. */
   definitions: Map<string, InstrumentDeclaration>;
   writings: Map<string, string>;
-  /** Each name whose settings were refused: its entries render the fallback instrument. */
-  refused: Set<string>;
+  /**
+   * Each name whose settings were refused, with the part the refusal wrote: its entries render the
+   * fallback instrument, and the reference shows the part verbatim (design D2, D3).
+   */
+  refusals: Map<string, string>;
   /** Every namespace a placed instrument names that has not registered. */
   pendingNamespaces: PendingNamespace[];
   /**
@@ -664,7 +749,7 @@ function readInstruments(
     const outcome = settingsFor(declaration, name, value, source, check);
     if ("refuses" in outcome) {
       if (outcome.refuses.channel === "document") throw new RejectedConfiguration(outcome.refuses.part);
-      reading.refused.add(normalized);
+      reading.refusals.set(normalized, outcome.refuses.part);
       reading.faults.push({ scope: normalized, kind: outcome.refuses.kind, part: outcome.refuses.part });
       continue;
     }
@@ -685,12 +770,27 @@ function readInstruments(
   return { configured };
 }
 
-function defaultRow(bind: BindInstrument, fallback: InstrumentDeclaration): Row {
-  return { distribution: DISTRIBUTIONS[0], cells: blankCells(DEFAULT_CELLS, bind, fallback) };
+/**
+ * The row a read shows when the file places none: ten `blank` placements whose spelling comes from the
+ * one rule that reverses `normalizeName`, so no literal `blank` is written here (design D2, D14).
+ */
+function defaultRow(bind: BindInstrument, source: ConfigurationSource): PlacedRow {
+  const written = writtenName(source.fallback.name);
+  const cells: Cell<DrawnInstrument>[] = [];
+  const placements: Placement[] = [];
+  for (let position = 1; position <= DEFAULT_CELLS; position++) {
+    const holder: { current: DrawnInstrument } = { current: bind(source.fallback) };
+    cells.push({ holder, align: ALIGNMENTS[0] });
+    placements.push({ row: 1, position, written, full: source.fallback.name, holder, align: ALIGNMENTS[0] });
+  }
+  return { row: { distribution: DISTRIBUTIONS[0], cells }, placements };
 }
 
-function blankCells(count: number, bind: BindInstrument, fallback: InstrumentDeclaration): Cell[] {
-  return Array.from({ length: count }, () => ({ holder: { current: bind(fallback) }, align: ALIGNMENTS[0] }));
+/** One read's rows and placements together, built from the one list of placed rows (design D2). */
+function assembled(
+  placed: readonly PlacedRow[],
+): { rows: Row<DrawnInstrument>[]; placements: readonly Placement[] } {
+  return { rows: placed.map(one => one.row), placements: placed.flatMap(one => one.placements) };
 }
 
 /**
@@ -701,7 +801,7 @@ function blankCells(count: number, bind: BindInstrument, fallback: InstrumentDec
  */
 function normalizeRow(
   raw: unknown, index: number, reading: Reading, bind: BindInstrument, source: ConfigurationSource,
-): Row {
+): PlacedRow {
   const place = `row ${index + 1}:`;
   if (!Array.isArray(raw)) {
     throw new RejectedConfiguration(`${place} is not a list; a row is a list of instruments, as ${ROWS_FORM}`);
@@ -710,7 +810,8 @@ function normalizeRow(
     throw new RejectedConfiguration(`${place} is empty; a row lists the instruments it renders`);
   }
 
-  const cells: Cell[] = [];
+  const cells: Cell<DrawnInstrument>[] = [];
+  const placements: Placement[] = [];
   for (const [position, entry] of raw.entries()) {
     const at = `row ${index + 1}, instrument ${position + 1}:`;
     // The entry is an object: not an array, not null, not a primitive.
@@ -742,7 +843,7 @@ function normalizeRow(
     // A provided instrument whose settings were refused renders the fallback: the instrument
     // exists, its settings do not, and the one warning already named it (design 13). One held on an
     // unregistered namespace renders it too, until the join swaps the holder (design D12).
-    const refused = reading.refused.has(normalized);
+    const refused = reading.refusals.has(normalized);
     const held = reading.waits.has(normalized);
     const declaration = refused ? undefined : definition ?? source.resolve(normalized);
     // One typo does not take down the statusline: the cell renders the fallback and the warning
@@ -760,15 +861,17 @@ function normalizeRow(
       for (const key of reading.waits.get(normalized) ?? []) {
         if (key === normalized) continue;
         if (!reading.pendingNamespaces.some(one => one.written === instrumentValue && one.extension === key)) {
-          reading.pendingNamespaces.push({ written: instrumentValue, extension: key });
+          reading.pendingNamespaces.push({ written: instrumentValue, normalized, extension: key });
         }
       }
     }
     // The ceiling truncates last: the first MAX_CELLS entries render, and the guard rather than a
-    // break keeps every entry past it validated and checked for unknowns.
+    // break keeps every entry past it validated and checked for unknowns. A placement past the
+    // ceiling is still listed, with no holder, because the footer draws nothing there (design D2).
+    let holder: { current: DrawnInstrument } | undefined;
     if (cells.length < MAX_CELLS) {
       const resolved = declaration !== undefined && !held ? declaration : source.fallback;
-      const holder = { current: bind(resolved) };
+      holder = { current: bind(resolved) };
       cells.push({ holder, align });
       // An entry naming an instrument that is held joins its watch: when the key arrives, this
       // read's bind fills the holder (design D9, D12).
@@ -778,8 +881,11 @@ function normalizeRow(
         else recorded.push(holder);
       }
     }
+    placements.push({
+      row: index + 1, position: position + 1, written: instrumentValue, full: normalized, holder, align,
+    });
   }
-  return { distribution: DISTRIBUTIONS[0], cells };
+  return { row: { distribution: DISTRIBUTIONS[0], cells }, placements };
 }
 
 /**
@@ -804,10 +910,15 @@ function readLocale(value: unknown): string {
 
 /** A document's rows, the empty lines its footer renders between them, and the notice's gate. */
 interface NormalizedDocument {
-  rows: Row[];
+  /** Each row as read, with its placements, for `assembled` to split into the read's two lists (D2). */
+  placed: readonly PlacedRow[];
   rowGap: number;
   namesNotice: boolean;
   pendingNamespaces: readonly PendingNamespace[];
+  /** Whether the document itself places rows, which `FileState` records beside its kind (D2). */
+  rowsPlaced: boolean;
+  /** The tag the document named, canonicalized, which the read answers beside its rows (D6). */
+  locale: string | undefined;
 }
 
 /** Normalize the document: a retired top-level key refuses it; otherwise its rows come from `rows`, or the default row when it declares none. */
@@ -875,8 +986,8 @@ function normalizeDocument(
       ? bound
       : containProvided(bound, bound.namespaces, fault => source.report(fault));
   };
-  const rows = rawRows.length === 0
-    ? [defaultRow(bind, source.fallback)]
+  const placed = rawRows.length === 0
+    ? [defaultRow(bind, source)]
     : rawRows.map((raw, index) => normalizeRow(raw, index, reading, bind, source));
   // The placed formats decide it, the default row's included, and a held instrument counts only
   // when the join binds it: an instrument no row places never opens the notice path (design D10).
@@ -900,6 +1011,9 @@ function normalizeDocument(
       // A fault found at the join refuses that instrument alone and reaches the ledger: the document
       // it belongs to is already installed, so there is nothing left to reject (design D12).
       if ("refuses" in outcome) {
+        // The part is kept under the full name as well as reported, so the reference shows the words
+        // the warning does (design D2, D3).
+        reading.refusals.set(name, outcome.refuses.part);
         source.report({ scope: name, kind: outcome.refuses.kind, part: outcome.refuses.part });
         return;
       }
@@ -914,7 +1028,7 @@ function normalizeDocument(
             source.watchExtension(namespace, release(namespace));
           }
           if (!reading.pendingNamespaces.some(one => one.written === written && one.extension === namespace)) {
-            reading.pendingNamespaces.push({ written, extension: namespace });
+            reading.pendingNamespaces.push({ written, normalized: name, extension: namespace });
           }
         }
         return;
@@ -941,7 +1055,9 @@ function normalizeDocument(
       else source.watchExtension(key, release(key));
     }
   }
-  return { rows, rowGap, namesNotice, pendingNamespaces: reading.pendingNamespaces };
+  return {
+    placed, rowGap, namesNotice, pendingNamespaces: reading.pendingNamespaces, rowsPlaced: rawRows.length > 0, locale,
+  };
 }
 
 /**
@@ -954,11 +1070,25 @@ export function acceptedWarning(
   unknownNames: readonly UnknownName[],
   pendingNamespaces: readonly PendingNamespace[],
 ): string | undefined {
-  const parts = unknownNames.map((unknown) => `row ${unknown.row}: ${JSON.stringify(unknown.written)} is not a known instrument`);
-  for (const pending of pendingNamespaces) {
-    parts.push(`${JSON.stringify(pending.written)} names ${pending.extension}, which has not registered`);
-  }
+  // Each part's words come from the rule's own sentences, so the warning and the reference cannot
+  // spell one outcome two ways; the row prefix is this composer's alone (design D3).
+  const parts = unknownNames.map((unknown) => `row ${unknown.row}: ${unknownSentence(unknown.written)}`);
+  for (const pending of pendingNamespaces) parts.push(pendingSentence(pending.written, pending.extension));
   return parts.length === 0 ? undefined : `pi-jefferson: ${path} ${parts.join("; ")}`;
+}
+
+/**
+ * What a file's own state has to say for itself, or `undefined` when it has nothing to say. The
+ * unreadable and rejected states speak here, in the words the read has always written; an accepted
+ * file's warning is `acceptedWarning`'s, so this answers nothing for it (design D2).
+ */
+export function fileStateWarning(path: string, file: FileState): string | undefined {
+  switch (file.kind) {
+    case "none":
+    case "accepted": return undefined;
+    case "unreadable": return `pi-jefferson: ${path} ${UNREADABLE}; rendering the default row`;
+    case "rejected": return `pi-jefferson: ${path} was rejected (${file.reason}); rendering the default row`;
+  }
 }
 
 /** The two documents the extension reads: the agent's own, and a trusted project's copy. */
@@ -984,13 +1114,16 @@ export function readConfiguration(source: ConfigurationSource): Configuration {
     source.projectTrusted && existsSync(source.projectPath) ? source.projectPath : source.agentPath;
   if (!existsSync(path)) {
     return {
-      rows: [defaultRow(bind, source.fallback)],
+      ...assembled([defaultRow(bind, source)]),
+      refusals: new Map(),
+      definitions: [],
       rowGap: DEFAULT_ROW_GAP,
       namesNotice: false,
       path,
+      file: { kind: "none" },
       unknownNames: [],
       pendingNamespaces: [],
-      warning: undefined,
+      locale: undefined,
     };
   }
 
@@ -999,36 +1132,52 @@ export function readConfiguration(source: ConfigurationSource): Configuration {
     document = JSON.parse(readFileSync(path, "utf8"));
   } catch {
     return {
-      rows: [defaultRow(bind, source.fallback)],
+      ...assembled([defaultRow(bind, source)]),
+      refusals: new Map(),
+      definitions: [],
       rowGap: DEFAULT_ROW_GAP,
       namesNotice: false,
       path,
+      file: { kind: "unreadable" },
       unknownNames: [],
       pendingNamespaces: [],
-      warning: `pi-jefferson: ${path} could not be read or parsed; rendering the default row`,
+      locale: undefined,
     };
   }
 
   try {
     const reading: Reading = {
       unknownNames: [], holders: new Map(), held: new Map(), waits: new Map(), writings: new Map(),
-      definitions: new Map(), refused: new Set(), pendingNamespaces: [], faults: [],
+      definitions: new Map(), refusals: new Map(), pendingNamespaces: [], faults: [],
     };
-    const { rows, rowGap, namesNotice, pendingNamespaces } = normalizeDocument(document, reading, source, check);
+    const normalized = normalizeDocument(document, reading, source, check);
     return {
-      rows, rowGap, namesNotice, path,
-      unknownNames: reading.unknownNames, pendingNamespaces, warning: undefined,
+      ...assembled(normalized.placed),
+      refusals: reading.refusals,
+      definitions: [...reading.definitions.values()].map(definition => ({
+        key: definitionKey(definition.name), name: definition.name, format: definition.defaultFormat,
+      })),
+      rowGap: normalized.rowGap,
+      namesNotice: normalized.namesNotice,
+      path,
+      file: { kind: "accepted", rows: normalized.rowsPlaced },
+      unknownNames: reading.unknownNames,
+      pendingNamespaces: normalized.pendingNamespaces,
+      locale: normalized.locale,
     };
   } catch (error) {
     if (error instanceof RejectedConfiguration) {
       return {
-        rows: [defaultRow(bind, source.fallback)],
+        ...assembled([defaultRow(bind, source)]),
+        refusals: new Map(),
+        definitions: [],
         rowGap: DEFAULT_ROW_GAP,
         namesNotice: false,
         path,
+        file: { kind: "rejected", reason: error.message },
         unknownNames: [],
         pendingNamespaces: [],
-        warning: `pi-jefferson: ${path} was rejected (${error.message}); rendering the default row`,
+        locale: undefined,
       };
     }
     throw error;

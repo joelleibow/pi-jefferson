@@ -13,7 +13,7 @@ import { test } from "node:test";
 import type { ExtensionUIContext, ReadonlyFooterDataProvider, Theme } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 
-import { readConfiguration } from "../extensions/jefferson/configuration.ts";
+import { fileStateWarning, readConfiguration } from "../extensions/jefferson/configuration.ts";
 import {
   createSessionDataStore, type Readings,
 } from "../extensions/jefferson/data/session-data-store.ts";
@@ -48,7 +48,7 @@ function installed(options: { document: unknown; contextUsage?: Readings["contex
   });
   // The store exists before the read, so the instants a render collects reach it (design D11).
   const configuration = readConfiguration({ ...source, expireAt: instant => store.expireAt(instant) });
-  assert.equal(configuration.warning, undefined, "the document is accepted");
+  assert.equal(fileStateWarning(configuration.path, configuration.file), undefined, "the document is accepted");
 
   let footer: { render(width: number): string[] } | undefined;
   const ui = {

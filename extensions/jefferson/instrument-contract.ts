@@ -32,9 +32,17 @@ export type ComposedSet<R> = {
 /**
  * One variable, over the readings its functions receive: its text, the named forms of it, the number
  * a bar draws and a number modifier formats, and the colour it owns. A composed variable carries none
- * of those, so the two halves are exclusive (design D3, D4).
+ * of those, so the two halves are exclusive (design D3, D4). Both messages a reference lists a
+ * variable under — its heading and its one-line meaning — are optional and belong to either half
+ * (owner-rulings.md R8).
  */
-export type ContractVariable<R> = { foreground?: (value: string) => string | undefined } & (
+export type ContractVariable<R> = {
+  foreground?: (value: string) => string | undefined;
+  /** The heading the reference lists this variable under, absent when it lists it under none. */
+  group?: string;
+  /** One line saying what this variable shows, absent when the extension says nothing. */
+  meaning?: string;
+} & (
   | {
     text: (readings: R) => string | undefined;
     forms?: Readonly<Record<string, (readings: R) => string | undefined>>;

@@ -23,9 +23,9 @@ import { configurationSource } from "./configuration-source.ts";
 import { fakeTheme } from "./fake-theme.ts";
 import { createRegistrationListener } from "../extensions/jefferson/registration-listener.ts";
 import {
-  createRegistry, isProvidedName, normalizeName,
+  createRegistry, isProvidedName, normalizeName, sourceLabel,
 } from "../extensions/jefferson/registration.ts";
-import { readConfiguration } from "../extensions/jefferson/configuration.ts";
+import { fileStateWarning, readConfiguration } from "../extensions/jefferson/configuration.ts";
 import {
   DEFAULT_CELL_TEXT, type FOUNDATIONAL_OPTIONS, type OFFERED_OPTIONS,
 } from "../extensions/jefferson/components/instruments/instrument.ts";
@@ -861,7 +861,7 @@ test("A5 warning is undefined for an accepted document naming an unknown instrum
     theme: fakeTheme(),
   });
   const result = readConfiguration(source);
-  assert.equal(result.warning, undefined, "an accepted document's unknown names travel as data");
+  assert.equal(fileStateWarning(result.path, result.file), undefined, "an accepted document's unknown names travel as data");
   assert.deepEqual(result.unknownNames.map(unknown => unknown.written), ["nope"]);
 });
 
@@ -3422,7 +3422,8 @@ test("A form name a format cannot spell", async () => {
 
 test("A member Jefferson cannot use", async () => {
   // A variable's members are functions, and a declaration's default format is a string: the first
-  // fault refuses the registration whole (design D4, D13).
+  // fault refuses the registration whole (design D4, D13). The two message keys are strings, and a
+  // wrong-typed one refuses the registration as every other member does (R8; design D9).
   const members: Array<[label: string, variable: unknown, part: string]> = [
     ["a text that is a string", { text: "x" }, "taiknr's variable saved carries text Jefferson cannot use"],
     ["a number that is a string", { text: () => "x", number: "50" },
@@ -3431,10 +3432,22 @@ test("A member Jefferson cannot use", async () => {
       "taiknr's variable saved carries foreground Jefferson cannot use"],
     ["forms that is not a map of functions", { text: () => "x", forms: { short: 5 } },
       "taiknr's variable saved carries forms Jefferson cannot use"],
+    ["a group that is a number", { text: () => "x", group: 42 },
+      "taiknr's variable saved carries group Jefferson cannot use"],
+    ["a group that is null", { text: () => "x", group: null },
+      "taiknr's variable saved carries group Jefferson cannot use"],
+    ["a meaning that is a number", { text: () => "x", meaning: 42 },
+      "taiknr's variable saved carries meaning Jefferson cannot use"],
   ];
   for (const [label, variable, part] of members) {
-    const { notices } = await noticesOf({ extension: "taiknr", variables: { saved: variable }, instruments: [] });
+    const { notices, registry } = await noticesOf({
+      extension: "taiknr",
+      variables: { saved: variable },
+      instruments: [{ name: "savings", defaultFormat: "$taiknr.saved" }],
+    });
     assert.deepEqual(notices, [`pi-jefferson: ${part}`], label);
+    assert.equal(registry.hasRegistration("taiknr"), false, `${label}: the registration is refused whole`);
+    assert.equal(registry.instrument("taiknr.savings"), undefined, `${label}: so its instrument never registers`);
   }
   // A declaration whose default format is not a string keeps the sentence it has always had.
   const { notices } = await noticesOf({
@@ -4273,4 +4286,65 @@ test("J7 a second composed variable across the two states is refused alone, afte
   assert.deepEqual(session.notified, [{
     message: 'pi-jefferson: instrument "llm" names two composed variables: $taiknr.state', type: "warning",
   }]);
+});
+
+// ---- The registry's listing, name rule and label (design D14, D15) -------------------------------
+
+/** One declaration for these cases: a name and a format, with the options every test declaration takes. */
+function declared(name: string, defaultFormat = "$model"): InstrumentDeclaration {
+  return { name, defaultFormat, options: [] };
+}
+
+test("redgreen B3 instrumentExtension answers the extension that registered a declaration", () => {
+  // One store, two reads: the declaration `instrument()` answers and the extension that brought it,
+  // so the outcome rule and the listing cannot disagree about a name (design D14).
+  const registry = createRegistry();
+  registry.accept("jefferson", { model: { text: () => "m" } }, [declared("jefferson.default.model")]);
+  registry.accept("taiknr", { saved: { text: () => "s" } }, [declared("taiknr.savings", "$taiknr.saved")]);
+  assert.equal(registry.instrumentExtension("taiknr.savings"), "taiknr");
+  assert.equal(registry.instrumentExtension("jefferson.default.model"), "jefferson");
+  assert.equal(registry.instrumentExtension("taiknr.unknown"), undefined, "an unknown name answers nothing");
+  registry.clearProvided();
+  assert.equal(registry.instrumentExtension("taiknr.savings"), undefined, "a cleared provider's name goes with its entry");
+  assert.equal(registry.instrumentExtension("jefferson.default.model"), "jefferson", "and Jefferson's own stay");
+});
+
+test("redgreen B1 instrumentSets answers Jefferson's set first, each extension's after it, in one order", () => {
+  // The listing a row's spelling comes from: one set per extension that registered a declaration, no
+  // set for one that registered none, and every spelling the reverse of the name it means (D14).
+  const registry = createRegistry();
+  registry.accept("jefferson", SHIPPED.variables, SHIPPED.instruments);
+  registry.accept("taiknr", { saved: { text: () => "s" } }, [declared("taiknr.savings", "$taiknr.saved")]);
+  registry.accept("quiet", {}, []);
+  registry.accept("varsonly", { x: { text: () => "x" } }, []);
+  const sets = registry.instrumentSets();
+  assert.deepEqual(sets.map(set => set.extension), ["jefferson", "taiknr"], "no set for an extension with no declaration");
+  assert.equal(sets[0]?.instruments.length, SHIPPED.instruments.length);
+  for (const set of sets) {
+    for (const one of set.instruments) {
+      assert.equal(normalizeName(one.spelling), one.declaration.name, `${one.spelling} means ${one.declaration.name}`);
+    }
+  }
+  // A bare shipped name and a provided dotted name both round-trip through `normalizeName`.
+  assert.equal(sets[0]?.instruments[0]?.spelling, "blank", "a shipped instrument is listed by its bare name");
+  assert.equal(sets[1]?.instruments[0]?.spelling, "taiknr.savings", "a provided one by its own name");
+});
+
+test("redgreen B2 the listing's order is each extension's first registration, not its first instrument", () => {
+  // `variableSets()` and the listing tell "registration order" one way: an extension that registers
+  // variables alone, a second that registers an instrument, then the first again (design D14).
+  const registry = createRegistry();
+  registry.accept("jefferson", SHIPPED.variables, SHIPPED.instruments);
+  registry.accept("first", { saved: { text: () => "s" } }, []);
+  registry.accept("second", {}, [declared("second.one")]);
+  registry.accept("first", { saved: { text: () => "s" } }, [declared("first.one")]);
+  assert.deepEqual(registry.instrumentSets().map(set => set.extension), ["jefferson", "first", "second"]);
+  assert.deepEqual(registry.instrumentSets()[1]?.instruments.map(one => one.spelling), ["first.one"],
+    "the late declaration joins its extension's own set");
+});
+
+test("redgreen B4 sourceLabel answers Jefferson for Jefferson's own extension, and the name otherwise", () => {
+  // One home for the tab label both the Variables and the Instruments builder call (design D15).
+  assert.equal(sourceLabel("jefferson"), "Jefferson");
+  assert.equal(sourceLabel("taiknr"), "taiknr");
 });

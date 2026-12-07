@@ -5,8 +5,8 @@ import type { Theme, ThemeStyle } from "@earendil-works/pi-coding-agent";
 import { parseColor, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 
 import {
-  foregroundCheck, inspectFormats, parseFormat, parsePlain, providerNameFault, resolveFormat, resolvePlain, stateFormats,
-  validateStyle, type FormatSegment,
+  foregroundCheck, inspectFormats, listedModifiers, parseFormat, parsePlain, providerNameFault, resolveFormat,
+  resolvePlain, stateFormats, validateStyle, type FormatSegment,
 } from "../extensions/jefferson/format.ts";
 import type { InstrumentDeclaration } from "../extensions/jefferson/components/instruments/instrument.ts";
 import type { InternalVariable, VariableLookup } from "../extensions/jefferson/components/variables/variable.ts";
@@ -37,6 +37,13 @@ const seed: Readings = {
 };
 
 const fgCheck = foregroundCheck(fakeTheme());
+
+/**
+ * One modifier's meaning, read from the table's own projection: the parse expectations below carry
+ * the meaning a segment holds without restating its words, so rewording one leaves them green while
+ * a segment that lost its entry's meaning still fails them (design D3).
+ */
+const meaningOf = (name: string): string | undefined => listedModifiers().find(one => one.name === name)?.meaning;
 
 /** The set every case parses against: Jefferson's own, as the extension registers it. */
 const set = lookupWith();
@@ -198,7 +205,8 @@ test("a format with nothing but whitespace has no segments", () => {
 
 test("a literal the trim empties is dropped and the trim goes on to the next segment", () => {
   for (const format of ["  hello|dim", "hello|dim  "]) {
-    assert.deepEqual(parsed(format), [{ kind: "literal", text: "hello", modifiers: [{ style: "dim" }] }], JSON.stringify(format));
+    assert.deepEqual(parsed(format),
+      [{ kind: "literal", text: "hello", modifiers: [{ style: "dim", meaning: meaningOf("dim") }] }], JSON.stringify(format));
   }
 });
 
@@ -429,7 +437,8 @@ test("a form named like a colour wins directly after its variable", () => {
 
 test("that name after another modifier is the colour, not the form", () => {
   const segments = parsed("$price|bold|accent", priceLookup);
-  assert.deepEqual(segments, [{ kind: "variable", name: "price", modifiers: [{ style: "bold" }], colour: "accent" }]);
+  assert.deepEqual(segments,
+    [{ kind: "variable", name: "price", modifiers: [{ style: "bold", meaning: meaningOf("bold") }], colour: "accent" }]);
   const theme = fakeTheme();
   assert.equal(resolveFormat(priceLookup, segments, {}, seed, 80, theme, { labelCount: 0 }).text, theme.style("4.10", { bold: true, fg: "accent" }));
 });
@@ -468,7 +477,7 @@ test("two colours on one piece apply in the order written, so the later wins", (
 test("dim keeps its meaning where the theme carries a dim colour too", () => {
   const theme = fakeTheme({ dim: "\x1b[38;5;3m" });
   assert.deepEqual(parseFormat(set, "$model|dim", foregroundCheck(theme)).segments,
-    [{ kind: "variable", name: "model", modifiers: [{ style: "dim" }] }]);
+    [{ kind: "variable", name: "model", modifiers: [{ style: "dim", meaning: meaningOf("dim") }] }]);
   assert.equal(rendered("model", "$model|dim", { theme }), theme.style("claude-opus-4", { dim: true }));
 });
 
@@ -1572,4 +1581,50 @@ test("K2 the state at two widths", () => {
   const at = (width: number): string => stripTerminalSequences(bound.render(seed, width, fakeTheme())).trimEnd();
   assert.equal(at(0), at(200));
   assert.equal(at(0), "Recall: on call");
+});
+
+// ---- The modifier table's projection: one list of names, kinds and meanings (design D3) ---------
+
+test("redgreen M5 listedModifiers answers the table's twenty entries, in table order, with their kinds and meanings", () => {
+  // The reference's Modifiers section groups these, so the projection is the table's own order and
+  // its own words: the oracle below is design D3's table written out, not read back from the code, so
+  // a modifier added to the table appears in the section with no second list to keep in step.
+  const oracle: ReadonlyArray<readonly [string, string, string]> = [
+    ["bold", "attribute", "Adds the bold text attribute"],
+    ["dim", "attribute", "Adds the dim (faint) attribute"],
+    ["italic", "attribute", "Adds the italic text attribute"],
+    ["underline", "attribute", "Adds the underline attribute"],
+    ["inverse", "attribute", "Swaps foreground and background"],
+    ["strikethrough", "attribute", "Adds the strikethrough attribute"],
+    ["capitalize", "string", "Upper-cases the first character only"],
+    ["upper", "string", "Upper-cases the whole value"],
+    ["lower", "string", "Lower-cases the whole value"],
+    ["group", "number", "Adds locale separators to a number"],
+    ["compact", "number", "Short compact form of a number"],
+    ["long", "number", "Long word form of a number"],
+    ["currency", "number", "Formats US dollars in the locale"],
+    ["percent", "number", "Formats a 0–100 number as %"],
+    ["bytes", "number", "Formats bytes on a base-1000 scale"],
+    ["duration", "number", "Formats seconds into d, h, m, s"],
+    ["round", "number", "Rounds a number to nearest whole"],
+    ["decimal", "number", "Fixes a number to two decimals"],
+    ["sign", "number", "Shows + or - on a non-zero number"],
+    ["accounting", "number", "Locale accounting form on a number"],
+  ];
+  const listed = listedModifiers();
+  assert.deepEqual(listed.map(one => [one.name, one.kind, one.meaning]), oracle,
+    "the table's twenty entries, in its own order, with their kinds and meanings");
+  // A projection, not the table: an entry carries the three facts a reference line draws and none of
+  // the payload a parse applies, so no `mutate`, `fills` or `style` reaches a reader.
+  for (const one of listed) assert.deepEqual(Object.keys(one).sort(), ["kind", "meaning", "name"], one.name);
+  // Every meaning is one line a column can draw: non-empty, and inside the width the design caps.
+  for (const one of listed) {
+    assert.notEqual(one.meaning.trim(), "", `${one.name} carries a meaning`);
+    assert.ok(visibleWidth(one.meaning) <= 40, `${one.name}'s meaning is ${visibleWidth(one.meaning)} columns`);
+  }
+  // A fresh projection each call, so a reader that sorts or splices what it was handed cannot change
+  // what the next frame reads.
+  const first = listedModifiers() as unknown as Array<{ name: string }>;
+  first.push({ name: "invented" });
+  assert.deepEqual(listedModifiers().map(one => one.name), oracle.map(([name]) => name));
 });

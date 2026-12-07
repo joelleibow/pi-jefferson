@@ -13,7 +13,9 @@ This page uses two words for two different things.
 
 A variable is written `$<extension>.<name>`: your extension's name, a dot, and the variable's own name. **A bare name is Jefferson's**, so your default formats spell your variables in full — `$taiknr.saved`, never `$saved` — and so does a user's format.
 
-A user lists your variables, and the text each one shows now, with `/jefferson`: a table headed with your extension's name, as `$taiknr`, and one line per variable. An extension that registered no variables prints no table.
+A user reads your variables, your instruments and how the footer puts them together with `/jefferson`. The reference opens over the transcript on **Variables** (`v`), where every extension that published a variable gets a tab labelled with its registered name — `taiknr`, not `$taiknr`. That tab opens with one sentence saying how your names are written, then lists one line per variable: the name in full, the text it shows now, the number behind it, and the meaning you gave it. An extension that published no variable gets no tab there.
+
+Pressing `i` switches to **Instruments**, where every extension that registered at least one instrument gets a tab under its registered name (listing `<extension>.<name>` as placed in a row, whether and where it sits in your footer, its `defaultLabel` and its `defaultFormat`, with no opening sentence); an extension that registered variables only gets no tab there. Pressing `r` switches to **Rows**, one page showing your live footer picture row by row (rendered with its own styling, contained per extension like the footer's render without arming timers) and pointing from the picked instrument to a detail card with its origin (`<extension> provides it`, or why it renders `blank` when settings were refused or a referenced namespace is pending), its row and side, why it is not drawn past a row's tenth or when squeezed, and its format in force, with the configuration file state beneath the card. Pressing `m` switches to **Modifiers**, one page listing Jefferson's format modifiers, the running theme's foreground colours and visuals with live examples over Jefferson's own variables (never a provider's). `v`, `i`, `r` and `m` switch sections, `j`, `k` and the arrows move, `enter` or `c` copies the name you are on, `tab` and `shift+tab` switch source in Variables and Instruments, and `esc` closes.
 
 ## The contract
 
@@ -179,8 +181,10 @@ A text variable's members:
 | `forms` | Optional. Named renderings of the same datum, keyed by the name a user writes after `\|` ([`forms`](#forms)). |
 | `number` | Optional. The variable's reading as a number, which a `$bar(name)` draws and a number modifier formats ([`number`](#number)). |
 | `foreground` | Optional. The name of a theme colour token, chosen from the variable's text ([`foreground`](#foreground)). |
+| `group` | Optional. The heading `/jefferson` lists the variable under ([`group` and `meaning`](#group-and-meaning)). |
+| `meaning` | Optional. One line saying what the variable shows ([`group` and `meaning`](#group-and-meaning)). |
 
-A composed variable carries `composed` instead of `text`, and neither `forms` nor `number`; `foreground` may sit on either kind ([`composed`](#composed)).
+A composed variable carries `composed` instead of `text`, and neither `forms` nor `number`; `foreground`, `group` and `meaning` may sit on either kind ([`composed`](#composed)).
 
 A function returns `undefined` when it has no value yet. A function that returns something other than text — `text`, a form, `select`, or one of a composed set's values — is a fault, and so is a `number` that returns anything but a finite number, `null` or `undefined` ([A fault costs one instrument](#a-fault-costs-one-instrument)).
 
@@ -215,7 +219,7 @@ Some of Jefferson's own variables carry a number; [Instruments](instruments.md#t
 
 A field you declare `"boolean"` does one thing more: a user may write `active` and `inactive` formats for an instrument that names its variable, and Jefferson renders one of them in place of the instrument's `format`, from the latest value you reported — `active` while it is `true`, `inactive` while it is `false`, and `format` before you report one. [Configuration](configuration.md#active-and-inactive) shows it.
 
-Nothing of your extension changes for this. Your variable keeps its own text, `/jefferson` shows that text, and the bar and a number modifier read the number as before. An instrument of yours takes the two keys only when your declaration offers them ([`options`](#options)), and either key alone is enough. An instrument answers to one flag, so it is refused, alone, when a key is written and its formats name two of your boolean variables.
+Nothing of your extension changes for this. Your variable keeps its own text, the reference's `shows` column shows that text, and the bar and a number modifier read the number as before. An instrument of yours takes the two keys only when your declaration offers them ([`options`](#options)), and either key alone is enough. An instrument answers to one flag, so it is refused, alone, when a key is written and its formats name two of your boolean variables.
 
 #### `foreground`
 
@@ -236,6 +240,16 @@ A kind's text is plain: it takes no modifier and no form ([Formats](formats.md#c
 Above, while `working` is `true` the instrument reads `taiknr: $4.12` and a bar. While it is `false` it reads `taiknr: Idle` and a bar. Before `working` has a value it shows nothing.
 
 A variable name in a kind's text must be one of that set's `values`: a shared name such as `$model`, or the variable itself, is refused.
+
+#### `group` and `meaning`
+
+Two optional strings say how `/jefferson`'s reference lists a variable. `group` is the heading it is listed under, and `meaning` is one line saying what it shows, drawn in the reference's `meaning` column. They sit on either half of a declaration, so a composed variable takes them too. Jefferson infers neither: a variable that carries no group is listed in registration order under no heading, and a variable with no meaning has a blank `meaning`.
+
+A tab whose variables are only partly grouped lists the ungrouped ones first, in registration order, and then each heading once, where its first member would have been, gathering its members in registration order.
+
+Both are drawn as one line of plain text. Jefferson turns each control character into a space and trims the whitespace from both ends, so no escape sequence reaches the terminal, and a value that is empty or only spaces counts as absent: no heading, and a blank `meaning`. A `meaning` belongs to the variable and not to a form, so a form's line has a blank `meaning`.
+
+A value that is no string refuses the registration whole, as every member of the wrong shape does, and a `null` is refused rather than read as absent: `pi-jefferson: taiknr's variable saved carries group Jefferson cannot use`. A release that does not know the two keys ignores them, and your variables register as they did.
 
 ### An instrument
 
@@ -337,7 +351,7 @@ Warnings about your registration and your updates carry no file path, because th
 | A variable's name a format cannot write | `pi-jefferson: taiknr's variable tokens.withheld cannot be written in a format` |
 | A form's name a format cannot write | `pi-jefferson: taiknr's form tokens.withheld cannot be written in a format` |
 | A variable that is not an object | `pi-jefferson: taiknr's variable saved carries a value Jefferson cannot use` |
-| A variable member of the wrong shape | `pi-jefferson: taiknr's variable saved carries text Jefferson cannot use`, with `number`, `foreground`, `forms`, `composed`, `select`, `values` or `formats` in place of `text` |
+| A variable member of the wrong shape | `pi-jefferson: taiknr's variable saved carries text Jefferson cannot use`, with `number`, `foreground`, `group`, `meaning`, `forms`, `composed`, `select`, `values` or `formats` in place of `text` |
 | A variable with both halves, or neither | `pi-jefferson: taiknr's variable state must carry exactly one of text and composed, and a composed variable carries no forms or number` |
 | A composed kind text Jefferson cannot parse | `pi-jefferson: taiknr's variable state carries a kind text "busy" Jefferson cannot parse` |
 | An instrument is not an object | `pi-jefferson: registration from "taiknr" carries an instrument that is not a declaration` |

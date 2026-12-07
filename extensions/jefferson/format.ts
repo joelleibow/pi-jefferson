@@ -29,15 +29,20 @@ export type FormatSegment =
 
 /**
  * What one format's parse answered: what it renders, every name it writes by full name, the one
- * `$bar` argument, and each namespace whose answer was pending. Every key is always present, `bar`
- * included, because a threshold's settings are layered over the top level's one level deep (design
- * D8; `thresholds.ts`'s `layerThreshold`).
+ * `$bar` argument, each namespace whose answer was pending, and the text it was handed. Every key is
+ * always present, `bar` included, because a threshold's settings are layered over the top level's one
+ * level deep (design D8; `thresholds.ts`'s `layerThreshold`).
  */
 export interface Parsed {
   readonly segments: FormatSegment[];
   readonly names: readonly string[];
   readonly bar: string | undefined;
   readonly pending: readonly string[];
+  /**
+   * The text the parse was handed, before its collapse and trim: the file's own string for the state,
+   * which Rows shows and no reading changes (design D4).
+   */
+  readonly written: string;
 }
 
 type StyleAttribute = Exclude<keyof ThemeStyle, "fg" | "bg">;
@@ -58,9 +63,9 @@ type NumberFilling = { readonly written: string } & {
 };
 
 type Modifier =
-  | { readonly style: StyleAttribute }
-  | { readonly mutate: (text: string) => string }
-  | NumberFilling;
+  | { readonly style: StyleAttribute; readonly meaning: string }
+  | { readonly mutate: (text: string) => string; readonly meaning: string }
+  | (NumberFilling & { readonly meaning: string });
 
 /**
  * The one table of every name a `|` may carry, with the slot and value each number name fills. A chain
@@ -68,29 +73,58 @@ type Modifier =
  * (design D1, D2; owner-rulings.md, R6).
  */
 const MODIFIERS: ReadonlyMap<string, Modifier> = new Map<string, Modifier>([
-  ["bold", { style: "bold" }],
-  ["dim", { style: "dim" }],
-  ["italic", { style: "italic" }],
-  ["underline", { style: "underline" }],
-  ["inverse", { style: "inverse" }],
-  ["strikethrough", { style: "strikethrough" }],
+  ["bold", { style: "bold", meaning: "Adds the bold text attribute" }],
+  ["dim", { style: "dim", meaning: "Adds the dim (faint) attribute" }],
+  ["italic", { style: "italic", meaning: "Adds the italic text attribute" }],
+  ["underline", { style: "underline", meaning: "Adds the underline attribute" }],
+  ["inverse", { style: "inverse", meaning: "Swaps foreground and background" }],
+  ["strikethrough", { style: "strikethrough", meaning: "Adds the strikethrough attribute" }],
   // lodash's `capitalize` lowercases the rest of the string; the ruling is first letter only,
   // which is `upperFirst`. Swapping these two silently breaks owner-rulings.md, 2026-11-06.
-  ["capitalize", { mutate: upperFirst }],
-  ["upper", { mutate: toUpper }],
-  ["lower", { mutate: toLower }],
-  ["group", { written: "group", fills: { slot: "grouping", value: "always" } }],
-  ["compact", { written: "compact", fills: { slot: "notation", value: "short" } }],
-  ["long", { written: "long", fills: { slot: "notation", value: "long" } }],
-  ["currency", { written: "currency", fills: { slot: "style", value: "currency" } }],
-  ["percent", { written: "percent", fills: { slot: "style", value: "percent" } }],
-  ["bytes", { written: "bytes", fills: { slot: "style", value: "bytes" } }],
-  ["duration", { written: "duration", fills: { slot: "style", value: "duration" } }],
-  ["round", { written: "round", fills: { slot: "digits", value: 0 } }],
-  ["decimal", { written: "decimal", fills: { slot: "digits", value: 2 } }],
-  ["sign", { written: "sign", fills: { slot: "plus", value: "always" } }],
-  ["accounting", { written: "accounting", fills: { slot: "accounting", value: "always" } }],
+  ["capitalize", { mutate: upperFirst, meaning: "Upper-cases the first character only" }],
+  ["upper", { mutate: toUpper, meaning: "Upper-cases the whole value" }],
+  ["lower", { mutate: toLower, meaning: "Lower-cases the whole value" }],
+  ["group", { written: "group", fills: { slot: "grouping", value: "always" }, meaning: "Adds locale separators to a number" }],
+  ["compact", { written: "compact", fills: { slot: "notation", value: "short" }, meaning: "Short compact form of a number" }],
+  ["long", { written: "long", fills: { slot: "notation", value: "long" }, meaning: "Long word form of a number" }],
+  ["currency", { written: "currency", fills: { slot: "style", value: "currency" }, meaning: "Formats US dollars in the locale" }],
+  ["percent", { written: "percent", fills: { slot: "style", value: "percent" }, meaning: "Formats a 0–100 number as %" }],
+  ["bytes", { written: "bytes", fills: { slot: "style", value: "bytes" }, meaning: "Formats bytes on a base-1000 scale" }],
+  ["duration", { written: "duration", fills: { slot: "style", value: "duration" }, meaning: "Formats seconds into d, h, m, s" }],
+  ["round", { written: "round", fills: { slot: "digits", value: 0 }, meaning: "Rounds a number to nearest whole" }],
+  ["decimal", { written: "decimal", fills: { slot: "digits", value: 2 }, meaning: "Fixes a number to two decimals" }],
+  ["sign", { written: "sign", fills: { slot: "plus", value: "always" }, meaning: "Shows + or - on a non-zero number" }],
+  ["accounting", { written: "accounting", fills: { slot: "accounting", value: "always" }, meaning: "Locale accounting form on a number" }],
 ]);
+
+/** The three kinds of modifier the table holds, in the order a reader groups them (design D3). */
+export type ModifierKind = "string" | "attribute" | "number";
+
+/** One entry of the table as a reader sees it: the name a format writes, its kind, and its meaning. */
+export interface ListedModifier {
+  readonly name: string;
+  readonly kind: ModifierKind;
+  readonly meaning: string;
+}
+
+/**
+ * Which kind one entry is, exhausted over `Modifier`: a fourth variant fails `pnpm typecheck` here
+ * until it is mapped, so a modifier added to the table cannot go ungrouped (design D3).
+ */
+function modifierKind(modifier: Modifier): ModifierKind {
+  if ("style" in modifier) return "attribute";
+  if ("mutate" in modifier) return "string";
+  if ("fills" in modifier) return "number";
+  return modifier satisfies never;
+}
+
+/**
+ * The table as a list, in table order: the one projection a reader outside this file gets, so the
+ * names, their kinds and their meanings have one home and no second list can drift from it (D3).
+ */
+export function listedModifiers(): readonly ListedModifier[] {
+  return [...MODIFIERS.entries()].map(([name, entry]) => ({ name, kind: modifierKind(entry), meaning: entry.meaning }));
+}
 
 /** What a slot is called in a refusal: the three a chain may fill twice, and every other slot's own name. */
 const SLOT_WORDS: Readonly<Partial<Record<NumberSlot, string>>> = {
@@ -183,6 +217,18 @@ export function collapse(text: string): string {
 }
 
 /**
+ * Provider or file text at the trust edge: one line, its control characters collapsed to spaces and
+ * its edges trimmed, and absent when nothing is left. Never a string a terminal would interpret
+ * (design D9). It sits beside `collapse`, the rule it applies, because the reference's builders call
+ * it and none of them may import the seam at runtime (design D15).
+ */
+export function plainText(text: string | undefined): string | undefined {
+  if (text === undefined) return undefined;
+  const collapsed = collapse(text).trim();
+  return collapsed === "" ? undefined : collapsed;
+}
+
+/**
  * A parse fault, without the instrument's name: the reader names the instrument as the document
  * wrote the key, as it already does for a style the theme refuses (design D13; RD-01).
  */
@@ -240,6 +286,9 @@ const MIN_SECONDS = 1;
  * styled at the cell (design D13, D18; ADR 0012).
  */
 export function parseFormat(lookup: VariableLookup, format: string, check: ForegroundCheck): Parsed {
+  // The written text is configuration and not a reading: it travels with the parse as the file wrote
+  // it, while the parse below reads its collapsed and trimmed form (design D4).
+  const written = format;
   // A format's outer whitespace is not text (ADR 0006); collapse first so a trailing control character becomes a space the trim removes.
   format = collapse(format).trim();
   const segments: FormatSegment[] = [];
@@ -425,7 +474,7 @@ export function parseFormat(lookup: VariableLookup, format: string, check: Foreg
     }
   }
   flush();
-  return { segments, names, bar, pending };
+  return { segments, names, bar, pending, written };
 }
 
 /**
@@ -610,6 +659,16 @@ export interface ResolvedFormat {
   readonly expiries: readonly number[];
 }
 
+/**
+ * The number a number modifier reads for one variable: a Boolean is no number, so its reading never
+ * runs, and an answer that is not a finite number is no number either. The one home of the rule, so
+ * `resolveFormat` and the reference's `Number` column cannot drift apart (design D4).
+ */
+export function numberOf(variable: InternalVariable, readings: Readings): number | undefined {
+  const reading = variable.isBoolean?.() === true ? undefined : variable.number?.(readings);
+  return reading === undefined || reading === null || !Number.isFinite(reading) ? undefined : reading;
+}
+
 export function resolveFormat(
   lookup: VariableLookup,
   segments: FormatSegment[],
@@ -670,19 +729,13 @@ export function resolveFormat(
   });
   /**
    * One variable's number, read the first time a piece whose chain writes a number modifier asks for
-   * it: a Boolean answers first and is no number, so its reading never runs, and an answer that is
-   * not a finite number is no number either (design D3, D4).
+   * it, through the one rule the reference's `Number` column also reads (design D3, D4).
    */
   const numbers = new Map<string, number | undefined>();
-  const numberOf = (name: string): number | undefined => {
+  const numberNamed = (name: string): number | undefined => {
     if (numbers.has(name)) return numbers.get(name);
     const answer = lookup(name);
-    let number: number | undefined;
-    if (answer.kind === "known") {
-      const variable = answer.variable;
-      const reading = variable.isBoolean?.() === true ? undefined : variable.number?.(readings);
-      number = reading === undefined || reading === null || !Number.isFinite(reading) ? undefined : reading;
-    }
+    const number = answer.kind === "known" ? numberOf(answer.variable, readings) : undefined;
     numbers.set(name, number);
     return number;
   };
@@ -695,7 +748,7 @@ export function resolveFormat(
     if (segment.kind === "bar" || hidden(index)) return "";
     const spec = numberSpec(segment.modifiers);
     // Literal text carries no number, so a number modifier on it changes nothing (owner-rulings R3).
-    const number = spec === undefined || segment.kind === "literal" ? undefined : numberOf(segment.name);
+    const number = spec === undefined || segment.kind === "literal" ? undefined : numberNamed(segment.name);
     const base = spec === undefined || number === undefined ? arrived[index]! : formatNumber(spec, number, options.locale);
     return segment.modifiers.reduce((piece, modifier) => "mutate" in modifier ? modifier.mutate(piece) : piece, base);
   });

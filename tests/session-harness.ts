@@ -13,16 +13,46 @@ import {
   CONFIG_DIR_NAME, createEventBus, type ContextUsage, type EventBus, type ReadonlyFooterDataProvider,
   type SessionEntry, type Theme,
 } from "@earendil-works/pi-coding-agent";
-import type { TUI } from "@earendil-works/pi-tui";
+import type { Component, OverlayOptions, Terminal, TUI } from "@earendil-works/pi-tui";
 
 import { DEFAULT_CELLS } from "../extensions/jefferson/configuration.ts";
 import jefferson from "../extensions/jefferson.ts";
-import { fakeTheme } from "./fake-theme.ts";
+import { fakeTheme, themeFor } from "./fake-theme.ts";
+
+/**
+ * The fake UI's terminal and repaint request: the real `TUI` is assignable to it, so a rename of
+ * `requestRender`, `rows` or `columns` in the host fails `pnpm typecheck` instead of the fake
+ * quietly drifting from the host it stands in for (design D13).
+ */
+export type FakeTui = Pick<TUI, "requestRender"> & { terminal: Pick<Terminal, "rows" | "columns"> };
+
+/** The component a custom screen hands back: a key test drives its `handleInput` directly. */
+type FakeView = Component & { handleInput(data: string): void; dispose?(): void };
+
+/** One `ctx.ui.custom` call: what it was handed, and the component it drew. */
+export type FakeCustom = (
+  factory: (tui: FakeTui, theme: Theme, keybindings: unknown, done: (result: unknown) => void) => FakeView,
+  options?: { overlay?: boolean; overlayOptions?: OverlayOptions },
+) => Promise<unknown>;
+
+/** The command's context: the session's own mode, its notifications, and its custom screens. */
+export interface CommandContext {
+  mode: string;
+  ui: { notify(message: string, type?: string): void; custom: FakeCustom };
+}
+
+/** One custom screen the command opened: its options, its component, and whether it has closed. */
+export interface FakeOverlay {
+  options: { overlay?: boolean; overlayOptions?: OverlayOptions } | undefined;
+  component: FakeView | undefined;
+  closed(): boolean;
+  result: Promise<unknown>;
+}
 
 export interface CommandDef {
   description: string;
   /** `notify` takes the level it is shown at, as pi's own `ctx.ui.notify` does. */
-  handler: (args: string, ctx: { ui: { notify(message: string, type?: string): void } }) => Promise<void>;
+  handler: (args: string, ctx: CommandContext) => Promise<void>;
 }
 
 export type Handler = (event: unknown, ctx: unknown) => unknown;
@@ -44,6 +74,12 @@ export interface FakeFooter {
 export interface FakeSession {
   notified: Array<{ message: string; type: string | undefined }>;
   footers: FakeFooter[];
+  /** Every custom screen the command opened, in the order it opened them. */
+  overlays: FakeOverlay[];
+  /** The fake terminal the footer and the overlay share; a test sets it before rendering. */
+  terminal: { rows: number; columns: number };
+  /** Run the registered `jefferson` handler as the host would, with this session's own mode. */
+  command(args?: string): Promise<void>;
   repaints: () => number;
   subscriptions: Subscription[];
   host: {
@@ -69,6 +105,10 @@ export interface SessionOptions {
   thinkingLevel?: string;
   contextUsage?: ContextUsage;
   entries?: SessionEntry[];
+  /** The fake terminal's size; 24 by 120 when a test sets none. */
+  terminal?: { rows: number; columns: number };
+  /** Present when a test wants `ui.custom` to reject: the factory is never called. */
+  overlayRejects?: { reason: unknown };
   /**
    * Runs after the `session_start` handler returns and before `resources_discover` fires, with the
    * session `start()` is building — the same object it resolves to — and the harness's bus.
@@ -122,10 +162,43 @@ export function harness(options: { beforeFactory?(events: EventBus): void } = {}
       const cwd = sessionOptions.cwd ?? mkdtempSync(join(tmpdir(), "jefferson-cwd-"));
       const notified: Array<{ message: string; type: string | undefined }> = [];
       const footers: FakeFooter[] = [];
+      const overlays: FakeOverlay[] = [];
+      const terminal = sessionOptions.terminal ?? { rows: 24, columns: 120 };
       let repaints = 0;
+      // One fake terminal and one repaint request per session: the footer's factory and an
+      // overlay's are handed the same pair, so a push redraws both (design D13; council ruling 12).
+      const tui: FakeTui = { requestRender: () => void (repaints += 1), terminal };
+      const notify = (message: string, type?: string): void => void notified.push({ message, type });
+      const custom: FakeCustom = (factory, options) => {
+        if (sessionOptions.overlayRejects !== undefined) return Promise.reject(sessionOptions.overlayRejects.reason);
+        let closed = false;
+        let settle: (result: unknown) => void = () => {};
+        const result = new Promise<unknown>(resolve => {
+          settle = resolve;
+        });
+        const overlay: FakeOverlay = { options, component: undefined, closed: () => closed, result };
+        overlays.push(overlay);
+        // pi's own `done` acts once: it hides the overlay, resolves the promise, then disposes the
+        // component (research-chidi.md §1).
+        const done = (value: unknown): void => {
+          if (closed) return;
+          closed = true;
+          settle(value);
+          overlay.component?.dispose?.();
+        };
+        overlay.component = factory(tui, themeFor("truecolor"), undefined, done);
+        return result;
+      };
       const session: FakeSession = {
         notified,
         footers,
+        overlays,
+        terminal,
+        command: async (args = "") => {
+          const def = commands.get("jefferson");
+          assert.ok(def, "no jefferson command registered");
+          await def.handler(args, { mode: sessionOptions.mode ?? "tui", ui: { notify, custom } });
+        },
         repaints: () => repaints,
         subscriptions: [],
         host: {
@@ -157,15 +230,14 @@ export function harness(options: { beforeFactory?(events: EventBus): void } = {}
         isProjectTrusted: () => sessionOptions.trusted ?? false,
         ui: {
           theme: fakeTheme(),
-          notify: (message: string, type?: string) => void notified.push({ message, type }),
-          // `Pick<TUI, "requestRender">` rather than a local shape: a rename or removal of
-          // `requestRender` in the host then fails `pnpm typecheck` instead of the fake quietly
-          // drifting from the host it stands in for.
+          notify,
+          custom,
+          // The fake TUI is typed against the host: a rename or removal of `requestRender`, `rows`
+          // or `columns` fails `pnpm typecheck` instead of the fake quietly drifting from it.
           setFooter: (
-            factory: (tui: Pick<TUI, "requestRender">, theme: Theme, footerData: ReadonlyFooterDataProvider) => FakeFooter,
+            factory: (tui: FakeTui, theme: Theme, footerData: ReadonlyFooterDataProvider) => FakeFooter,
           ) => {
             log.push(`setFooter#${++installs}`);
-            const tui = { requestRender: () => void (repaints += 1) };
             // The host's footer-only data, faked at its boundary: the branch and the statuses.
             const footerData: ReadonlyFooterDataProvider = {
               getGitBranch: () => session.host.branch,

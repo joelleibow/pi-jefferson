@@ -80,11 +80,13 @@ A `|name` after a variable, or after plain text, modifies that text. Modifiers c
 
 Here `via` renders dim, and the provider's value is capitalized.
 
+Run `/jefferson` and press `m` for **Modifiers**, the live reference for every modifier (`String`, `Text attributes`, `Number`), the running theme's foreground `Colours`, and `Visuals`. Each modifier's one-line meaning lives there rather than restated here, alongside a live example over Jefferson's variables in your configured `locale`, and each line copies ready to paste. The tables below keep concrete multi-locale and scale examples that the single-locale overlay omits.
+
 | String modifier | Effect |
 | --- | --- |
-| `capitalize` | Upper-cases the first character and leaves the rest alone: `high` becomes `High` |
-| `upper` | Upper-cases the whole value: `high` becomes `HIGH` |
-| `lower` | Lower-cases the whole value: `HIGH` becomes `high` |
+| `capitalize` | `high` becomes `High` (leaves the rest alone: `hIGH` becomes `HIGH`) |
+| `upper` | `high` becomes `HIGH` |
+| `lower` | `HIGH` becomes `high` |
 
 Six more modifiers set pi's text attributes: `bold`, `dim`, `italic`, `underline`, `inverse` and `strikethrough`. An attribute modifier only adds: `$model|bold` renders bold even where the instrument's `style` sets `bold: false`, and nothing in a format switches an attribute off. A colour is the other kind of modifier, and it sets the foreground of the text it attaches to ([Colours](#colours)).
 
@@ -94,17 +96,17 @@ Eleven modifiers format a number rather than text, and a number modifier never f
 
 | Number modifier | Effect |
 | --- | --- |
-| `group` | The locale's separators: `$taiknr.contextTokens\|group` reads `117,986` for 117986 in en-US and `117.986` in de-DE. No other modifier writes a separator of its own. |
-| `compact` | The platform's short form: `$taiknr.contextTokens\|compact` reads `118K`, `$contextWindow\|compact` reads `1M` for a window of a million, and de-DE writes `1 Mio.`. |
-| `long` | The platform's long form: `$totalTokens\|long` reads `118 thousand` for 117986 in en-US. |
-| `currency` | The number as US dollars, in the locale's own pattern: `$cost\|currency` reads `$0.42`, and `0,42 $` in de-DE. |
-| `percent` | The number on the 0–100 scale: 43.2 reads `43.2%` and 0.5 reads `0.5%`, so a variable that already writes a percentage reads the same. |
-| `decimal` | Exactly two decimals, the zeroes written: 5 reads `5.00` and -0.0973 reads `-0.10`. It takes no argument, so `\|decimal2` is refused. |
-| `round` | The nearest whole number, a half going away from zero: 43.2 reads `43` and 0.5 reads `1`. |
-| `sign` | A plus on a positive and a minus on a negative, and nothing on zero: 5 reads `+5` and 0 reads `0`. |
-| `accounting` | The locale's own negative: -0.0973 reads `(0.10)` in en-US and `-0,10` in de-DE. It writes no currency symbol of its own, and beside `currency` it reads `($0.10)`. |
-| `duration` | The number read as seconds, split into days, hours, minutes and seconds: 66 reads `1m 6s`, 3725 `1h 2m 5s`, 66.75 `1m 6.75s` and 90000 `1d 1h`. |
-| `bytes` | The number read as a count of bytes on the base-1000 scale: 1337 reads `1.34 kB`, 1200000 `1.2 MB` and 512 `512 byte`. |
+| `group` | `$taiknr.contextTokens\|group` reads `117,986` for 117986 in en-US and `117.986` in de-DE. No other modifier writes a separator of its own. |
+| `compact` | `$taiknr.contextTokens\|compact` reads `118K` and `$contextWindow\|compact` reads `1M` for a million in en-US; de-DE writes `1 Mio.`. |
+| `long` | `$totalTokens\|long` reads `118 thousand` for 117986 in en-US. |
+| `currency` | `$cost\|currency` reads `$0.42` in en-US and `0,42 $` in de-DE. |
+| `percent` | 43.2 reads `43.2%` and 0.5 reads `0.5%`, so a variable that already writes a percentage reads the same. |
+| `decimal` | 5 reads `5.00` and -0.0973 reads `-0.10`. Takes no argument, so `\|decimal2` is refused. |
+| `round` | 43.2 reads `43` and 0.5 reads `1` (half rounds away from zero). |
+| `sign` | 5 reads `+5` and 0 reads `0` (nothing on zero). |
+| `accounting` | -0.0973 reads `(0.10)` in en-US and `-0,10` in de-DE. Writes no currency symbol of its own, and beside `currency` reads `($0.10)`. |
+| `duration` | 66 reads `1m 6s`, 3725 `1h 2m 5s`, 66.75 `1m 6.75s` and 90000 `1d 1h`. |
+| `bytes` | 1337 reads `1.34 kB`, 1200000 `1.2 MB` and 512 `512 byte`. |
 
 A number shows at most two of its decimals and drops a trailing zero, so `group` on 0.0973 reads `0.1`. Money writes both of its own decimals, a written digit count replaces the count exactly, and a notation keeps its own rounding: `decimal` writes two and `round` none, so `$cost|round|currency` reads `$0`. No number reads as `-0`, so a value that rounds to zero renders with no sign whatever modifier wrote it.
 
@@ -122,7 +124,7 @@ Numbers follow the machine's locale, which the platform resolves from the enviro
 
 A `|name` may also be a foreground colour of the theme you are running. `$model via|muted $provider|toolDiffRemoved` renders the model in `toolDiffRemoved` and the word `via` in `muted`.
 
-The names belong to pi, not to Jefferson. A colour is a name of the theme's foreground slot, spelled as pi spells it, so `|Accent` is not `|accent`. Jefferson keeps no list of the names: it asks the theme you are running, so a name is whatever that theme carries, and pi's own documentation is where it names them. A colour renders as its theme draws it, and Jefferson adds nothing. So a colour a theme draws faint looks faint here too: `|muted` does on pi's system theme.
+The names belong to pi, not to Jefferson. A colour is a name of the theme's foreground slot, spelled as pi spells it, so `|Accent` is not `|accent`. Jefferson keeps no list of the names: it asks the theme you are running, so a name is whatever that theme carries. Press `m` in `/jefferson` for **Modifiers**, where `Colours` lists the running theme's foreground names (minus modifier names such as `dim`), draws each name beside a live example in that colour, and copies `|<name>` ready to paste. A colour renders as its theme draws it, and Jefferson adds nothing. So a colour a theme draws faint looks faint here too: `|muted` does on pi's system theme.
 
 Only a foreground colour is a modifier. A background colour, such as `selectedBg`, is refused, and so is a name the theme does not have.
 
