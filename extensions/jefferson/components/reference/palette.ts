@@ -205,7 +205,7 @@ export function createPalette(theme: Theme): Palette {
         painted(PALETTE.sand, ` ${key} `, { bold: true }),
         painted(PALETTE.meaning, `${label} `, undefined),
       ])),
-    badge: key => onFill(pillBg, [painted(PALETTE.sand, ` ${key} `, { bold: true })]),
+    badge: key => onFill(pillBg, [painted(PALETTE.sand, ` ${key} `, undefined)]),
     refusal: text => theme.fg("error", text),
     bandBg,
   };

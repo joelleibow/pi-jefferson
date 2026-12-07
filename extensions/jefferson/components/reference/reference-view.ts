@@ -537,7 +537,7 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
       .map(key => palette.pill(key === open, SECTIONS[key].colour, SECTIONS[key].letter, SECTIONS[key].label))
       .join(TAB_JOIN);
 
-    /** The tagline under the art: a sand star and the words in the quieter role, italic (design D1). */
+    /** The tagline under the art: a sand star and the words in the meaning role, italic (design D1). */
     const tagline = (): string => `${spaces(HEADER_INSET)}${palette.painting("sand", POINTER)} ${
       palette.role("meaning", TAGLINE, false, { italic: true })}`;
 
@@ -880,8 +880,8 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
           ? HEADER_INSET + Math.floor(visibleWidth(label) / 2)
           : HEADER_INSET + picture.labelWidth + 2 + picked.anchor.start + Math.floor(picked.anchor.width / 2);
         const lead = spaces(Math.min(Math.max(0, column), Math.max(0, inner - HEADER_INSET - 1)));
-        rows.push(`${lead}${palette.painting(picked.cardColour, POINTER)}`);
-        rows.push(`${lead}${palette.painting(picked.cardColour, STEM)}`);
+        rows.push(`${lead}${palette.painting("pink", POINTER)}`);
+        rows.push(`${lead}${palette.painting("pink", STEM)}`);
       }
       if (card.top !== undefined) rows.push(card.top);
       rows.push(...card.fields);

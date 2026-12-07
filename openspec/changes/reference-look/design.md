@@ -293,7 +293,8 @@ ruling 11; D1's note on light-terminal contrast):
 | Rows caption / Picture border | `quieter` (italic) / `faint` | `theme.fg("muted", ...)` (italic) / `theme.fg("borderMuted", ...)` |
 | Rows `row N` active / inactive | `pink` (bold) / `quieter` | `theme.fg("text", ...)` (bold) / `theme.fg("muted", ...)` |
 | Rows picked band + underline | `selBg` + `\x1b[4m` | `theme.getBgAnsi("selectedBg")` + `\x1b[4m` |
-| Rows pointer (`✦`, `│`), card border, & card title `✦` | `cardColour` (painting hex) | Keeps painting (`cardColour`) |
+| Rows pointer (`✦`, `│`) | `pink` (the mock's `fg(C.pink, …)`, `handoff/jefferson-mock.ts.txt:375-376`) | Keeps painting (`pink`) |
+| Rows card border & card title `✦` | `cardColour` (painting hex) | Keeps painting (`cardColour`) |
 | Rows card title name | `cardColour` (bold) | `theme.fg("text", ...)` (bold) |
 | Rows card keys / `where` / `draws` | `quieter` / `meaning` / `meaning` | `theme.fg("muted", ...)` |
 | Rows card `from` / `format` | `star` / `shows` | `theme.fg("text", ...)` |

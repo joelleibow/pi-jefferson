@@ -1383,14 +1383,14 @@ test("redgreen look-E2 the picked instrument is underlined on the band, and the 
   const banded = rendered.filter(line => line.includes(paints.bandBg));
   assert.equal(banded.length, 1, "one picture line carries the band");
   assert.ok(banded[0]!.includes("\x1b[4m"), "and the underline inside it");
-  // The pointer drops from the anchor's middle, in the card's own colour (design D7).
+  // The pointer drops from the anchor's middle, in the painting's pink, as the mock draws it (design D1, D7).
   const underlined = stylesOf(banded[0]!).flatMap((style, at) => (style.underline ? [at] : []));
   assert.equal(underlined.length, 10, "the anchor's ten columns are underlined");
   const pointer = rendered.find(line => visible(line).slice(2, -2).trim() === "✦");
   assert.ok(pointer !== undefined, "the pointer is drawn");
   assert.equal(visible(pointer).indexOf("✦"), underlined[0]! + Math.floor(underlined.length / 2),
     "and drops from the underlined text's middle");
-  assert.ok(pointer.includes(paints.painting("sea", "✦")), "in the card's own colour");
+  assert.ok(pointer.includes(paints.painting("pink", "✦")), "in the painting's pink");
   const star = rendered.find(line => visible(line).includes("✦ path"));
   assert.ok(star !== undefined, "the card's title names the instrument");
   assert.ok(drawn.some(line => line.includes("row 1, on the left")), "and the card says where it sits");
@@ -1433,6 +1433,35 @@ test("redgreen look-E3 a picked instrument's own background covers its columns a
   const after = stylesOf(row).slice(textAt + item.anchor.start + item.anchor.width, textAt + item.anchor.start + item.anchor.width + 5);
   for (const style of after) assert.equal(style.underline, false, "and closes past the anchor");
   assert.ok(row.includes("trail"), "the neighbour keeps its own text");
+  // That placement writes its underline-off and its background-off side by side, so each reopen covers
+  // for the other. Here each close stands alone inside the anchor: an underlined piece with no
+  // background after it, and a bar whose filled columns alone carry a background (spec 'Band and
+  // underline reopen inside styled placements').
+  const alone = [
+    ["an underline's close", { format: "$model|underline $model", label: "" }],
+    ["a fill's close", { format: "$bar(contextPercent)", label: "", fill: { bg: "#003060" } }],
+  ] as const;
+  for (const [name, styled] of alone) {
+    const built = builtContent({
+      instruments: { styled, trail: { format: "trail", label: "" } },
+      rows: [[{ instrument: "styled" }, { instrument: "trail" }]],
+    }).content;
+    const picked = viewAt({ rows: 34, content: built });
+    picked.render(78);
+    picked.handleInput("r");
+    const line = picked.render(78).find(one => one.includes(BAND));
+    assert.ok(line !== undefined, `${name}: the picked row is drawn`);
+    const picture = pictureIn(built("rows", undefined, 74));
+    const anchor = picture.items[0]!.anchor;
+    assert.ok(anchor !== undefined && anchor.width > 0, `${name}: the styled placement has an anchor`);
+    const from = 2 + 2 + picture.labelWidth + 2 + anchor.start;
+    const marks = stylesOf(line).slice(from, from + anchor.width);
+    assert.equal(marks.length, anchor.width, `${name}: the anchor's own columns are drawn`);
+    for (const [at, style] of marks.entries()) {
+      assert.equal(style.underline, true, `${name}: the underline holds on the anchor's column ${at}`);
+      assert.ok(style.bg !== undefined, `${name}: a background is in force on the anchor's column ${at}`);
+    }
+  }
 });
 
 test("redgreen look-E4 a placement with no drawn columns drops its pointer from row N, and the card says why", () => {
@@ -1489,9 +1518,9 @@ test("redgreen look-picture-walk Rows frames the live picture, walks placements 
   assert.ok(drawn.some(line => line.includes("this is your footer")), "the caption above it");
   assert.ok(drawn.some(line => line.includes("no configuration file")), "and the statement under the card");
   // The caption is quieter and italic; the picture's edges meet its sides in the quiet border; the
-  // pointer's star and stem and every border cell of the card take the card's colour; and a blank row
-  // stands above the statement, whose outcome is quieter and whose path and reason are the meaning
-  // role (design D1, D7).
+  // pointer's star and stem take the painting's pink and every border cell of the card the card's
+  // colour; and a blank row stands above the statement, whose outcome is quieter and whose path and
+  // reason are the meaning role (design D1, D7).
   const paints = createPalette(themeFor("truecolor"));
   assert.ok(rendered.some(line => line.includes(
     paints.role("quieter", "this is your footer, just as it sits under the editor", false, { italic: true }))),
@@ -1509,10 +1538,14 @@ test("redgreen look-picture-walk Rows frames the live picture, walks placements 
   const pointer = drawn.findIndex(line => line.trim() === "✦");
   assert.equal(drawn[pointer + 1]!.trim(), "│", "the pointer's stem is under its star");
   assert.equal(drawn[pointer + 1]!.indexOf("│"), drawn[pointer]!.indexOf("✦"), "in the same column");
+  for (const at of [pointer, pointer + 1]) {
+    assert.ok(furnitureOf(rendered[at]!).every(cell => cell.fg === fgOf(paints.painting("pink", "─"))),
+      `line ${at}: the pointer is the painting's pink`);
+  }
   const cardBottom = drawn.findIndex((line, at) => at > pointer && line.trimStart().startsWith("╰"));
-  for (let at = pointer; at <= cardBottom; at++) {
+  for (let at = pointer + 2; at <= cardBottom; at++) {
     assert.ok(furnitureOf(rendered[at]!).every(cell => cell.fg === fgOf(paints.painting("sea", "─"))),
-      `line ${at}: the pointer and the card's border are the card's colour`);
+      `line ${at}: the card's border is the card's colour`);
   }
   const from = rendered.find(line => visible(line).includes("Jefferson ships it"));
   assert.ok(from !== undefined, "the card's `from` field is drawn");
@@ -1665,8 +1698,10 @@ test("redgreen look-picture-light on a light theme every Rows element draws desi
   const fgBefore = (line: string): string | undefined =>
     line.slice(0, line.indexOf("✦")).match(/\x1b\[38;[0-9;]*m/g)?.at(-1);
   assert.equal(fgBefore(title), seaFg, "and the title's star keeps the card's colour");
+  assert.ok(title.includes(paints.painting("sea", " ✦", { bold: true })), "bold, as the mock's whole title is");
   const pointer = rendered.find(line => visible(line).slice(2, -2).trim() === "✦");
-  assert.ok(pointer !== undefined && fgBefore(pointer) === seaFg, "and so does the pointer");
+  const pink = paints.painting("pink", "✦");
+  assert.ok(pointer !== undefined && fgBefore(pointer) === pink.slice(0, pink.indexOf("✦")), "and the pointer keeps the painting's pink");
   const readFrom = rendered.find(line => visible(line).includes("read from"));
   assert.ok(readFrom !== undefined && readFrom.includes(paints.role("quieter", "read from", false, { italic: true })),
     "`read from` is the theme's muted, italic");
@@ -1685,8 +1720,8 @@ test("redgreen look-picture-light on a light theme every Rows element draws desi
   assert.ok(unpicked !== undefined, "the unpicked row's label is drawn");
   assert.ok(unpicked.includes(`${light.getFgAnsi("muted")}row 2`), "and it is the theme's muted");
   // The rest of design D1's light column for Rows: the caption muted and italic, the picture's border
-  // the quiet border token, the pointer's stem and every border cell of the card the card's colour,
-  // `where` and the path muted, and `format` the theme's text.
+  // the quiet border token, the pointer's stem the painting's pink, every border cell of the card the
+  // card's colour, `where` and the path muted, and `format` the theme's text.
   assert.ok(rendered.some(line => line.includes(
     paints.role("quieter", "this is your footer, just as it sits under the editor", false, { italic: true }))),
   "the caption is the theme's muted, italic");
@@ -1697,8 +1732,9 @@ test("redgreen look-picture-light on a light theme every Rows element draws desi
     assert.ok(furnitureOf(rendered[at]!).every(cell => cell.fg === fgOf(paints.border("─"))), `line ${at}: the quiet border token`);
   }
   const star = drawn.findIndex(line => line.trim() === "✦");
+  assert.ok(furnitureOf(rendered[star + 1]!).every(cell => cell.fg === fgOf(paints.painting("pink", "─"))), "the stem is the painting's pink");
   const cardBottom = drawn.findIndex((line, at) => at > star && line.trimStart().startsWith("╰"));
-  for (let at = star; at <= cardBottom; at++) {
+  for (let at = star + 2; at <= cardBottom; at++) {
     assert.ok(furnitureOf(rendered[at]!).every(cell => cell.fg === fgOf(paints.painting("sea", "─"))), `line ${at}: the card's colour`);
   }
   assert.ok(rendered.some(line => line.includes(paints.role("meaning", "row 1, on the left"))), "`where` is the theme's muted");
@@ -1824,6 +1860,14 @@ test("redgreen look-picture-window Rows windows tall pictures and drops below it
   assert.deepEqual(rowsDrawn(atFloor), [1, 2, 3, 4, 5], "the window starts at the picked row, nearest first");
   assert.ok(atFloor.some(line => line.includes("this is your footer")), "with the caption above it");
   assert.ok(atFloor.some(line => line.trim() === "✦"), "and the pointer's rows below");
+  // A pick in the middle of the picture keeps the rows on both sides of it, nearest first.
+  const middle = viewAt({ rows: ROWS_BODY_FLOOR + 4, content: () => rejectedPicture(12) });
+  middle.render(78);
+  middle.handleInput("r");
+  middle.render(78);
+  for (let step = 0; step < 6; step++) middle.handleInput("j");
+  assert.deepEqual(rowsDrawn(middle.render(78).map(innerOf)), [5, 6, 7, 8, 9],
+    "a middle pick keeps the rows either side of it");
   // One row lower windows one picture row less, and gives up nothing else: not the pointer's rows,
   // and not the reason.
   const below = pictureAt(ROWS_BODY_FLOOR - 1, 12);
@@ -2557,6 +2601,14 @@ test("redgreen look-A3 the pill background keeps the mock in truecolor and stays
   // The open pill fills in the section's own colour, with the page's ink on it.
   assert.ok(dark.pill(true, "pink", "v", "variables").includes("\x1b[48;2;253;48;100m"));
   assert.ok(dark.pill(true, "pink", "v", "variables").includes("\x1b[38;2;22;18;31m"));
+  // Each pill and each key badge is the mock's to the byte: the open pill's key bold in the page's ink
+  // and its label plain; another pill's key bold in sand and its label in the meaning colour; and a
+  // hint's key in sand, not bold (design D8; handoff/jefferson-mock.ts.txt:243-244 and :421).
+  assert.equal(dark.pill(true, "pink", "v", "variables"),
+    "\x1b[48;2;253;48;100m\x1b[38;2;22;18;31m\x1b[1m v \x1b[22m\x1b[39m\x1b[38;2;22;18;31mvariables \x1b[39m\x1b[49m");
+  assert.equal(dark.pill(false, "pink", "v", "variables"),
+    "\x1b[48;2;36;29;54m\x1b[38;2;255;177;0m\x1b[1m v \x1b[22m\x1b[39m\x1b[38;2;163;156;189mvariables \x1b[39m\x1b[49m");
+  assert.equal(dark.badge("esc"), "\x1b[48;2;36;29;54m\x1b[38;2;255;177;0m esc \x1b[39m\x1b[49m");
 
   const few = createPalette(themeFor("256color", "dark"));
   assert.ok(few.pill(false, "pink", "v", "variables").includes("\x1b[48;5;235m"));
@@ -2582,6 +2634,8 @@ test("redgreen look-A4 a light theme adapts every readable role and keeps the pa
   assert.ok(palette.role("quieter", "x").startsWith("\x1b[38;2;95;88;120m"));
   assert.ok(palette.role("placed", "x").startsWith("\x1b[38;2;45;212;191m"));
   assert.equal(palette.cardTitle("sun", "x"), "\x1b[38;2;255;122;61m\x1b[1mx\x1b[22m\x1b[39m");
+  assert.equal(palette.border("x"), "\x1b[38;2;58;52;80mx\x1b[39m", "the quiet border is the painting's faint");
+  assert.equal(palette.fadeTail("x"), "\x1b[38;2;22;18;31mx\x1b[39m", "and a rule's tail the page's ink");
   // A format-language example is the format language's own output, so no role paints it.
   assert.equal(palette.role("raw", "\x1b[1mclaude\x1b[22m"), "\x1b[1mclaude\x1b[22m");
   // The attributes ride in the same `theme.style` call, on either appearance.
@@ -2598,6 +2652,10 @@ test("redgreen look-A4 a light theme adapts every readable role and keeps the pa
   assert.ok(light.role("meaning", "x").startsWith(lightTheme.getFgAnsi("muted")));
   assert.ok(light.role("quieter", "x").startsWith(lightTheme.getFgAnsi("muted")));
   assert.ok(light.role("faint", "x").startsWith(lightTheme.getFgAnsi("muted")));
+  for (const role of ["number", "placed", "sand"] as const) {
+    assert.equal(light.role(role, "x"), `${lightTheme.getFgAnsi("text")}x\x1b[39m`, `${role} is the theme's text`);
+  }
+  assert.equal(light.role("gold", "x"), "\x1b[38;2;255;211;107mx\x1b[39m", "and gold, which marks only a star, keeps the painting");
   assert.equal(light.painting("sun", "x", { bold: true }), "\x1b[38;2;255;122;61m\x1b[1mx\x1b[22m\x1b[39m");
   assert.equal(light.cardTitle("sun", "x"), `${lightTheme.getFgAnsi("text")}\x1b[1mx\x1b[22m\x1b[39m`);
   assert.ok(light.border("x").startsWith(lightTheme.getFgAnsi("borderMuted")));
@@ -2973,6 +3031,8 @@ test("redgreen look-tab-overflow source tab strip windows around the active labe
   const paints = createPalette(themeFor("truecolor"));
   assert.ok(stripLine(["x", wider, "y"], wider).includes(paints.role("meaning", "…")),
     "the mark is drawn in the meaning role");
+  assert.equal(stripLine(["x", long, "y"], long).split(paints.role("meaning", "…")).length - 1, 2,
+    "and so are both marks when both are drawn");
 });
 
 test("redgreen look-tab-underline the open label's ━ in sand and ─ faint across the rest", () => {
@@ -3090,6 +3150,17 @@ test("redgreen look-roles-light a light theme's group heading keeps its own colo
   assert.ok(heading !== undefined, "the heading is drawn at the inner width's first column");
   assert.ok(heading.includes(paints.painting("sun", "✦")), "its star keeps the group's colour");
   assert.ok(heading.includes(paints.painting("sun", "Model", { bold: true })), "and its title too");
+  // A note and a sentence are never highlighted, so a light terminal keeps the note's star gold and
+  // draws their prose in the theme's muted (design D1's 'Intro / sentence' row).
+  const noted = viewAt({ rows: 30, appearance: "light", content: () => modifiersContent() }).render(78);
+  assert.ok(noted.some(line => line.includes(`${paints.role("gold", "✦")}${paints.role("meaning", " examples on $totalTokens · $model")}`)),
+    "the note's star is gold and its prose muted");
+  const sentenced = viewAt({
+    rows: 30,
+    appearance: "light",
+    content: () => ({ sources: [{ name: "jefferson", label: "Jefferson" }], tab: tabOf(["$model"], { sentence: "from your extension" }) }),
+  }).render(78);
+  assert.ok(sentenced.some(line => line.includes(paints.role("meaning", "from your extension"))), "and so is the sentence's prose");
 });
 
 test("redgreen look-wrap-rules column-safe wrapping, continuation alignment, and one-row clips", () => {

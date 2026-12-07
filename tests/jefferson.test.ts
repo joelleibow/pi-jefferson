@@ -566,6 +566,11 @@ test("redgreen look-picture-span the underlined span is exactly the picked instr
   const first = overlay.component!.render(120);
   assert.ok(first.map(inside).some(line => line.trimStart().startsWith("row 1")), "the picture's first row draws");
   assert.equal(underlinedOf(first), "alpha", "the first placement is underlined while it is picked");
+  // The picture is laid out at the frame's own inner width, which only the session's content closure
+  // carries from the view to the builder: its top edge ends two columns short of that width (D3, D7).
+  const edge = first.map(inside).find(line => line.trimStart().startsWith("╭"));
+  assert.ok(edge !== undefined, "the picture's top edge draws");
+  assert.equal(visibleWidth(edge.trimEnd()), 120 - 4 - 2, "and spans the frame's inner width less its right inset");
   overlay.component!.handleInput("j");
   overlay.component!.handleInput("j");
   const third = overlay.component!.render(120);
