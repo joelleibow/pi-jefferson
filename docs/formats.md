@@ -124,7 +124,7 @@ Numbers follow the machine's locale, which the platform resolves from the enviro
 
 A `|name` may also be a foreground colour of the theme you are running. `$model via|muted $provider|toolDiffRemoved` renders the model in `toolDiffRemoved` and the word `via` in `muted`.
 
-The names belong to pi, not to Jefferson. A colour is a name of the theme's foreground slot, spelled as pi spells it, so `|Accent` is not `|accent`. Jefferson keeps no list of the names: it asks the theme you are running, so a name is whatever that theme carries. Press `m` in `/jefferson` for **Modifiers**, where `Colours` lists the running theme's foreground names (minus modifier names such as `dim`), draws each name and live example in that colour, and copies `|<name>` ready to paste. A colour renders as its theme draws it, and Jefferson adds nothing. So a colour a theme draws faint looks faint here too: `|muted` does on pi's system theme.
+The names belong to pi, not to Jefferson. A colour is a name of the theme's foreground slot, spelled as pi spells it, so `|Accent` is not `|accent`. Jefferson keeps no list of the names: it asks the theme you are running, so a name is whatever that theme carries. Press `m` in `/jefferson` for **Modifiers**, where `Colours` lists the running theme's foreground names (minus modifier names such as `dim`), draws each name beside a live example in that colour, and copies `|<name>` ready to paste. A colour renders as its theme draws it, and Jefferson adds nothing. So a colour a theme draws faint looks faint here too: `|muted` does on pi's system theme.
 
 Only a foreground colour is a modifier. A background colour, such as `selectedBg`, is refused, and so is a name the theme does not have.
 

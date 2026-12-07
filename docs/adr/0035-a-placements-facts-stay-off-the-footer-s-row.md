@@ -1,7 +1,7 @@
 # 35. A placement's facts stay off the footer's row
 
 Date: 2026-12-04
-Status: Accepted. Leaves [ADR 0015](0015-cell-is-no-longer-a-word-users-see.md)'s row model unchanged and builds on [ADR 0026](0026-a-document-defines-the-instruments-its-rows-place.md). The ruling is Joel's of 2026-12-03, in the `reference-instruments-and-rows` change's `owner-rulings.md` (R1), and the decisions recorded here are that change's `design.md` (D2, D3, D16).
+Status: Accepted. Leaves [ADR 0015](0015-cell-is-no-longer-a-word-users-see.md)'s row model unchanged and builds on [ADR 0026](0026-a-document-defines-the-instruments-its-rows-place.md). Extended by [ADR 0038](0038-rows-draws-a-stateless-footer-picture.md): the row model parameterizes on the instrument type so configuration rows carry bound instruments directly, placements carry their written alignment, a stateless footer-picture path shares the row renderer's tree to recover drawn anchors without modifying the live footer or arming timers, and Rows' four-column table retires in favour of the footer picture and detail card. The ruling is Joel's of 2026-12-03, in the `reference-instruments-and-rows` change's `owner-rulings.md` (R1), and the decisions recorded here are that change's `design.md` (D2, D3, D16).
 
 ## Context
 

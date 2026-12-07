@@ -1,7 +1,7 @@
 # 36. Table styling belongs to the builder
 
 Date: 2026-12-04
-Status: Accepted. Narrows the default-foreground rule settled when `/jefferson` became an overlay (documented in `openspec/changes/reference-overlay/design.md` D10; see [ADR 0033](0033-the-text-report-retires.md) and [ADR 0034](0034-the-reference-is-a-list-of-sections.md)) and leaves the plain-text strip for Rows intact (see [ADR 0035](0035-a-placements-facts-stay-off-the-footer-s-row.md)). The ruling is Joel's of 2026-12-03 in the `reference-modifiers` change's `owner-rulings.md` (R1), and the decision recorded here is that change's `design.md` (D2, D10).
+Status: Accepted. Narrows the default-foreground rule settled when `/jefferson` became an overlay (documented in `openspec/changes/reference-overlay/design.md` D10; see [ADR 0033](0033-the-text-report-retires.md) and [ADR 0034](0034-the-reference-is-a-list-of-sections.md)) and leaves the plain-text strip for Rows intact (see [ADR 0035](0035-a-placements-facts-stay-off-the-footer-s-row.md)). Revised by [ADR 0037](0037-the-reference-separates-body-shapes-and-paints-roles.md): view-painted semantic palette roles replace default-foreground rendering across table cells, `Colours` names take the bright name role rather than format styling while Modifiers' examples keep raw format styling, and Rows keeps rendered footer styling inside its picture instead of stripping escapes from instrument draws. The ruling is Joel's of 2026-12-03 in the `reference-modifiers` change's `owner-rulings.md` (R1), and the decision recorded here is that change's `design.md` (D2, D10).
 
 ## Context
 

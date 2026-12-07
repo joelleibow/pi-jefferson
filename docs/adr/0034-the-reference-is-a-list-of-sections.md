@@ -1,7 +1,7 @@
 # 34. The reference is a list of sections
 
 Date: 2026-12-04
-Status: Accepted. Extends the overlay introduced in [ADR 0033](0033-the-text-report-retires.md). The rulings are Joel's of 2026-12-03, in the `reference-instruments-and-rows` change's `owner-rulings.md` (R1–R3, R6), and the decisions recorded here are that change's `design.md` (D1, D16).
+Status: Accepted. Extends the overlay introduced in [ADR 0033](0033-the-text-report-retires.md). Extended and revised by [ADR 0037](0037-the-reference-separates-body-shapes-and-paints-roles.md): sections return a table or picture body rather than flat lines, table column records move off the section record onto table bodies, the seam receives the frame width, and builders emit semantic roles painted by the view. The rulings are Joel's of 2026-12-03, in the `reference-instruments-and-rows` change's `owner-rulings.md` (R1–R3, R6), and the decisions recorded here are that change's `design.md` (D1, D16).
 
 ## Context
 
