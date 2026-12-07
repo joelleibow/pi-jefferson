@@ -795,7 +795,7 @@ export function createReferenceView(options: ReferenceViewOptions): ReferenceVie
 
     /** Rows' body: the picture, its pointer, its card and its statement, filled in D7's order. */
     const pictureBody = (picture: ReferencePictureBody, picked: ReferencePictureItem | undefined): string[] => {
-      const cardWidth = inner - 2 * HEADER_INSET;
+      const cardWidth = Math.max(0, inner - 2 * HEADER_INSET);
       const lines = picture.pictureLines;
       const pickedLine = picked?.lineIndex;
       let card: { top: string | undefined; fields: string[]; bottom: string | undefined } = { top: undefined, fields: [], bottom: undefined };

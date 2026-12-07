@@ -969,6 +969,10 @@ test("redgreen look-E1 Rows' body is the live picture, with its statement in eve
   const rowless = rowsOf(readThroughSource({ instruments: { pomodoro: { format: "$contextPercent" } } }));
   assert.equal(pictureOf(rowless).statement.label, "no rows; the default row draws");
   assert.equal(pictureOf(rowless).statement.detail, undefined);
+  // Only `read from` is italic: every other state's outcome is plain (design D7).
+  for (const [state, content] of [["no file", absent], ["unreadable", unreadable], ["rejected", rejected], ["no rows", rowless]] as const) {
+    assert.equal(pictureOf(content).statement.italicLabel, false, `${state}: the outcome is not italic`);
+  }
   // A path under the sample's home is drawn `~/pi-jefferson.json`, the one spelling that keeps the
   // outcome and the path on one row (design D7).
   const housed = { ...absentRead, configuration: { ...absentRead.configuration, path: "/home/joel/.pi/agent/pi-jefferson.json" } };
@@ -1010,6 +1014,8 @@ test("redgreen look-rows-holders Rows maps anchors, squeezed flags, past-tenth e
   assert.ok(pinched, `the host gave a cell no columns: ${JSON.stringify(squeezed.items.map(item => [item.name, item.anchor, item.squeezed]))}`);
   assert.equal(pinched.anchor, undefined, "a squeezed cell has no anchor");
   assert.equal(fieldOf(pinched, "draws").text, `${NOT_DRAWN} (no columns left in this row)`);
+  assert.deepEqual([fieldOf(pinched, "draws").role, fieldOf(pinched, "draws").rowCap], ["meaning", 1],
+    "in the meaning role, one row");
   assert.ok(squeezed.items.some(item => item.anchor !== undefined), "and the picture still draws what fits");
 });
 
@@ -1037,6 +1043,14 @@ test("redgreen look-rows-card Rows card fields carry label, text, role, and rowC
   // A definition that draws nothing shows the one mark the reference has for it.
   const blanked = pictureOf(rowsOf(readThroughSource({ rows: [[{ instrument: "spacer" }]] }))).items[0]!;
   assert.equal(fieldOf(blanked, "format").text, DRAWS_NOTHING);
+  // A placement past its row's tenth has no format, and says why it draws nothing in the meaning role.
+  const ten = Array.from({ length: 10 }, () => ({ instrument: "blank" }));
+  const past = pictureOf(rowsOf(readThroughSource({ rows: [[...ten, { instrument: "branch" }]] }))).items[10]!;
+  assert.deepEqual(past.fields.map(field => [field.label, field.role, field.rowCap]), [
+    ["from", "star", CARD_FIELD_ROW_CAP],
+    ["where", "meaning", 1],
+    ["draws", "meaning", 1],
+  ]);
 });
 
 test("redgreen look-rows-bar Rows picture draws a bar instrument and trailing text on one picture line", () => {
@@ -1823,6 +1837,7 @@ test("redgreen look-inst-states Instruments marks placement states and composes 
   assert.equal(named(content, "model").texts[1], "● row 2");
   assert.equal(named(content, "model").cells[1]?.role, "placed");
   assert.equal(named(content, "branch").texts[1], "● rows 1, 4", "every drawn row, ascending, listed once");
+  assert.equal(named(content, "branch").cells[1]?.role, "placed", "in the placed role, as one row is");
   assert.equal(named(content, "notice").texts[1], `○ ${NOT_DRAWN}`, "placed only past its row's tenth");
   assert.equal(named(content, "notice").cells[1]?.role, "faint");
   assert.equal(named(content, "spacer").texts[1], "○ not placed");
