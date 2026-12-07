@@ -3499,31 +3499,44 @@ refused alone as a shipped instrument naming a provider's variable is. Source:
 
 ### Requirement: A command lists every variable and what it shows
 
-`/jefferson` MUST list every variable a format may name and the text each shows now, as plain text,
-whatever argument follows. Jefferson's own come first under a `Jefferson` title, then the wording
-that says how to write an extension's, then one table per extension, headed `$<name>`, in
-registration order. Each table MUST head its columns `Variable` and `Shows`, an unknown value MUST
-show as nothing, and no footer MUST answer that none is installed. Source: `owner-rulings.md`,
-2026-11-30.
+`/jefferson` MUST answer whatever argument follows, the argument changing nothing. In pi's terminal
+mode it MUST open the reference overlay (`reference-overlay`), which opens on Jefferson's tab. With
+no footer installed it MUST answer that none is installed and open no overlay. Every other mode MUST
+answer as it does today. Source: `owner-rulings.md` R1, R16; rulings, the extension tab's label.
 
 #### Scenario: Jefferson's table alone
 
-- **WHEN** `/jefferson` runs and no extension has registered a variable
-- **THEN** Jefferson's own table is the whole report — a `Jefferson` title, a `Variable` and `Shows`
-  header, and one line per variable — with no wording for extensions' variables and no second title
+- **WHEN** `/jefferson` runs in the terminal mode and no extension has registered a variable
+- **THEN** the overlay's Variables section shows Jefferson's own table, and no extension's tab
 
 #### Scenario: An extension's table
 
-- **WHEN** taiknr has registered `contextTokens`, reporting `125000`, and `/jefferson` runs
-- **THEN** the wording for extensions' variables follows Jefferson's table, and taiknr's own table
-  comes after it, headed `$taiknr`, its header row over a line reading `$taiknr.contextTokens` with
-  `125000` beside it
+- **WHEN** taiknr has registered `contextTokens`, reporting `125000`, and `/jefferson` runs in the
+  terminal mode
+- **THEN** taiknr's tab comes after Jefferson's and holds taiknr's own table, because taiknr published
+  a variable this session
 
 #### Scenario: The Shows column
 
-- **WHEN** `/jefferson` runs while the model is `claude-opus-4` and no notice is held
-- **THEN** the line for `$model` shows `claude-opus-4`, and the line for `$notice` shows nothing at
-  all, rather than a placeholder
+- **WHEN** `/jefferson` runs while the model is `claude-opus-4`
+- **THEN** the line for `$model` shows `claude-opus-4`, its own text, as "The Shows column is the
+  variable's own text" states
+
+#### Scenario: No footer installed
+
+- **WHEN** `/jefferson` runs in the terminal mode and no footer is installed
+- **THEN** the user is told that none is installed, and no overlay opens
+
+#### Scenario: RPC, JSON and print
+
+- **WHEN** `/jefferson` runs in RPC, JSON or print mode
+- **THEN** the mode answers as it does today — the no-footer line in RPC and nothing in JSON and
+  print — and no overlay is attempted
+
+#### Scenario: Whatever argument follows
+
+- **WHEN** `/jefferson` runs with an argument
+- **THEN** the same answer comes as with no argument, because the argument changes nothing
 
 ### Requirement: A number modifier formats the number a variable hands out
 
@@ -4945,24 +4958,6 @@ MUST render the two states alike. Source: `michael-orientation.md` trap 1, §5 p
   arriving once startup has completed, as "A provider's variable is checked when both are in hand"
   and "A custom instrument is held, contained and configured as a shipped one is" say
 
-### Requirement: A flag's Shows line stays the variable's own text
-
-The `Shows` column MUST keep showing the text the variable hands out, never the words a document
-writes in `active` or `inactive`, and the tables MUST keep the layout ruled on 2026-11-30. Source:
-`number-modifiers` R14; `michael-orientation.md` §5 point 12.
-
-#### Scenario: The recall flag while it is true
-
-- **WHEN** `/jefferson` runs while taiknr reports true and the document's `active` writes `on call`
-- **THEN** the `$taiknr.recallRunning` line shows `deciding`, because a format the user wrote changes
-  no variable's text
-
-#### Scenario: The tables keep their layout
-
-- **WHEN** `/jefferson` runs after this change
-- **THEN** each table is headed by its namespace and its `Variable` and `Shows` columns, with no
-  column for the two states
-
 ### Requirement: Five turn versions of the token totals
 
 Jefferson MUST provide `$turnInputTokens`, `$turnOutputTokens`, `$turnCacheReadTokens`, `$turnCacheWriteTokens` and `$turnTotalTokens`: the four counts of the latest response, as `session-data-store`'s “The store holds the latest response's usage” defines it, each carrying its count as a number, and `$turnTotalTokens` their sum. The session totals, and the tokens instrument's default, stay as they are. Source: `owner-rulings.md` R1, R2, R5.
@@ -5106,3 +5101,35 @@ number. A variable has no hidden state, so a session with no miss shows `$0.000`
 - **WHEN** a format writes `$rebilledCost|decimal` and the session's misses come to 0.0512 dollars
 - **THEN** the row renders `0.05`, because the modifier formats the number and not the text `$cost`
   writes
+
+### Requirement: The Shows column is the variable's own text
+
+The `shows` column MUST keep showing the text the variable hands out, never the words a document
+writes in `active` or `inactive`, and an unknown value MUST show as nothing. No Variables table MAY
+add a column for the two states; what another section shows of an instrument is no such column.
+Source: `number-modifiers` R14; `owner-rulings.md` R2, R6; `michael-orientation.md` §2 row 7;
+`reference-overlay`, "Each tab is one table with one column header".
+
+#### Scenario: The recall flag while it is true
+
+- **WHEN** `/jefferson` runs while taiknr reports true and the document's `active` writes `on call`
+- **THEN** the `$taiknr.recallRunning` line's `shows` shows `deciding`, because a format the user
+  wrote changes no variable's text
+
+#### Scenario: No column for the two states
+
+- **WHEN** the overlay draws any variable's table
+- **THEN** the `shows` column shows the variable's own text, and no column appears for `active` or
+  `inactive`
+
+#### Scenario: An instrument whose file writes both states
+
+- **WHEN** the file writes `active` and `inactive` for an instrument a row places, and Rows draws
+  that row
+- **THEN** Rows shows that placement in its footer view, and no Variables table gains a column for
+  the two states
+
+#### Scenario: An unknown value
+
+- **WHEN** the overlay draws Jefferson's tab and no notice is held
+- **THEN** the `$notice` line's `shows` is empty, rather than a placeholder

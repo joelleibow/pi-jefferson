@@ -42,3 +42,9 @@ The mock's values, helpers and structure are illustration only. Everything stays
 2026-12-05. Michael's orientation (§5) asked two questions, each with his pick: Q1, on a light terminal background, B, the text on each row takes the theme's own text colours while the frame, wordmark, section pills, group headings and star keep the painting's colours, and a dark terminal shows exactly the mock; Q2, the Instruments page, B, the mock's columns plus each instrument's default label, which is the first column to give way on a narrow screen. Janet put both picks to Joel together. Joel: "yes"
 
 Decided: Q1 B and Q2 B.
+
+## R5. Joel's live check
+
+2026-12-07. Joel ran `/jefferson` live on the combined branch (parts 1 to 4) and said: "This thing is beautiful as it is. Works wonderfully!!!! Ship it."
+
+Decided: the release ships as built. The tagline's ✦ stays sand, as R2 says ("beautiful as it is"). This closes the live checks of all four changes: part 1 task 7.3, part 2 task 11.1, part 3 task 6.1 and part 4 task 4.2.

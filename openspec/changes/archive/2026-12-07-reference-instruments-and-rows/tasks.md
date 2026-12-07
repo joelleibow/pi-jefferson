@@ -1142,7 +1142,7 @@ anything that imports them.
 
 ## 11. Joel's live check
 
-- [ ] 11.1 Joel, on branch 1 with all three changes merged, watching one session of the combined
+- [x] 11.1 Joel, on branch 1 with all three changes merged, watching one session of the combined
   release (part 1's task 7.3, design Migration Plan step 6): the menu bar and its accent and muted
   words; the art showing from 23 terminal rows and what 22 rows looks like; Rows' statement with no
   configuration file and with a rejected file; Rows' values moving while a turn streams; the file's

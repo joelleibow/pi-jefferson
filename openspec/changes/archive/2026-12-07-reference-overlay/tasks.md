@@ -674,7 +674,7 @@ the layout rule's, and `V` the view's, each defined in the task 4.3 to 4.7 that 
   `extension-source-layout` scenarios map to L1 and E11 in the Scenario map.
   Verify: each statement true of this commit's tarball listing.
 
-- [ ] 7.3 **Joel's live check.** His, and ticked by the conductor with his observation in his own
+- [x] 7.3 **Joel's live check.** His, and ticked by the conductor with his observation in his own
   words; the implementer never ticks it. What he watches for is what Migration Plan step 4 lists. It
   runs with 7.1 and 7.2 green, after the docs pass, at Migration Plan step 4, on the combined release
   after parts 2 and 3; this change's Validate does not wait on it, and the archive (step 5) does.

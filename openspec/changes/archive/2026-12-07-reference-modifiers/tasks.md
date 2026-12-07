@@ -302,7 +302,7 @@ Each label `A<n>` that a task attaches to a new test names that test, whose titl
 
 ## 6. Joel's live observation
 
-- [ ] 6.1 **Joel's live observation (do not tick):** Once a live pi session on `branch 1` (`reference-overlay` after merging `3 -> 2 -> 1`) reaches several thousand `$totalTokens` (`>= 4,800` so `Number` rows differ from their input) on a terminal of `>= 100` columns (`>= 90` overlay columns so all 20 modifier meanings fit whole) in `forest-brass-dark` (`design.md` Migration Plan step 7), run `/jefferson` and inspect:
+- [x] 6.1 **Joel's live observation (do not tick):** Once a live pi session on `branch 1` (`reference-overlay` after merging `3 -> 2 -> 1`) reaches several thousand `$totalTokens` (`>= 4,800` so `Number` rows differ from their input) on a terminal of `>= 100` columns (`>= 90` overlay columns so all 20 modifier meanings fit whole) in `forest-brass-dark` (`design.md` Migration Plan step 7), run `/jefferson` and inspect:
   - the four-section menu bar (`v variables · i instruments · r rows · m modifiers`);
   - `Colours` drawn in their own foreground colours without `dim`;
   - text attribute examples and the visual look of highlighted `|inverse`;
