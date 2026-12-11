@@ -1188,7 +1188,7 @@ test("percentDrawn is the one clamp: no number is 0, and out of range is clamped
   for (const reading of [0, 43.2, 100]) assert.equal(percentDrawn(reading), reading, String(reading));
 });
 
-test("Two width-taking variables", () => {
+test("A second bar in one format", () => {
   for (const [format, second] of [
     ["$bar(contextPercent) $bar(contextTokens)", "$bar(contextTokens)"],
     ["$bar(contextPercent) $bar(contextPercent)", "$bar(contextPercent)"],
