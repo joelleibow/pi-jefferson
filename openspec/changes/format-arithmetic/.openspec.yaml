@@ -25,12 +25,19 @@ x-marbleization:
     derek_redgreen: fb4c4e07-6507-4c8e-9a85-2bdec6d42cb4
     michael_stage5_r7: 03269c9c-696a-48c6-8225-5da3fc1d651f
     stage5_final_check_workflow: dc7dc095-6753-48ed-8fc4-92d127b1a47e
-    michael: e245ab92-43b7-4d2d-b527-e831bad8f81d
-    implement_workflow: 7c72d1e9-c6cc-402e-89d2-f55fb9bc0b7d
+    michael: 052a25c8-4532-4232-945e-8b0f7490b6a2
+    implement_workflow_stopped: 7c72d1e9-c6cc-402e-89d2-f55fb9bc0b7d
+    derek_implement: 51f497fa-ee7f-4a88-ae52-ef72b039800b
+    implement_review_failed_gate_on_resume: e29a039a-4f4a-439f-8973-a4933a71ccd8
+    michael_implement_r1: 24198d1b-0171-4d9c-8504-d49e75e57ce0
+    implement_review_workflow: 67c4b0cf-00c2-4d5e-b98d-4c931aff9580
+    derek: d4db47d9-eb6a-430f-b5b3-6e3872d5527e
+    docs_workflow: b4748642-24db-4848-ad2d-1dc5debde36a
   gates:
     council_owner: approved
     design: approved
     tasks: approved
+    implement: approved
   review:
     stage1: {status: clean, findings: 1, patched: true}
     stage2: {status: needs_fixes, findings: 8, patched: true}
