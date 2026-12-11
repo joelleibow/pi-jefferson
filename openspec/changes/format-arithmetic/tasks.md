@@ -508,7 +508,7 @@ deltas add or reword has a row below, even where only its wording moved.
 
 ## 6. The overlay's `Calculations` group
 
-- [ ] 6.1 The sixth group, its one line, and the heading pins. Write `FA-OV1` and `FA-OV2` in
+- [x] 6.1 The sixth group, its one line, and the heading pins. Write `FA-OV1` and `FA-OV2` in
   `tests/reference-content.test.ts` first; on the base commit they find no line named `$calc(cost * 100)`
   (`RG:A33`, `RG:A34`). In `FA-OV1`, the `Calculations` heading in `teal` directly follows the
   `$timed(notice, 8)` line, its one line's `id`, `name`, `shownName` and `texts[0]` all equal
@@ -549,7 +549,7 @@ deltas add or reword has a row below, even where only its wording moved.
   tests/reference-content.test.ts` and `node --test tests/jefferson.test.ts` green (`RG:A33`, `RG:A34`,
   `RG:A35`).
 
-- [ ] 6.2 Close group 6. Run `pnpm typecheck`, then `pnpm test`; both exit 0, and
+- [x] 6.2 Close group 6. Run `pnpm typecheck`, then `pnpm test`; both exit 0, and
   `tests/reference-content.test.ts` and `tests/jefferson.test.ts` are green (`RG:A33`, `RG:A34`,
   `RG:A35`).
 

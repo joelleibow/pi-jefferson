@@ -1818,7 +1818,7 @@ test("redgreen M22 /jefferson draws Modifiers from the file's own locale, and fo
     model: { provider: "anthropic", id: "claude-opus-4" },
     contextUsage: { tokens: 140_000, contextWindow: 200_000, percent: 70 },
     entries: [usageEntry(125_000, 0)],
-    terminal: { rows: 100, columns: 120 },
+    terminal: { rows: 220, columns: 120 },
   });
   // The footer's own `$totalTokens|group` in this file's locale: the oracle, so no ICU string is pinned.
   const placed = stripTerminalSequences(session.lines(120)[0] ?? "").trim();
@@ -1828,9 +1828,9 @@ test("redgreen M22 /jefferson draws Modifiers from the file's own locale, and fo
   overlay.component!.handleInput("m");
   let lines = overlay.component!.render(120);
   const written = lines.map(inside);
-  const headingOrder = ["String", "Text attributes", "Number", "Colours", "Visuals"]
+  const headingOrder = ["String", "Text attributes", "Number", "Colours", "Visuals", "Calculations"]
     .map(heading => written.findIndex(text => text.trimStart().startsWith(`✦ ${heading} `)));
-  assert.deepEqual(headingOrder.filter(at => at !== -1).length, 5, "every heading is drawn");
+  assert.deepEqual(headingOrder.filter(at => at !== -1).length, 6, "every heading is drawn");
   assert.deepEqual([...headingOrder].sort((a, b) => a - b), headingOrder, "in the design's order");
   assert.ok(written.some(text => text.includes("✦ examples on $totalTokens")), "the note names the variables");
   assert.equal(cellUnder(lines, "|group", "looks like", "meaning"), placed,
