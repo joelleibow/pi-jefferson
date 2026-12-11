@@ -555,7 +555,7 @@ deltas add or reword has a row below, even where only its wording moved.
 
 ## 7. The finished tree
 
-- [ ] 7.1 The whole suite, both Node versions, and the change's validation. Run
+- [x] 7.1 The whole suite, both Node versions, and the change's validation. Run
   `fnm exec --using=22.22.0 pnpm typecheck`, then `fnm exec --using=22.22.0 pnpm test`, then
   `fnm exec --using=26.13.1 pnpm test`, as CI runs them, then `openspec validate format-arithmetic
   --strict`; all exit 0. Then run A36's command on both versions CI runs — `fnm exec --using=22.22.0

@@ -875,20 +875,9 @@ export function calculatedNumber(
     const answer = lookup(token.name);
     return answer.kind === "known" ? numberOf(answer.variable, readings) : undefined;
   });
-  // `*` and `/` bind before `+` and `-`, and each level reads left to right.
+  // `*` and `/` bind before `+` and `-`, and each level reads left to right. A no-number operand
+  // makes every product and sum it joins no number, so one answer carries the whole expression.
   let index = 0;
-  const sum = (): number | undefined => {
-    let total = product();
-    while (index < operands.length) {
-      const operator = operands[index];
-      if (operator !== "+" && operator !== "-") break;
-      index++;
-      const right = product();
-      if (total === undefined || right === undefined) total = undefined;
-      else total = operator === "+" ? total + right : total - right;
-    }
-    return total;
-  };
   const product = (): number | undefined => {
     let total = operands[index++] as number | undefined;
     while (index < operands.length) {
@@ -898,6 +887,18 @@ export function calculatedNumber(
       const right = operands[index++] as number | undefined;
       if (total === undefined || right === undefined) total = undefined;
       else total = operator === "*" ? total * right : total / right;
+    }
+    return total;
+  };
+  const sum = (): number | undefined => {
+    let total = product();
+    while (index < operands.length) {
+      const operator = operands[index];
+      if (operator !== "+" && operator !== "-") break;
+      index++;
+      const right = product();
+      if (total === undefined || right === undefined) total = undefined;
+      else total = operator === "+" ? total + right : total - right;
     }
     return total;
   };
