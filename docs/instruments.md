@@ -71,13 +71,13 @@ A variable is shared: any instrument's format may name any of them, and no instr
 
 The five turn variables count the latest assistant response alone, never usage a tool reports, and they keep showing that response until a later one replaces it ([ADR 0031](adr/0031-what-a-turn-figure-counts.md)). The session totals count both, so on a turn that starts subagents they climb and the turn figure does not.
 
-A variable that carries a number is what `$bar(name)` draws and what a [number modifier](formats.md#number-modifiers) formats; the rest show text alone ([The bar](formats.md#the-bar)). `$thinking` and `$notice` own a foreground colour, `$path` has three forms, and `$notice` is composed. An extension provides its own variables under its name, `$taiknr.saved` for taiknr's `saved`, and its documentation lists them.
+A variable that carries a number is what a bar or [calculation](formats.md#calculations) reads and what a [number modifier](formats.md#number-modifiers) formats; the rest show text alone ([The bar](formats.md#the-bar)). `$thinking` and `$notice` own a foreground colour, `$path` has three forms, and `$notice` is composed. An extension provides its own variables under its name, `$taiknr.saved` for taiknr's `saved`, and its documentation lists them.
 
 `$inputTokens` and `$promptTokens` are two figures, not two spellings of one. `$inputTokens` is the provider's input count on its own, as it has always read. `$promptTokens` is pi's Input, which adds the tokens the cache read and the tokens it wrote. `$cachedPercent` has no value while `$promptTokens` is 0, so a format that names it alone renders nothing before the session's first response. The five message counts and the three re-billed figures are the numbers pi's `/session` report shows, by pi's own rules: `$cacheMisses` counts every miss pi counts, so it can exceed the cache-miss notices you saw, as pi's report and pi's transcript already differ that way.
 
 `/jefferson` is the live reference: it opens over the transcript on **Variables** (`v`), with Jefferson's own tab first and then a tab for each extension that provides variables, showing every variable a format may name, the text each one shows now, the number behind it and a one-line meaning. A variable's meaning is drawn in that `meaning` column rather than restated here, so a name a format writes has one description and it is the one the overlay shows.
 
-From the menu bar, press `i` for **Instruments** (tabs for Jefferson's shipped instruments, `Configuration` for instruments your file defines, and each extension that provides instruments, with each instrument's row name, whether and where it sits in your footer, default label and default format), `r` for **Rows** (one page showing your live footer picture row by row, pointing from the picked instrument to a detail card with its origin or reason for rendering `blank`, its row and side, why it draws nothing when past a row's tenth or squeezed, and its format in force, with the configuration file state beneath the card), or `m` for **Modifiers** (one page listing modifiers, the running theme's foreground colours and visuals with live examples and one-line meanings; see [Formats](formats.md#modifiers)).
+From the menu bar, press `i` for **Instruments** (tabs for Jefferson's shipped instruments, `Configuration` for instruments your file defines, and each extension that provides instruments, with each instrument's row name, whether and where it sits in your footer, default label and default format), `r` for **Rows** (one page showing your live footer picture row by row, pointing from the picked instrument to a detail card with its origin or reason for rendering `blank`, its row and side, why it draws nothing when past a row's tenth or squeezed, and its format in force, with the configuration file state beneath the card), or `m` for **Modifiers** (one page listing modifiers, the running theme's foreground colours, visuals and a calculation with live examples and one-line meanings; see [Formats](formats.md#modifiers)).
 
 An earlier release gave these names to the instrument that showed them, and nine of them have new spellings. [Upgrading from an earlier release](formats.md#upgrading-from-an-earlier-release) has the table.
 
@@ -91,7 +91,7 @@ Every instrument takes three options, set in the `instruments` block ([Configura
 | `label` | Text in front of the format. See [The label](#the-label). |
 | `style` | Colours and attributes for the whole text. See [Formats](formats.md#styles). |
 
-Five more options depend on what the instrument's formats name. Any instrument's format may write `$bar(name)`, name a composed variable or name a flag, so any instrument may take them:
+Five more options depend on what the instrument's formats name. Any instrument's format may write `$bar(...)`, name a composed variable or name a flag, so any instrument may take them:
 
 | Option | Value | The instrument takes it when |
 | --- | --- | --- |
@@ -124,7 +124,7 @@ That renders `🤔 High`.
 
 `$` means nothing in a label, and `$label` is not a variable, so a format that names `$label` is refused. Jefferson turns each control character in a label into a space, then trims the whitespace from both ends. A label that is not a string is refused.
 
-Jefferson puts one space between a label and its format, so you never write it. The space takes the label's style, counts toward the instrument's width, and comes out of what `$bar(name)` has left.
+Jefferson puts one space between a label and its format, so you never write it. The space takes the label's style, counts toward the instrument's width, and comes out of what `$bar(...)` has left.
 
 A label that is empty after the trim, `label: ""` included, shows no label and no space. A format that is empty or only whitespace leaves the label alone, with no space after it.
 
