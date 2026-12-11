@@ -201,3 +201,16 @@ test("A18 an input whose shortest string is exponential still renders text", () 
   assert.equal(formatNumber(BYTES, 1e-7, "en-US"), "0 byte", "the smallest magnitudes write nothing");
   assert.equal(formatNumber(DURATION, 1e-7, "en-US"), "0s", "and in the duration too");
 });
+
+test("FA-NF1 the empty spec writes an unmodified number, and its strings are ICU's", () => {
+  // The formatting a calculation's unmodified result takes: no grouping, at most two decimals, and
+  // no negative zero. Every string is pinned with its locale, as the formatter's own pins are.
+  const EMPTY: NumberSpec = {};
+  assert.equal(formatNumber(EMPTY, 10 / 3, "en-US"), "3.33");
+  assert.equal(formatNumber(EMPTY, 0.1 + 0.2, "en-US"), "0.3");
+  assert.equal(formatNumber(EMPTY, 1234567 + 0.891, "en-US"), "1234567.89");
+  assert.equal(formatNumber(EMPTY, -0.001, "en-US"), "0", "no negative zero");
+  assert.equal(formatNumber(EMPTY, -2, "en-US"), "-2");
+  assert.equal(formatNumber(EMPTY, 1000000000000000000000, "en-US"), "1000000000000000000000");
+  assert.equal(formatNumber(EMPTY, 10 / 3, "de-DE"), "3,33");
+});

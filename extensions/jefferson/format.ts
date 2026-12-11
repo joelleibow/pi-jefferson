@@ -1,7 +1,8 @@
 /**
- * The format language: literal text, `$variables`, `$bar(name)` and `|modifiers`. Every name is
- * resolved through the variable lookup the caller hands in, and the lookup's answer decides which
- * refusals the parse makes and which wait for a provider (design D1, D5, D8, D12, D13).
+ * The format language: literal text, `$variables`, a `$calc(...)` calculation, `$bar(...)` and
+ * `|modifiers`. Every name is resolved through the variable lookup the caller hands in, and the
+ * lookup's answer decides which refusals the parse makes and which wait for a provider (design D1,
+ * D5, D8, D12, D13; `format-arithmetic` design, "The piece and its grammar").
  */
 import type { Theme, ThemeColor, ThemeStyle } from "@earendil-works/pi-coding-agent";
 import { parseColor, visibleWidth } from "@earendil-works/pi-tui";
@@ -19,10 +20,32 @@ import type { ComposedSet } from "./instrument-contract.ts";
 import type { InstrumentDeclaration } from "./components/instruments/instrument.ts";
 import type { Readings } from "./data/session-data-store.ts";
 
+/**
+ * One token of a calculation, in the order it was written: a number literal, an operand's variable
+ * name, or one of the four operators (design, "The parse's shape").
+ */
+type CalculationToken =
+  | { kind: "number"; value: number }
+  | { kind: "name"; name: string }
+  | { kind: "operator"; operator: "+" | "-" | "*" | "/" };
+
+/**
+ * One calculation as the parse read it: its ordered tokens, the identity its spellings spell, and the
+ * text the format wrote from `$` to the piece's `)`. The key keeps `100` and `100.0` two bars, so it
+ * is never rebuilt from `tokens`, whose number carries only its value (design, "The parse's shape").
+ */
+interface Calculation {
+  readonly tokens: readonly CalculationToken[];
+  readonly key: string;
+  readonly written: string;
+}
+
 export type FormatSegment =
   | { kind: "literal"; text: string; modifiers: readonly Modifier[]; colour?: ThemeColor }
   | { kind: "variable"; name: string; form?: string; modifiers: readonly Modifier[]; colour?: ThemeColor }
   | { kind: "bar"; name: string }
+  // A calculation is its own piece, written `$calc(...)`, and it carries a chain as a variable does.
+  | { kind: "calc"; calculation: Calculation; modifiers: readonly Modifier[]; colour?: ThemeColor }
   // A chain after `$timed(...)` reads as one written after the variable, so the segment carries the
   // variable's members plus the seconds the format writes (design D11; owner-rulings.md, 2026-11-30).
   | { kind: "timed"; name: string; seconds: number; form?: string; modifiers: readonly Modifier[]; colour?: ThemeColor };
@@ -259,7 +282,132 @@ function pipeNameAt(format: string, index: number): string | undefined {
 
 /** The bar's refusal, whichever shape the format wrote it in. */
 function barError(written: string): Error {
-  return formatError(`writes a bar it cannot read: ${JSON.stringify(written)}; a bar is written $bar(name)`);
+  return formatError(
+    `writes a bar it cannot read: ${JSON.stringify(written)}; a bar is written $bar(name)`,
+  );
+}
+
+/**
+ * Where a `$calc` at `index` writes its `(`: directly after the name, or after whitespace, which is
+ * the space-before shape. Nothing when the format writes no piece there, so `$calc` is a bare name.
+ */
+function calculationPiece(format: string, index: number): number | undefined {
+  const open = index + "$calc".length;
+  if (format[open] === "(") return open;
+  const argumentAt = open + format.slice(open).match(/^\s*/)![0].length;
+  return format[argumentAt] === "(" ? argumentAt : undefined;
+}
+
+/**
+ * The characters a calculation does not read, each with the sentence its own reason earns. A `)`
+ * closes the piece and is never scanned here; `+`, `-`, `*` and `/` are the operators, and `.` is
+ * judged where it stands (design, "The refusals a user reads").
+ */
+const UNREAD_CHARACTERS: Readonly<Record<string, string>> = {
+  "(": "writes parentheses inside a calculation",
+  ",": "writes a comma inside a calculation",
+  "$": "writes a dollar sign inside a calculation",
+  "\\": "writes a backslash inside a calculation",
+  "|": "puts a modifier inside a calculation",
+  "^": "writes an operator a calculation does not have",
+  "%": "writes an operator a calculation does not have",
+};
+
+/** Whether one name-grammar match is a number literal rather than a variable name. */
+const NUMBER_LITERAL = /^[0-9]+(?:\.[0-9]+)?$/;
+
+/**
+ * A character named by its code point, because a refusal's quote cannot show an invisible one: `U+`
+ * and at least four uppercase hexadecimal digits, read whole. The case change is the declared
+ * dependency's, as every other one in this file is.
+ */
+function codePointOf(text: string, index: number): string {
+  return "U+" + toUpper(text.codePointAt(index)!.toString(16)).padStart(4, "0");
+}
+
+/**
+ * One `$calc(...)` or `$bar(...)` piece as its tokens, in the design's three passes, so one reason
+ * earns one sentence: the piece's characters and tokens left to right, then its names, then its
+ * literals. The caller judges the piece's extent, because only it knows where the `(` stands. A shape
+ * fault inside `$bar(` takes the bar's one sentence; a name's fault and a literal's own keep theirs
+ * wherever they sit, so a provider's name defers to the check that knows the registration.
+ */
+function readCalculation(
+  argument: string, written: string, piece: "calc" | "bar", readOperand: (name: string) => void,
+): Calculation {
+  /** A fault in the piece's shape: the bar's one sentence, or the calculation's own reason. */
+  const shape = (reason: string): Error =>
+    piece === "bar" ? barError(written) : formatError(`${reason}: ${JSON.stringify(written)}`);
+  /** A fault of the piece's own names or literals, which keeps its sentence in either piece. */
+  const own = (reason: string): Error => formatError(`${reason}: ${JSON.stringify(written)}`);
+  if (argument.trim() === "") throw shape("writes an empty calculation");
+  const tokens: CalculationToken[] = [];
+  // Each token's spelling as written, and the deeper name one leaves behind, both kept beside the
+  // tokens so the key is the identity's and the name pass can raise a fault found in the shape pass.
+  const spellings: string[] = [];
+  const deepers: (string | undefined)[] = [];
+  let index = 0;
+  while (index < argument.length) {
+    const character = argument[index]!;
+    if (/\s/.test(character)) {
+      index++;
+      continue;
+    }
+    const operator = character === "+" || character === "-" || character === "*" || character === "/"
+      ? character : undefined;
+    if (operator !== undefined) {
+      const previous = tokens[tokens.length - 1];
+      // There is no unary operator: a minus where an operand belongs takes its own sentence.
+      if (previous === undefined) {
+        throw shape(operator === "-" ? "writes a minus with nothing before it" : "starts a calculation with an operator");
+      }
+      if (previous.kind === "operator") throw shape("writes two operators in a row");
+      tokens.push({ kind: "operator", operator });
+      spellings.push(operator);
+      deepers.push(undefined);
+      index++;
+      continue;
+    }
+    const name = argument.slice(index).match(NAME)?.[0];
+    if (name === undefined) {
+      const reason = UNREAD_CHARACTERS[character] ?? (character === "."
+        ? "writes a decimal mark with no digit beside it"
+        : `writes a character a calculation does not read (${codePointOf(argument, index)})`);
+      throw shape(reason);
+    }
+    const rest = argument.slice(index + name.length);
+    const deeper = rest.match(DEEPER_NAME)?.[0];
+    // A dot joins a name only when a letter or a digit follows it: after a name it is a dot no name
+    // takes, and after a literal it is a decimal mark with no digit beside it (design, grammar).
+    if (rest.startsWith(".") && deeper === undefined) {
+      throw shape(NUMBER_LITERAL.test(name) ? "writes a decimal mark with no digit beside it" : "writes a dot no name takes");
+    }
+    const previous = tokens[tokens.length - 1];
+    if (previous !== undefined && previous.kind !== "operator") throw shape("writes two operands with no operator");
+    tokens.push(NUMBER_LITERAL.test(name) ? { kind: "number", value: Number(name) } : { kind: "name", name });
+    spellings.push(name);
+    deepers.push(deeper === undefined ? undefined : name + deeper);
+    index += name.length + (deeper?.length ?? 0);
+  }
+  const last = tokens[tokens.length - 1];
+  if (last === undefined) throw shape("writes an empty calculation");
+  if (last.kind === "operator") throw shape("ends a calculation with an operator");
+  // The third pass: every name's fault comes before any literal's, each in the order it was written.
+  for (const [position, token] of tokens.entries()) {
+    const deeper = deepers[position];
+    // A name's fault names the name, as it does after `$`, and never quotes the piece.
+    if (deeper !== undefined) {
+      throw formatError(`names a variable more than one namespace deep: ${JSON.stringify(`$${deeper}`)}`);
+    }
+    if (token.kind === "name") readOperand(token.name);
+  }
+  for (const [position, token] of tokens.entries()) {
+    if (token.kind !== "number") continue;
+    if (!Number.isFinite(token.value)) throw own("writes a number too large to calculate with");
+    const before = tokens[position - 1];
+    if (before?.kind === "operator" && before.operator === "/" && token.value === 0) throw own("divides by zero");
+  }
+  return { tokens, key: spellings.join(" "), written };
 }
 
 /**
@@ -384,6 +532,24 @@ export function parseFormat(lookup: VariableLookup, format: string, check: Foreg
         segments.push({ kind: "bar", name: inner });
         index = close;
         afterName = true;
+      } else if (name === "calc" && calculationPiece(format, index) !== undefined) {
+        // A calculation is its own piece, delimited by `$calc(` and its first `)`. Whitespace between
+        // `$calc` and its `(` is the space-before shape; `$calc` followed by anything else is a bare
+        // name and takes the unknown-name sentence (design, "Which sentence a piece gets").
+        const open = calculationPiece(format, index)!;
+        const close = format.indexOf(")", open);
+        if (close === -1) throw formatError(`never closes a calculation: ${JSON.stringify(format.slice(index))}`);
+        const written = format.slice(index, close + 1);
+        if (open !== index + "$calc".length) {
+          throw formatError(`puts a space before a calculation: ${JSON.stringify(written)}`);
+        }
+        const calculation = readCalculation(format.slice(open + 1, close), written, "calc", name_ => {
+          readName(name_);
+          note(name_);
+        });
+        segments.push({ kind: "calc", calculation, modifiers: [] });
+        index = close;
+        afterName = true;
       } else {
         readName(name);
         segments.push({ kind: "variable", name, modifiers: [] });
@@ -504,6 +670,14 @@ export function parsePlain(values: readonly string[], kind: string, format: stri
         const written = close === -1 ? format.slice(index) : format.slice(index, close + 1);
         throw new Error(`${subject} puts a visual in a plain format: ${JSON.stringify(written)}`);
       }
+      // A calculation is refused whatever values the set carries, as a visual is, and a bare `$calc`
+      // with no `(` stays a value name the set must hold (design, "Plain formats, the timed piece and
+      // the word calc").
+      if (name === "calc" && format[index + name.length + 1] === "(") {
+        const close = format.indexOf(")", index);
+        const written = close === -1 ? format.slice(index) : format.slice(index, close + 1);
+        throw new Error(`${subject} puts a calculation in a plain format: ${JSON.stringify(written)}`);
+      }
       if (!values.includes(name)) {
         throw new Error(`${subject} names a value its composed variable does not carry: ${JSON.stringify("$" + name)}`);
       }
@@ -617,7 +791,9 @@ export function resolvePlain(
 ): string {
   return segments.map(segment => {
     if (segment.kind === "literal") return segment.text;
-    if (segment.kind === "bar") return "";
+    // Neither visual is a plain format's, and neither carries a name the set holds: `parsePlain`
+    // refuses a piece, so a `calc` segment reaches here only through a hand-built format.
+    if (segment.kind === "bar" || segment.kind === "calc") return "";
     const value = composed.values[segment.name]?.(readings);
     return value === undefined ? "" : collapse(value);
   }).join("");
@@ -669,6 +845,56 @@ export function numberOf(variable: InternalVariable, readings: Readings): number
   return reading === undefined || reading === null || !Number.isFinite(reading) ? undefined : reading;
 }
 
+/**
+ * The one evaluator: a calculation's finite result, or no number when an operand has none — the
+ * registry does not know it at this render, its reading is a `null` or missing number, it is a
+ * Boolean, or its value is not finite — or when the result is not finite (a divisor that reads 0, a
+ * `0 / 0`, an overflow). Each operand's number is read only through `numberOf`, and no text is read:
+ * whether an operand's text is known is the blanking loop's question, never this one's. Exported
+ * because the binding's once-per-sample slot calls it from another file (design, O1).
+ */
+export function calculatedNumber(
+  calculation: Calculation, lookup: VariableLookup, readings: Readings,
+): number | undefined {
+  // One flattened list of operands and operators, in written order: a name's answer is its number or
+  // no number, and the grammar has already promised an operator between any two operands.
+  type Step = number | undefined | "+" | "-" | "*" | "/";
+  const operands: Step[] = calculation.tokens.map(token => {
+    if (token.kind === "operator") return token.operator;
+    if (token.kind === "number") return token.value;
+    const answer = lookup(token.name);
+    return answer.kind === "known" ? numberOf(answer.variable, readings) : undefined;
+  });
+  // `*` and `/` bind before `+` and `-`, and each level reads left to right.
+  let index = 0;
+  const sum = (): number | undefined => {
+    let total = product();
+    while (index < operands.length) {
+      const operator = operands[index];
+      if (operator !== "+" && operator !== "-") break;
+      index++;
+      const right = product();
+      if (total === undefined || right === undefined) total = undefined;
+      else total = operator === "+" ? total + right : total - right;
+    }
+    return total;
+  };
+  const product = (): number | undefined => {
+    let total = operands[index++] as number | undefined;
+    while (index < operands.length) {
+      const operator = operands[index];
+      if (operator !== "*" && operator !== "/") break;
+      index++;
+      const right = operands[index++] as number | undefined;
+      if (total === undefined || right === undefined) total = undefined;
+      else total = operator === "*" ? total * right : total / right;
+    }
+    return total;
+  };
+  const result = sum();
+  return result === undefined || !Number.isFinite(result) ? undefined : result;
+}
+
 export function resolveFormat(
   lookup: VariableLookup,
   segments: FormatSegment[],
@@ -684,6 +910,16 @@ export function resolveFormat(
       ? options.preResolved[name] : undefined;
     return pre !== undefined ? pre : form === undefined ? variable.text?.(readings) : variable.forms?.[form]?.(readings);
   };
+  /**
+   * Whether every operand of a calculation is known at this render, by the text each arrives as: a
+   * composed operand is known by the kind text the binding pre-resolved (design, "The evaluator and
+   * the results", answer 1).
+   */
+  const operandsKnown = (calculation: Calculation): boolean => calculation.tokens.every(token => {
+    if (token.kind !== "name") return true;
+    const answer = lookup(token.name);
+    return answer.kind === "known" && arrivedText(answer.variable, token.name, undefined) !== undefined;
+  });
   // Only what the format names is resolved, so only that can blank the instrument: a variable the
   // format leaves out has no bearing on this render (owner-rulings.md, 2026-11-16).
   const values = new Map<string, string>();
@@ -698,6 +934,12 @@ export function resolveFormat(
     const value = arrivedText(answer.variable, segment.name, segment.form);
     if (value === undefined) return { text: "", expiries: [] };
     values.set(key, collapse(value));
+  }
+  // A calculation blanks on the same rule a variable does: any operand the registry does not know at
+  // this render, or whose text is unknown, leaves the instrument nothing (design, the reader table).
+  for (const segment of segments) {
+    if (segment.kind !== "calc") continue;
+    if (!operandsKnown(segment.calculation)) return { text: "", expiries: [] };
   }
   /**
    * One timed piece: its text and the instant it hides at while it shows, and nothing when its
@@ -718,12 +960,23 @@ export function resolveFormat(
   for (const [index, segment] of segments.entries()) {
     if (segment.kind === "timed") timedPieces.set(index, timedPiece(segment));
   }
+  // Each calculation's number, computed once per resolve: `arrived` writes it through the empty spec
+  // and `texts` writes the same number through the chain's, so no text reads it twice (design, "The
+  // evaluator and the results").
+  const calculated = new Map<number, number | undefined>();
+  for (const [index, segment] of segments.entries()) {
+    if (segment.kind === "calc") calculated.set(index, calculatedNumber(segment.calculation, lookup, readings));
+  }
   /** Whether this render hid a segment's text, which only a timed piece can do. */
   const hidden = (index: number): boolean => segments[index]!.kind === "timed" && timedPieces.get(index) === undefined;
   // The text a variable arrived as, before any modifier changed it: the colour reads this one.
   const arrived = segments.map((segment, index) => {
     if (segment.kind === "bar") return "";
     if (segment.kind === "timed") return timedPieces.get(index)?.text ?? "";
+    if (segment.kind === "calc") {
+      const number = calculated.get(index);
+      return number === undefined ? "?" : formatNumber({}, number, options.locale);
+    }
     return segment.kind === "literal" ? segment.text
       : values.get(segment.form === undefined ? segment.name : `${segment.name}|${segment.form}`)!;
   });
@@ -747,8 +1000,10 @@ export function resolveFormat(
   const texts = segments.map((segment, index) => {
     if (segment.kind === "bar" || hidden(index)) return "";
     const spec = numberSpec(segment.modifiers);
-    // Literal text carries no number, so a number modifier on it changes nothing (owner-rulings R3).
-    const number = spec === undefined || segment.kind === "literal" ? undefined : numberNamed(segment.name);
+    // Literal text carries no number, so a number modifier on it changes nothing (owner-rulings R3),
+    // and a calculation's number is the one this resolve already read for it.
+    const number = spec === undefined || segment.kind === "literal" ? undefined
+      : segment.kind === "calc" ? calculated.get(index) : numberNamed(segment.name);
     const base = spec === undefined || number === undefined ? arrived[index]! : formatNumber(spec, number, options.locale);
     return segment.modifiers.reduce((piece, modifier) => "mutate" in modifier ? modifier.mutate(piece) : piece, base);
   });
@@ -868,20 +1123,36 @@ export function inspectFormats(parsed: readonly Parsed[], lookup: VariableLookup
 export function providerNameFault(
   parsed: readonly Parsed[], lookup: VariableLookup, namespaces: readonly string[],
 ): string | undefined {
+  /** One name's fault, or nothing when its extension provides it (or is no provider of this read). */
+  const nameFault = (name: string): string | undefined => {
+    const { extension } = splitVariableKey(name);
+    if (!namespaces.includes(extension)) return undefined;
+    const answer = lookup(name);
+    // A pending answer is never a fault: this check runs only when no key is pending.
+    if (answer.kind === "pending") return undefined;
+    if (answer.kind === "unknown") return `names $${name}, which ${extension} does not provide`;
+    return undefined;
+  };
   for (const format of parsed) {
     for (const segment of format.segments) {
       if (segment.kind === "literal") continue;
-      const { extension } = splitVariableKey(segment.name);
-      if (!namespaces.includes(extension)) continue;
-      const answer = lookup(segment.name);
-      // A pending answer is never a fault: this check runs only when no key is pending.
-      if (answer.kind === "pending") continue;
-      if (answer.kind === "unknown") {
-        return `names $${segment.name}, which ${extension} does not provide`;
+      if (segment.kind === "calc") {
+        // A calculation's operand names are the names its piece writes, and no segment carries one:
+        // the piece carries its tokens.
+        for (const token of segment.calculation.tokens) {
+          if (token.kind !== "name") continue;
+          const fault = nameFault(token.name);
+          if (fault !== undefined) return fault;
+        }
+        continue;
       }
+      const fault = nameFault(segment.name);
+      if (fault !== undefined) return fault;
       if (segment.kind !== "variable" || segment.form === undefined) continue;
-      const forms = answer.variable.forms;
+      const answer = lookup(segment.name);
+      const forms = answer.kind === "known" ? answer.variable.forms : undefined;
       if (forms !== undefined && Object.hasOwn(forms, segment.form)) continue;
+      const { extension } = splitVariableKey(segment.name);
       return `puts |${segment.form} after $${segment.name}, which is no form ${extension} declares for it, no modifier and no colour of the theme`;
     }
   }

@@ -133,7 +133,7 @@ deltas add or reword has a row below, even where only its wording moved.
 
 ## 1. The calculation language in `format.ts`
 
-- [ ] 1.1 The tokeniser, the grammar and the refusal order. Write the refusal checks in
+- [x] 1.1 The tokeniser, the grammar and the refusal order. Write the refusal checks in
   `tests/format.test.ts` first (`FA-A7`): every malformed shape in the design's refusal table carries its
   own sentence — the empty piece, the space before `(`, `^` and `%`, a parenthesis inside, a minus with
   nothing before it, a leading operator, a trailing operator, two operators in a row, two operands with
@@ -175,7 +175,7 @@ deltas add or reword has a row below, even where only its wording moved.
   reads it as 0, so it takes the zero-divisor sentence. Verified by `node --test tests/format.test.ts`
   green.
 
-- [ ] 1.2 The evaluator, its three answers, and the unmodified result. Write `FA-A1` to `FA-A5` first
+- [x] 1.2 The evaluator, its three answers, and the unmodified result. Write `FA-A1` to `FA-A5` first
   (`RG:A1`, `RG:A2`, `RG:A3`, `RG:A4`, `RG:A5`): `2 + 3 * 4` is `14`, `10 - 3 - 2` is `5`, and
   `8 / 4 / 2` is `1`; `$calc(2+2)`, `$calc( 2 + 2 )` and the non-breaking-space spelling all render
   `4`; one operand is a calculation
@@ -207,7 +207,7 @@ deltas add or reword has a row below, even where only its wording moved.
   Verified by `node --test` on `tests/format.test.ts`,
   `tests/number-format.test.ts` and `tests/jefferson.test.ts` green.
 
-- [ ] 1.3 Modifiers after `)`. Write `FA-A6` first: `$calc(contextTokens / contextWindow * 100)|percent`
+- [x] 1.3 Modifiers after `)`. Write `FA-A6` first: `$calc(contextTokens / contextWindow * 100)|percent`
   renders `43.2%`; `$calc(2 + 2)|accent|bold` draws `4` in the theme's `accent` foreground and bold; a
   colour after `)` paints the published text; and a variable's form name after `)` is refused by the
   existing sentence, because no form belongs to a calculation (`RG:A6`). With FA-A4's provider set and
@@ -235,7 +235,7 @@ deltas add or reword has a row below, even where only its wording moved.
   is refused with `format names neither a modifier Jefferson implements nor a foreground colour of the
   theme: "|nosuch"`. Verified by `node --test tests/format.test.ts` green.
 
-- [ ] 1.4 The plain-format refusal and the total switch. Write `FA-P1` first: a kind's text writing
+- [x] 1.4 The plain-format refusal and the total switch. Write `FA-P1` first: a kind's text writing
   `$calc(1 + 1)` is refused naming the kind and quoting the piece, a bare `$calc` stays a value name
   there (`RG:A17`), and `parsePlain(["calc"], "miss", "$calc(1)")` throws `formats.miss puts a
   calculation in a plain format: "$calc(1)"`. It parses at the base, which is the proposal's fourth
@@ -246,7 +246,7 @@ deltas add or reword has a row below, even where only its wording moved.
   carrying no value named `calc`. Verified by `node --test
   tests/format.test.ts` green and `pnpm typecheck`.
 
-- [ ] 1.5 Close group 1. Run `pnpm typecheck`, then `pnpm test`; both exit 0, `tests/format.test.ts`,
+- [x] 1.5 Close group 1. Run `pnpm typecheck`, then `pnpm test`; both exit 0, `tests/format.test.ts`,
   `tests/number-format.test.ts` and `tests/jefferson.test.ts` are green, and nothing outside the File
   Boundary changed (`RG:A1`, `RG:A2`, `RG:A3`, `RG:A4`, `RG:A5`, `RG:A6`, `RG:A7`, `RG:A17`).
 

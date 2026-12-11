@@ -1628,3 +1628,234 @@ test("redgreen M5 listedModifiers answers the table's twenty entries, in table o
   first.push({ name: "invented" });
   assert.deepEqual(listedModifiers().map(one => one.name), oracle.map(([name]) => name));
 });
+
+/** A parse the tables below expect to refuse, and the one sentence it earns. */
+function refused(format: string, message: string, lookup: VariableLookup = set): void {
+  assert.throws(() => parseFormat(lookup, format, fgCheck), { message }, format);
+}
+
+test("FA-A7 every malformed calculation carries its own sentence", () => {
+  // The design's refusal table, row for row, each piece quoted by `JSON.stringify` as every format
+  // refusal's quote is: the piece from `$` to its first `)`, or to the format's end.
+  const rows: ReadonlyArray<readonly [string, string]> = [
+    ["$calc()", 'format writes an empty calculation: "$calc()"'],
+    ["$calc (2 + 2)", 'format puts a space before a calculation: "$calc (2 + 2)"'],
+    ["$calc(2 ^ 3)", 'format writes an operator a calculation does not have: "$calc(2 ^ 3)"'],
+    ["$calc(5 % 2)", 'format writes an operator a calculation does not have: "$calc(5 % 2)"'],
+    ["$calc((1 + 2))", 'format writes parentheses inside a calculation: "$calc((1 + 2)"'],
+    ["$calc(-1 + 2)", 'format writes a minus with nothing before it: "$calc(-1 + 2)"'],
+    ["$calc(* 2)", 'format starts a calculation with an operator: "$calc(* 2)"'],
+    ["$calc(1 +)", 'format ends a calculation with an operator: "$calc(1 +)"'],
+    ["$calc(1 + * 2)", 'format writes two operators in a row: "$calc(1 + * 2)"'],
+    ["$calc(1 2)", 'format writes two operands with no operator: "$calc(1 2)"'],
+    ["$calc(a b)", 'format writes two operands with no operator: "$calc(a b)"'],
+    ["$calc(1, 2)", 'format writes a comma inside a calculation: "$calc(1, 2)"'],
+    ["$calc($contextTokens)", 'format writes a dollar sign inside a calculation: "$calc($contextTokens)"'],
+    ["$calc(a\\b)", 'format writes a backslash inside a calculation: "$calc(a\\\\b)"'],
+    ["$calc(path|relative)", 'format puts a modifier inside a calculation: "$calc(path|relative)"'],
+    ["$calc(contextTokens|group)", 'format puts a modifier inside a calculation: "$calc(contextTokens|group)"'],
+    ["$calc(.5)", 'format writes a decimal mark with no digit beside it: "$calc(.5)"'],
+    ["$calc(5.)", 'format writes a decimal mark with no digit beside it: "$calc(5.)"'],
+    ["$calc(taiknr._saved * 2)", 'format writes a dot no name takes: "$calc(taiknr._saved * 2)"'],
+    ["$calc(x.)", 'format writes a dot no name takes: "$calc(x.)"'],
+    ["$calc(cost × 100)", 'format writes a character a calculation does not read (U+00D7): "$calc(cost × 100)"'],
+    ["$calc(a = b)", 'format writes a character a calculation does not read (U+003D): "$calc(a = b)"'],
+    ["$calc(contextTökens)", 'format writes a character a calculation does not read (U+00F6): "$calc(contextTökens)"'],
+    ["$calc(cost*\u200b100)", 'format writes a character a calculation does not read (U+200B): "$calc(cost*\u200b100)"'],
+    ["$calc(😀 + 1)", 'format writes a character a calculation does not read (U+1F600): "$calc(😀 + 1)"'],
+    ["$calc(1 + 2", 'format never closes a calculation: "$calc(1 + 2"'],
+    ["$calc(contextTokens / 0)", 'format divides by zero: "$calc(contextTokens / 0)"'],
+    ["$calc(contextTokens / 0.0)", 'format divides by zero: "$calc(contextTokens / 0.0)"'],
+    ["$calc(contextTokens / 00)", 'format divides by zero: "$calc(contextTokens / 00)"'],
+    // A fraction too small for a double reads as 0, so it takes the zero-divisor sentence.
+    [`$calc(1 / 0.${"0".repeat(400)}1)`, `format divides by zero: ${JSON.stringify(`$calc(1 / 0.${"0".repeat(400)}1)`)}`],
+    // A `1` and 308 zeros is 1e308 and loads; a `2` and 308 zeros is not finite and is refused.
+    [`$calc(contextTokens * 2${"0".repeat(308)})`,
+      `format writes a number too large to calculate with: ${JSON.stringify(`$calc(contextTokens * 2${"0".repeat(308)})`)}`],
+    ["$calc", 'format names a variable Jefferson does not provide: "$calc"'],
+    ["$calc(nosuch + 1)", 'format names a variable Jefferson does not provide: "$nosuch"'],
+    ["$calc(2x)", 'format names a variable Jefferson does not provide: "$2x"'],
+    ["$calc(1e3)", 'format names a variable Jefferson does not provide: "$1e3"'],
+    ["$calc(0x10)", 'format names a variable Jefferson does not provide: "$0x10"'],
+    ["$calc(1.5.3 + 1)", 'format names a variable more than one namespace deep: "$1.5.3"'],
+  ];
+  for (const [format, sentence] of rows) refused(format, sentence);
+  // The six pieces the design's "Which sentence a piece gets" names, each with its own sentence: the
+  // first fault the three passes find is the one reported.
+  refused("$calc(1 * -2)", 'format writes two operators in a row: "$calc(1 * -2)"');
+  refused("$calc(-1 ^ 2)", 'format writes a minus with nothing before it: "$calc(-1 ^ 2)"');
+  refused("$calc( )", 'format writes an empty calculation: "$calc( )"');
+  refused("$calc(nosuch +)", 'format ends a calculation with an operator: "$calc(nosuch +)"');
+  refused("$calc(nosuch / 0)", 'format names a variable Jefferson does not provide: "$nosuch"');
+  refused("Use $calc (beta)", 'format puts a space before a calculation: "$calc (beta)"');
+  // A timed piece refuses every shape but one name and seconds, as it does today, a calculation's
+  // opening parenthesis included (owner-rulings.md R6; ruling 12).
+  refused("$timed(contextTokens + 1, 5)",
+    'format writes a timed piece it cannot read: "$timed(contextTokens + 1, 5)"; a timed piece is written $timed(name, seconds), with seconds a whole number from 1 to 60, written with no leading zero');
+  refused("$timed($calc(2 + 2), 5)",
+    'format writes a timed piece it cannot read: "$timed($calc(2 + 2)"; a timed piece is written $timed(name, seconds), with seconds a whole number from 1 to 60, written with no leading zero');
+});
+
+test("FA-A7 a digit-led token that is no number pends, exactly as it does after $", () => {
+  // A token is classified once by the one name grammar, so `1.5x` is a name waiting on extension `1`
+  // and reads the same in a calculation as it does in text (statusline, "A digit-led name that pends").
+  const calculation = parseFormat(set, "$calc(1.5x)", fgCheck);
+  assert.deepEqual(calculation.names, ["1.5x"]);
+  assert.deepEqual(calculation.pending, ["1"]);
+  const text = parseFormat(set, "$1.5x", fgCheck);
+  assert.deepEqual(calculation.names, text.names);
+  assert.deepEqual(calculation.pending, text.pending);
+});
+
+test("operator characters outside a calculation are literal text", () => {
+  // The four characters divide, multiply and subtract only inside a piece, so every shipped format
+  // that writes one outside it renders exactly what it did before (owner-rulings.md R6).
+  assert.equal(rendered("context", "$contextPercent/$contextWindow", { width: 200 }), "43.2%/200k");
+  assert.equal(rendered("context", "$contextTokens / $contextWindow * 100", { width: 200 }), "86.4k / 200k * 100");
+  assert.equal(rendered("context", "$cost-$cost", { width: 200 }), "$0.000-$0.000");
+});
+
+test("FA-B9 providerNameFault names the operand a provider does not provide", () => {
+  const unknown = answering({});
+  assert.equal(providerNameFault([parseFormat(unknown, "$calc(taiknr.spent + 1)", fgCheck)], unknown, ["taiknr"]),
+    "names $taiknr.spent, which taiknr does not provide");
+});
+
+// ---- The calculation's evaluator and its three answers ------------------------------------------
+
+/** A provider set whose variables carry the numbers a calculation's answers turn on. */
+const numbered = lookupWith({}, {
+  taiknr: {
+    saved: { text: () => "4.10", number: () => 4.1 },
+    zero: { text: () => "0", number: () => 0 },
+    big: { text: () => "1e308", number: () => 1e308 },
+    recallRunning: { text: () => "deciding", number: () => 1, isBoolean: () => true },
+  },
+});
+
+test("FA-A1 operators bind as the grammar says, and each level reads left to right", () => {
+  assert.equal(rendered("context", "$calc(2 + 3 * 4)"), "14");
+  assert.equal(rendered("context", "$calc(10 - 3 - 2)"), "5");
+  assert.equal(rendered("context", "$calc(8 / 4 / 2)"), "1");
+  for (const format of ["$calc(2+2)", "$calc( 2 + 2 )", "$calc(2\u00a0+\u00a02)"]) {
+    assert.equal(rendered("context", format), "4", format);
+  }
+  // A decimal is a number literal and never a name, so a provider whose extension and variable are
+  // both all digits cannot be written as an operand at all (statusline, "A decimal literal").
+  assert.equal(rendered("context", "$calc(1.5 * 2)"), "3");
+  assert.equal(rendered("context", "$calc(12.34 + 1)", {
+    lookup: lookupWith({}, { "12": { "34": { text: () => "50", number: () => 50 } } }),
+  }), "13.34");
+});
+
+test("FA-A2 an unmodified calculation formats its finite result in the active locale", () => {
+  const cases: ReadonlyArray<readonly [string, string]> = [
+    ["$calc(10 / 3)", "3.33"],
+    ["$calc(0.1 + 0.2)", "0.3"],
+    ["$calc(1234567 + 0.891)", "1234567.89"],
+    ["$calc(0 - 0.001)", "0"],
+    ["$calc(1 - 3)", "-2"],
+    ["$calc(1000000000000000000000 * 1)", "1000000000000000000000"],
+  ];
+  for (const [format, expected] of cases) assert.equal(rendered("context", format, { locale: "en-US" }), expected, format);
+  assert.equal(rendered("context", "$calc(10 / 3)", { locale: "de-DE" }), "3,33", "the document's locale");
+});
+
+test("FA-A3 operands read their numeric readings, and one operand is a calculation", () => {
+  assert.equal(rendered("context", "$calc(contextTokens / contextWindow * 100)"), "43.2");
+  assert.equal(rendered("context", "$calc(contextTokens)"), "86400");
+  assert.equal(rendered("context", "$calc(5)"), "5");
+  // A calculation made only of literals names no variable, so it can never blank for want of one.
+  assert.equal(rendered("context", "$calc(2 + 2)", { readings: { ...seed, contextUsage: undefined } }), "4");
+});
+
+test("FA-A4 a known text with no number renders ?, and an unknown operand blanks the instrument", () => {
+  // A known text with no number is no number: `model` answers a text and carries none.
+  assert.equal(rendered("model", "$calc(model + 1)"), "?");
+  // An operand whose text is unknown blanks the instrument, label included, as a variable's does.
+  const unknownThinking = { ...seed, thinkingLevel: undefined };
+  assert.equal(rendered("model", "$calc(thinking + 1)", { readings: unknownThinking, label: "Model: " }), "");
+  assert.equal(rendered("model", "$calc(thinking + 1)", { readings: unknownThinking }), "");
+  // A null estimate is a known text with no number, so it renders `?` rather than blanking.
+  assert.equal(rendered("context", "$calc(contextTokens / contextWindow * 100)|round", { readings: pressure(null), label: "Context:" }),
+    "Context: ?", "an operand with no number still renders the piece beside its label");
+  // Every runtime no-number answer renders `?`: a divisor that reads 0, a `0 / 0`, an overflow, and a
+  // Boolean, whose number is never read at all (statusline, "A calculation with no number renders ?").
+  for (const format of [
+    "$calc(taiknr.saved / taiknr.zero)",
+    "$calc(taiknr.zero / taiknr.zero)",
+    "$calc(taiknr.big * 10)",
+    "$calc(taiknr.recallRunning * 100)",
+  ]) {
+    assert.equal(rendered("model", format, { lookup: numbered }), "?", format);
+  }
+  // A provider variable the registry does not know at that render blanks as any unknown name does,
+  // and throws nothing: the same silence a lone `$taiknr.saved` keeps today.
+  const declaration = named("model");
+  const parsedAgainstProvider = parseFormat(numbered, "$calc(taiknr.saved * 2)", fgCheck);
+  const bound = instrumentBindings(fgCheck, lookupWith(), () => {}, new Map([
+    [declaration.name, { parsed: parsedAgainstProvider, style: {}, label: "" }],
+  ]))(declaration);
+  assert.equal(bound.render(seed, 80, fakeTheme()), "");
+});
+
+test("FA-A5 a parenthesis after the closed piece is text", () => {
+  assert.equal(rendered("context", "$calc(2 + 2))"), "4)");
+});
+
+// ---- The chain after a calculation's `)` -------------------------------------------------------
+
+test("FA-A6 modifiers after a calculation apply as they do after a variable", () => {
+  const theme = fakeTheme();
+  assert.equal(rendered("context", "$calc(contextTokens / contextWindow * 100)|percent", { locale: "en-US" }), "43.2%");
+  assert.equal(rendered("context", "$calc(2 + 2)|accent|bold", { theme }), theme.style("4", { fg: "accent", bold: true }),
+    "a colour after `)` paints the published text");
+  assert.equal(rendered("context", "$calc(2 + 2)|error $calc(2 + 2)", { theme }), theme.style("4", { fg: "error" }) + " 4");
+  // A number modifier where the calculation has no number is ignored, as it is on a variable.
+  assert.equal(rendered("model", "$calc(taiknr.saved / taiknr.zero)|percent", { lookup: numbered }), "?");
+  assert.equal(rendered("model", "$calc(model + 1)|percent"), "?");
+  // No form belongs to a calculation, so a form's name after `)` is the sentence any unknown name gets.
+  refused("$calc(taiknr.saved * 2)|short",
+    'format names neither a modifier Jefferson implements nor a foreground colour of the theme: "|short"');
+});
+
+test("FA-A6 a calculation's text takes the chain's number spec, then each mutation, in order", () => {
+  assert.equal(rendered("context", "$contextPercent $calc(2 + 2)", { locale: "en-US" }), "43.2% 4");
+  assert.equal(rendered("context", "$calc(10 / 3)|percent", { locale: "en-US" }), "3.33%");
+  // The bar's width reads the calculation's text, not a name: 20 columns less `4 ` leaves an 18-column
+  // track, and 43.2% of it fills 7. `4 $bar(contextPercent)` renders the same track at the base.
+  const drawn = stripTerminalSequences(rendered("context", "$calc(2 + 2)|upper $bar(contextPercent)",
+    { width: 20, locale: "en-US" }));
+  assert.equal(drawn, "4 " + "█".repeat(7) + "░".repeat(11));
+  // One evaluation per resolve: a chain's number spec and the published text read one number.
+  let calls = 0;
+  const lookup = lookupWith({}, {
+    taiknr: { saved: { text: () => "4.10", number: () => { calls += 1; return 4.1; } } },
+  });
+  assert.equal(rendered("context", "$calc(taiknr.saved * 2)|percent", { lookup, locale: "en-US" }), "8.2%");
+  assert.equal(calls, 1, "the operand's number ran once for one render");
+});
+
+test("FA-A6 the chain's boundary cases read as they do after a variable", () => {
+  // A `|` no name follows is the character it is, and two names of one slot are refused in the order
+  // the format wrote them.
+  assert.equal(rendered("context", "$calc(2 + 2)|"), "4|");
+  refused("$calc(2 + 2)|percent|currency",
+    "format cannot apply |percent and |currency: a chain takes at most one style");
+  refused("$calc(2 + 2)|nosuch",
+    'format names neither a modifier Jefferson implements nor a foreground colour of the theme: "|nosuch"');
+});
+
+test("FA-P1 a plain format refuses a calculation, and a bare $calc stays a value name", () => {
+  // The kind's text is no place for a calculation, whatever values the composed set carries: one home
+  // for "no visual and no calculation in a plain format" (design, "Plain formats").
+  assert.throws(() => parsePlain(["tokens"], "miss", "$calc(1 + 1)"),
+    { message: 'formats.miss puts a calculation in a plain format: "$calc(1 + 1)"' });
+  assert.throws(() => parsePlain(["calc"], "miss", "$calc(1)"),
+    { message: 'formats.miss puts a calculation in a plain format: "$calc(1)"' });
+  // A bare `$calc` with no `(` is a value name there, and takes the value row like any other.
+  assert.throws(() => parsePlain(["tokens"], "miss", "$calc"),
+    { message: 'formats.miss names a value its composed variable does not carry: "$calc"' });
+  assert.deepEqual(parsePlain(["calc"], "miss", "$calc"), [{ kind: "variable", name: "calc", modifiers: [] }],
+    "a set that carries a value named calc renders it");
+});
