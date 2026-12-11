@@ -43,7 +43,7 @@ interface Calculation {
 export type FormatSegment =
   | { kind: "literal"; text: string; modifiers: readonly Modifier[]; colour?: ThemeColor }
   | { kind: "variable"; name: string; form?: string; modifiers: readonly Modifier[]; colour?: ThemeColor }
-  | { kind: "bar"; name: string }
+  | { kind: "bar"; calculation: Calculation }
   // A calculation is its own piece, written `$calc(...)`, and it carries a chain as a variable does.
   | { kind: "calc"; calculation: Calculation; modifiers: readonly Modifier[]; colour?: ThemeColor }
   // A chain after `$timed(...)` reads as one written after the variable, so the segment carries the
@@ -59,7 +59,7 @@ export type FormatSegment =
 export interface Parsed {
   readonly segments: FormatSegment[];
   readonly names: readonly string[];
-  readonly bar: string | undefined;
+  readonly bar: Calculation | undefined;
   readonly pending: readonly string[];
   /**
    * The text the parse was handed, before its collapse and trim: the file's own string for the state,
@@ -283,7 +283,7 @@ function pipeNameAt(format: string, index: number): string | undefined {
 /** The bar's refusal, whichever shape the format wrote it in. */
 function barError(written: string): Error {
   return formatError(
-    `writes a bar it cannot read: ${JSON.stringify(written)}; a bar is written $bar(name)`,
+    `writes a bar it cannot read: ${JSON.stringify(written)}; a bar is written $bar(name) or $bar(calculation)`,
   );
 }
 
@@ -443,7 +443,7 @@ export function parseFormat(lookup: VariableLookup, format: string, check: Foreg
   const names: string[] = [];
   const pending: string[] = [];
   let literal = "";
-  let bar: string | undefined;
+  let bar: Calculation | undefined;
   let afterName = false;
   const flush = (): void => {
     if (literal !== "") segments.push({ kind: "literal", text: collapse(literal), modifiers: [] });
@@ -513,23 +513,33 @@ export function parseFormat(lookup: VariableLookup, format: string, check: Foreg
         index = close;
         afterName = true;
       } else if (name === "bar") {
-        // `$bar` is the visual and never a name: it carries exactly one name in the grammar, and the
-        // refusal quotes what was written, from the `$` to the first `)` (design D13).
+        // `$bar` is the visual and never a name: its argument is a calculation, and a lone name is a
+        // calculation of one operand read by the same rule. The refusal quotes what was written, from
+        // the `$` to the first `)`, or to the format's end when none follows (design D13; `$bar draws
+        // a variable or a calculation`).
         const open = index + "$bar".length;
-        if (format[open] !== "(") throw barError("$bar");
+        const spaced = open < format.length && format[open] !== "(" && /\s/.test(format[open]!);
+        const argumentAt = spaced ? open + format.slice(open).match(/^\s*/)![0].length : open;
+        // `$bar` followed by anything but whitespace and then `(` quotes its own name, as it does
+        // today; followed by whitespace and then `(`, it quotes the piece from `$` to its first `)`.
+        if (format[argumentAt] !== "(") throw barError(spaced ? format.slice(index) : "$bar");
+        if (spaced) {
+          const close = format.indexOf(")", argumentAt);
+          throw barError(close === -1 ? format.slice(index) : format.slice(index, close + 1));
+        }
         const close = format.indexOf(")", open);
-        // The refusal quotes what was written, from the `$` to the first `)`, or to the end of the
-        // format when none follows: an unclosed argument is never rendered with its parenthesis.
+        // An unclosed argument is never rendered with its parenthesis.
         if (close === -1) throw barError(format.slice(index));
         const written = format.slice(index, close + 1);
-        const argument = format.slice(open + 1, close);
-        const inner = argument.match(NAME)?.[0];
-        if (inner === undefined || inner !== argument) throw barError(written);
-        if (bar !== undefined) throw formatError(`names a second width-taking variable: ${JSON.stringify(written)}`);
-        readName(inner);
-        bar = inner;
-        note(inner);
-        segments.push({ kind: "bar", name: inner });
+        // A second bar in one format is a refusal whatever its argument: the instrument has one bar,
+        // and its identity is the one the states compare (design, "The bar").
+        if (bar !== undefined) throw formatError(`draws a second bar: ${JSON.stringify(written)}`);
+        const calculation = readCalculation(format.slice(open + 1, close), written, "bar", name_ => {
+          readName(name_);
+          note(name_);
+        });
+        bar = calculation;
+        segments.push({ kind: "bar", calculation });
         index = close;
         afterName = true;
       } else if (name === "calc" && calculationPiece(format, index) !== undefined) {
@@ -607,7 +617,7 @@ export function parseFormat(lookup: VariableLookup, format: string, check: Foreg
         }
         if (afterName && subject !== undefined) {
           if (subject.kind === "bar") {
-            throw formatError(`puts a modifier on ${JSON.stringify(`$bar(${subject.name})`)}: ${JSON.stringify("|" + name)}`);
+            throw formatError(`puts a modifier on ${JSON.stringify(subject.calculation.written)}: ${JSON.stringify("|" + name)}`);
           }
           if (modifier !== undefined) {
             // A number name fills one slot of the chain's one formatting, checked as it is written.
@@ -1034,9 +1044,9 @@ export function resolveFormat(
   const barSegment = segments.find(segment => segment.kind === "bar");
   let drawn = "";
   if (barSegment !== undefined) {
-    const answer = lookup(barSegment.name);
-    if (answer.kind !== "known" || options.bar === undefined) return { text: "", expiries: [] };
-    if (arrivedText(answer.variable, barSegment.name, undefined) === undefined) return { text: "", expiries: [] };
+    // A bar the state in force draws blanks on the same rule a text piece does: some operand's text
+    // is unknown, judged once the state in force is resolved and never at bind (design, the bar).
+    if (options.bar === undefined || !operandsKnown(barSegment.calculation)) return { text: "", expiries: [] };
     const nonBar = texts.reduce((sum, piece) => sum + visibleWidth(piece), 0);
     const barWidth = Math.max(0, width - nonBar);
     drawn = drawBar(barWidth, options.bar.number, style, options.bar.fill)
@@ -1064,7 +1074,7 @@ export function resolveFormat(
 
 /** What one instrument's parsed formats answer about it, or the one fault that refuses it. */
 export type FormatInspection =
-  | { readonly names: readonly string[]; readonly bar: string | undefined; readonly composed: string | undefined }
+  | { readonly names: readonly string[]; readonly bar: Calculation | undefined; readonly composed: string | undefined }
   | { readonly refused: "second-bar" | "second-composed"; readonly second: string };
 
 /**
@@ -1099,11 +1109,13 @@ export function stateFormats<F>(states: readonly StateFormats<F>[]): F[] {
 export function inspectFormats(parsed: readonly Parsed[], lookup: VariableLookup): FormatInspection {
   const names: string[] = [];
   const composed: string[] = [];
-  let bar: string | undefined;
+  let bar: Calculation | undefined;
   for (const format of parsed) {
     for (const name of format.names) if (!names.includes(name)) names.push(name);
     if (format.bar === undefined) continue;
-    if (bar !== undefined && format.bar !== bar) return { refused: "second-bar", second: `$bar(${format.bar})` };
+    // Two arguments are one bar when their identity keys match, so whitespace makes no second bar
+    // and `100` against `100.0` does (design, "The bar").
+    if (bar !== undefined && format.bar.key !== bar.key) return { refused: "second-bar", second: format.bar.written };
     bar = format.bar;
   }
   for (const name of names) {
@@ -1136,7 +1148,7 @@ export function providerNameFault(
   for (const format of parsed) {
     for (const segment of format.segments) {
       if (segment.kind === "literal") continue;
-      if (segment.kind === "calc") {
+      if (segment.kind === "calc" || segment.kind === "bar") {
         // A calculation's operand names are the names its piece writes, and no segment carries one:
         // the piece carries its tokens.
         for (const token of segment.calculation.tokens) {

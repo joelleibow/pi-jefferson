@@ -252,7 +252,7 @@ deltas add or reword has a row below, even where only its wording moved.
 
 ## 2. `$bar(...)` takes the same calculation
 
-- [ ] 2.1 The bar's argument and every reader its new shape reaches. Write `FA-B1`, `FA-B2`, `FA-B3`,
+- [x] 2.1 The bar's argument and every reader its new shape reaches. Write `FA-B1`, `FA-B2`, `FA-B3`,
   `FA-B5`, `FA-B6`, `FA-B8` and `FA-B9` first (`RG:A8`, `RG:A9`, `RG:A10`, `RG:A12`, `RG:A13`, `RG:A15`,
   `RG:A16`): 43.2% of 20 columns is 8 filled, `$bar(50)` is 10, a count draws full,
   `0 - contextTokens` draws empty, and `contextWindow - contextTokens` clamps to full;
@@ -345,7 +345,7 @@ deltas add or reword has a row below, even where only its wording moved.
   `pnpm typecheck`, which passes once this task's source change has fixed every site the bar's new shape
   reaches.
 
-- [ ] 2.2 A second bar in one format. Write `FA-B4` first (`RG:A11`, `RG:A28`): a second bar in one
+- [x] 2.2 A second bar in one format. Write `FA-B4` first (`RG:A11`, `RG:A28`): a second bar in one
   format is refused as `format draws a second bar: "$bar(cost * 100)"`. Then reword `parseFormat`'s
   second-bar refusal (`format.ts:380`) to `format draws a second bar`, and change the two expectation
   sites that carry the sentence: `tests/format.test.ts:1191-1199` and `tests/configuration.test.ts:1182`.
@@ -353,7 +353,7 @@ deltas add or reword has a row below, even where only its wording moved.
   different bar in another state. Verified by `node --test tests/format.test.ts` and `node --test
   tests/configuration.test.ts` green.
 
-- [ ] 2.3 The bar's shape faults and its hint. Write `FA-B7` first: a shape the argument cannot hold
+- [x] 2.3 The bar's shape faults and its hint. Write `FA-B7` first: a shape the argument cannot hold
   takes the bar's sentence, which now hints `a bar is written $bar(name) or $bar(calculation)`; a
   literal's own fault keeps its sentence (`divides by zero`, `too large to calculate with`); and a
   provider's name defers to the check that knows the registration (`RG:A14`). Then reword the hint at
@@ -367,7 +367,7 @@ deltas add or reword has a row below, even where only its wording moved.
   `$bar`, and `$bar((contextPercent))`, which quotes `"$bar((contextPercent)"`. Verified by `node --test
   tests/format.test.ts` green.
 
-- [ ] 2.4 Close group 2. Run `pnpm typecheck`, then `pnpm test`; both exit 0, and `tests/format.test.ts`,
+- [x] 2.4 Close group 2. Run `pnpm typecheck`, then `pnpm test`; both exit 0, and `tests/format.test.ts`,
   `tests/instrument.test.ts` and `tests/registration.test.ts` are green (`RG:A8`, `RG:A9`, `RG:A10`,
   `RG:A11`, `RG:A12`, `RG:A13`, `RG:A14`, `RG:A15`, `RG:A16`, `RG:A28`, `RG:A32`).
 

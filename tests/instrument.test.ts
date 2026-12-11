@@ -1026,3 +1026,18 @@ test("redgreen A4 containProvided wraps drawn as it wraps render", async () => {
   assert.equal(wrapped.render(seed, 80, theme), "", "render is contained as it always was");
   assert.equal(wrapped.topLevelFormat, "$taiknr.saved", "the static format passes through the wrapper");
 });
+
+test("FA-I4 a provider number beside an unknown text still chooses the state", async () => {
+  const { instrumentBindings } = await import("../extensions/jefferson/components/instruments/instrument-binding.ts");
+  const { parseFormat } = await import("../extensions/jefferson/format.ts");
+  // The state is chosen from the number alone, so a provider's `pct` that answers 95 and no text
+  // takes the threshold at 90, whose state names no unknown text (statusline, "A provider number
+  // beside an unknown text"). Green at the base: this is the reading the change must not disturb.
+  const lookup = lookupWith({}, { taiknr: { pct: { text: () => undefined, number: () => 95 } } });
+  const declaration = named("context");
+  const bound = instrumentBindings(fgCheck, lookup, () => {}, new Map([[declaration.name, {
+    parsed: parseFormat(lookup, "$bar(taiknr.pct)", fgCheck), style: {}, label: "",
+    thresholds: [{ activeAt: 90, settings: { parsed: parseFormat(lookup, "hot", fgCheck) } }],
+  }]]))(declaration);
+  assert.equal(stripTerminalSequences(bound.render(seed, 20, fakeTheme())), "hot");
+});

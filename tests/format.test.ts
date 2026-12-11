@@ -1192,44 +1192,62 @@ test("Two width-taking variables", () => {
   for (const [format, second] of [
     ["$bar(contextPercent) $bar(contextTokens)", "$bar(contextTokens)"],
     ["$bar(contextPercent) $bar(contextPercent)", "$bar(contextPercent)"],
+    ["$bar(contextPercent) $bar(cost * 100)", "$bar(cost * 100)"],
   ] as const) {
     assert.throws(() => parseFormat(set, format, fgCheck),
-      { message: `format names a second width-taking variable: "${second}"` }, format);
+      { message: `format draws a second bar: "${second}"` }, format);
   }
+});
+
+test("FA-B4 a second bar in one state's formats is refused, and one calculation across states is not", () => {
+  // The same calculation in a state's `format` and in another state's `active` is one bar; a second,
+  // different one there is the inspector's refusal (design, "The bar"; statusline's two-bar rows).
+  const shared = inspectFormats(stateFormats([{
+    format: parseFormat(set, "$bar(50 + 50)", fgCheck),
+    active: parseFormat(set, "$bar(50 + 50)", fgCheck),
+  }]), set);
+  assert.equal("refused" in shared, false);
+  const different = inspectFormats(stateFormats([{
+    format: parseFormat(set, "$bar(50 + 50)", fgCheck),
+    active: parseFormat(set, "$bar(100)", fgCheck),
+  }]), set);
+  assert.deepEqual(different, { refused: "second-bar", second: "$bar(100)" });
 });
 
 test("S4a A bare bar", () => {
   assert.throws(() => parseFormat(set, "$contextPercent $bar", fgCheck),
-    { message: 'format writes a bar it cannot read: "$bar"; a bar is written $bar(name)' });
+    { message: 'format writes a bar it cannot read: "$bar"; a bar is written $bar(name) or $bar(calculation)' });
 });
 
 test("An empty argument", () => {
   assert.throws(() => parseFormat(set, "$bar()", fgCheck),
-    { message: 'format writes a bar it cannot read: "$bar()"; a bar is written $bar(name)' });
+    { message: 'format writes a bar it cannot read: "$bar()"; a bar is written $bar(name) or $bar(calculation)' });
 });
 
 test("An unclosed argument", () => {
   assert.throws(() => parseFormat(set, "$bar(contextPercent", fgCheck),
-    { message: 'format writes a bar it cannot read: "$bar(contextPercent"; a bar is written $bar(name)' });
+    { message: 'format writes a bar it cannot read: "$bar(contextPercent"; a bar is written $bar(name) or $bar(calculation)' });
 });
 
 test("A space inside the argument", () => {
-  for (const format of ["$bar( contextPercent )", "$bar (contextPercent)"]) {
-    assert.throws(() => parseFormat(set, format, fgCheck), (error: unknown) =>
-      error instanceof Error && error.message.startsWith("format writes a bar it cannot read: "), format);
-  }
+  // Whitespace between the tokens is free, so `$bar( contextPercent )` is the same bar as
+  // `$bar(contextPercent)`; a space between the name and its `(` is still a shape the bar refuses,
+  // and it quotes the piece it wrote rather than the name alone.
+  assert.equal(parseFormat(set, "$bar( contextPercent )", fgCheck).bar?.key, "contextPercent");
+  assert.throws(() => parseFormat(set, "$bar (contextPercent)", fgCheck),
+    { message: 'format writes a bar it cannot read: "$bar (contextPercent)"; a bar is written $bar(name) or $bar(calculation)' });
 });
 
 test("Two arguments", () => {
   assert.throws(() => parseFormat(set, "$bar(a,b)", fgCheck),
-    { message: 'format writes a bar it cannot read: "$bar(a,b)"; a bar is written $bar(name)' });
+    { message: 'format writes a bar it cannot read: "$bar(a,b)"; a bar is written $bar(name) or $bar(calculation)' });
 });
 
-test("$bar names the variable it draws and the inspector reports it", () => {
+test("$bar draws the calculation it writes and the inspector reports it", () => {
   const one = parseFormat(set, "$contextPercent $bar(contextPercent)", fgCheck);
   assert.deepEqual(one.names, ["contextPercent"]);
-  assert.equal(one.bar, "contextPercent");
-  assert.deepEqual(inspectFormats([one], set), { names: ["contextPercent"], bar: "contextPercent", composed: undefined });
+  assert.deepEqual(one.bar, { tokens: [{ kind: "name", name: "contextPercent" }], key: "contextPercent", written: "$bar(contextPercent)" });
+  assert.deepEqual(inspectFormats([one], set), { names: ["contextPercent"], bar: one.bar, composed: undefined });
 });
 
 test("the inspector reports a second bar as a refusal and quotes the second call", () => {
@@ -1535,11 +1553,13 @@ test("B16 a provider's negative zero renders as zero", () => {
     "no number renders as negative zero");
 });
 
-test("B17 a bar still draws a Boolean's number", () => {
+test("B17 a bar of a Boolean draws an empty track", () => {
+  // A Boolean is no number, so the bar draws 0 and the state is chosen at 0: the track is empty and
+  // no threshold's fill reaches it (owner-rulings.md R1; design, "The bar").
   const theme = fakeTheme();
   const flag = providerLookup({ recallRunning: { text: () => "deciding", number: () => 100, isBoolean: () => true } });
   assert.equal(rendered("context", "$bar(taiknr.recallRunning)", { lookup: flag, width: 10, theme }),
-    theme.style("█".repeat(10), { fg: "error" }), "the bar and the thresholds are left alone");
+    theme.style("░".repeat(10), { dim: true }), "a Boolean is no number, so the track is empty");
 });
 
 test("B18 a form's text decides blanking, never the number beside it", () => {
@@ -1858,4 +1878,106 @@ test("FA-P1 a plain format refuses a calculation, and a bare $calc stays a value
     { message: 'formats.miss names a value its composed variable does not carry: "$calc"' });
   assert.deepEqual(parsePlain(["calc"], "miss", "$calc"), [{ kind: "variable", name: "calc", modifiers: [] }],
     "a set that carries a value named calc renders it");
+});
+
+// ---- The bar's argument is a calculation -------------------------------------------------------
+
+/** A track of `width` columns with `filled` of them drawn full, styled the way a bar below 70 draws. */
+function track(filled: number, width: number, theme = fakeTheme()): string {
+  return "█".repeat(filled) + theme.style("░".repeat(width - filled), { dim: true });
+}
+
+test("FA-B1 a bar draws a calculation's number, and never its text", () => {
+  const theme = fakeTheme();
+  assert.equal(rendered("context", "$bar(contextTokens / contextWindow * 100)", { width: 20, theme }), track(8, 20),
+    "43.2% of 20 columns");
+  assert.equal(rendered("context", "$bar(50)", { width: 20, theme }), track(10, 20),
+    "a number literal is a calculation of one operand");
+  // A count is above 100, so it clamps to full and the default threshold at 90 fills the track.
+  assert.equal(rendered("context", "$bar(contextTokens)", { width: 20, theme }), theme.style("█".repeat(20), { fg: "error" }),
+    "a count clamps to full");
+  assert.equal(rendered("context", "$bar(0 - contextTokens)", { width: 20, theme }), track(0, 20), "below 0 draws empty");
+  assert.equal(rendered("context", "$bar(contextWindow - contextTokens)", { width: 20, theme }),
+    theme.style("█".repeat(20), { fg: "error" }), "above 100 clamps to full");
+});
+
+test("FA-B2 a calculated bar blanks on an unknown operand's text, label included", () => {
+  const unknownThinking = { ...seed, thinkingLevel: undefined };
+  assert.equal(rendered("context", "$bar(thinking / 2)", { readings: unknownThinking, label: "Context: ", width: 10 }), "");
+  // A composed operand is known by the kind text the binding pre-resolved, so no kind text blanks it.
+  assert.equal(rendered("notice", "$bar(notice + 1)", { width: 10 }), "");
+});
+
+test("FA-B3 two arguments are one bar when their spellings match, and two otherwise", () => {
+  const one = parseFormat(set, "$bar(contextTokens/contextWindow*100)", fgCheck);
+  const spaced = parseFormat(set, "$bar( contextTokens / contextWindow * 100 )", fgCheck);
+  const same = inspectFormats([one, spaced], set);
+  assert.equal("refused" in same, false, "whitespace makes no second bar");
+  assert.equal("refused" in same ? undefined : same.bar?.key, "contextTokens / contextWindow * 100",
+    "the identity is the tokens' spellings joined by one space");
+  assert.deepEqual(inspectFormats([one, parseFormat(set, "$bar(100 * contextTokens / contextWindow)", fgCheck)], set),
+    { refused: "second-bar", second: "$bar(100 * contextTokens / contextWindow)" });
+  assert.deepEqual(inspectFormats([parseFormat(set, "$bar(100)", fgCheck), parseFormat(set, "$bar(100.0)", fgCheck)], set),
+    { refused: "second-bar", second: "$bar(100.0)" });
+});
+
+test("FA-B5 a bar's argument is read as a number before it is read as a name", () => {
+  // Read at 200 columns, because 1.5% of a narrower track floors to the empty track no number draws.
+  const digit = lookupWith({}, { "1": { "5": { text: () => "50", number: () => 50 } } });
+  assert.equal(stripTerminalSequences(rendered("context", "$bar(1.5)", { width: 200, lookup: digit })),
+    "█".repeat(3) + "░".repeat(197));
+  const digits = lookupWith({}, { "12": { "34": { text: () => "50", number: () => 50 } } });
+  assert.equal(stripTerminalSequences(rendered("context", "$bar(12.34 + 1)", { width: 200, lookup: digits })),
+    "█".repeat(26) + "░".repeat(174), "13.34% and not 50 + 1");
+});
+
+test("FA-B6 a modifier on a calculation's bar quotes the piece as written", () => {
+  refused("$bar(contextTokens / contextWindow * 100)|bold",
+    'format puts a modifier on "$bar(contextTokens / contextWindow * 100)": "|bold"');
+  // The lone-name sentence stays as it is, and it quotes the piece it wrote.
+  refused("$bar(contextPercent)|bold", 'format puts a modifier on "$bar(contextPercent)": "|bold"');
+});
+
+test("FA-B8 the inspector gathers operand names and reports the bar as one calculation", () => {
+  assert.deepEqual(inspectFormats([parseFormat(set, "$calc(notice + 1)", fgCheck)], set),
+    { names: ["notice"], bar: undefined, composed: "notice" });
+  const answer = inspectFormats([parseFormat(set, "$bar(notice + 1)", fgCheck)], set);
+  assert.ok(!("refused" in answer));
+  assert.deepEqual(answer.names, ["notice"]);
+  assert.equal(answer.composed, "notice");
+  assert.equal(answer.bar?.written, "$bar(notice + 1)");
+});
+
+test("FA-B9 providerNameFault names an operand a provider does not provide", () => {
+  const unknown = answering({});
+  for (const format of ["$calc(taiknr.spent + 1)", "$bar(taiknr.nosuch / 2)", "$bar(2 + taiknr.nosuch)"]) {
+    const named = format.includes("spent") ? "$taiknr.spent" : "$taiknr.nosuch";
+    assert.equal(providerNameFault([parseFormat(unknown, format, fgCheck)], unknown, ["taiknr"]),
+      `names ${named}, which taiknr does not provide`, format);
+  }
+});
+
+test("FA-B7 a bar's shape faults take the bar's sentence, and a literal's keep their own", () => {
+  const sentence = (written: string): string =>
+    `format writes a bar it cannot read: ${JSON.stringify(written)}; a bar is written $bar(name) or $bar(calculation)`;
+  for (const [format, written] of [
+    ["$bar()", "$bar()"],
+    ["$bar(1, 2)", "$bar(1, 2)"],
+    ["$bar(1 2)", "$bar(1 2)"],
+    ["$bar(contextTokens +)", "$bar(contextTokens +)"],
+    ["$bar(contextPercent", "$bar(contextPercent"],
+    ["$bar((contextPercent))", "$bar((contextPercent)"],
+    ["$bar (contextPercent)", "$bar (contextPercent)"],
+    ["$bar(contextPercent) $bar", "$bar"],
+  ] as const) {
+    assert.throws(() => parseFormat(set, format, fgCheck), { message: sentence(written) }, format);
+  }
+  // A literal's own fault keeps its sentence wherever it sits, so a zero divisor inside a bar is the
+  // same sentence it is inside a calculation, quoting the piece as written.
+  refused("$bar(contextTokens / 0)", 'format divides by zero: "$bar(contextTokens / 0)"');
+  const tooLarge = `$bar(contextTokens * 2${"0".repeat(308)})`;
+  refused(tooLarge, `format writes a number too large to calculate with: ${JSON.stringify(tooLarge)}`);
+  // A provider's name defers to the check that knows the registration, so the parse refuses nothing.
+  const pending = answering({ "taiknr.nosuch": { kind: "pending", namespace: "taiknr" } });
+  assert.deepEqual(parseFormat(pending, "$bar(taiknr.nosuch / 2)", fgCheck).pending, ["taiknr"]);
 });

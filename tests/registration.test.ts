@@ -1687,7 +1687,7 @@ test("A6 every provided member fault part is exact", async (t) => {
   ]> = [
     ["a bar that throws", { saved: { text: () => "x", number: () => { throw new Error("provider"); } } },
       [{ name: "usage", defaultFormat: "$taiknr.saved $bar(taiknr.saved)" }], [],
-      /Model: anthropic\/claude-opus-4$/, "taiknr's variable saved's number threw"],
+      /Model: anthropic\/claude-opus-4 ?x ░+$/, "taiknr's variable saved's number threw"],
     ["a bar that returns text", { saved: { text: () => "x", number: () => "50" as unknown as number } },
       [{ name: "usage", defaultFormat: "$taiknr.saved $bar(taiknr.saved)" }], [],
       /Model: anthropic\/claude-opus-4 ?x ░+$/,

@@ -1178,8 +1178,8 @@ test("the document surfaces the unknown-variable guard's full message", () => {
   rejected({ instruments: { model: { format: "$nope" } } }, '"model"\'s format names a variable Jefferson does not provide: "$nope"');
 });
 
-test("the document surfaces the second-width-taker guard's full message", () => {
-  rejected({ instruments: { context: { format: "$bar(contextPercent) $bar(contextTokens)" } } }, '"context"\'s format names a second width-taking variable: "$bar(contextTokens)"');
+test("the document surfaces the second-bar guard's full message", () => {
+  rejected({ instruments: { context: { format: "$bar(contextPercent) $bar(contextTokens)" } } }, '"context"\'s format draws a second bar: "$bar(contextTokens)"');
 });
 
 test("an own instrument's format naming a colour is accepted and draws it", () => {

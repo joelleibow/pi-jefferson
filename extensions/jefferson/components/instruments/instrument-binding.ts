@@ -5,6 +5,7 @@ import { FOUNDATIONAL_OPTIONS, OFFERED_OPTIONS, type Instrument, type Instrument
 import { DEFAULT_THRESHOLDS, layerThreshold, stateAt, type Threshold } from "../../thresholds.ts";
 import { percentDrawn } from "../visuals/bar.ts";
 import {
+  calculatedNumber,
   collapse,
   composeSelected,
   foregroundCheck,
@@ -212,11 +213,11 @@ export function adaptProvidedVariables(
     const subject = (insert = ""): string => `${variableSubject(extension, name)}${insert}`;
 
     /**
-     * What one provider call answered: the value, or the fault that answered instead of it. A throw
-     * and a promise are told apart because a number's two answers differ — a throw is unknown, and a
-     * promise is no number (design D7).
+     * What one provider call answered: the value, or the fault that answered instead of it. No reader
+     * tells a throw from a promise in the answer any more — both are no number — but each fault keeps
+     * its own recorded kind, because the ledger bounds each one once per session (design, O1).
      */
-    type Called = { readonly value: unknown } | { readonly fault: "throw" | "promise" };
+    type Called = { readonly value: unknown } | { readonly fault: true };
     /**
      * The provider's call, and only it, inside the guard: classifying what it returned runs outside,
      * so a `then` getter that throws is the outer boundary's to catch (design D13).
@@ -227,14 +228,14 @@ export function adaptProvidedVariables(
         value = run();
       } catch {
         record({ scope, kind: "throw", part: `${subject(insert)} threw` });
-        return { fault: "throw" };
+        return { fault: true };
       }
       if ((typeof value === "object" && value !== null || typeof value === "function")
         && typeof (value as { then?: unknown }).then === "function") {
         // The rejection is observed, so a provider's promise cannot take pi down with it.
         (value as { then(onFulfilled: undefined, onRejected: () => void): void }).then(undefined, () => {});
         record({ scope, kind: "promise", part: `${subject(insert)} returned a promise` });
-        return { fault: "promise" };
+        return { fault: true };
       }
       return { value };
     };
@@ -332,10 +333,11 @@ export function adaptProvidedVariables(
       ...(number === undefined ? {} : {
         number: (): number | null | undefined => {
           const called = call("'s number", () => number(view()));
-          // A throw leaves the bar unknown; a promise, a value that is no number and a non-finite
-          // number all draw 0, which is the difference the two answers carry. A returned `null` and a
-          // returned `undefined` are that same "no number": only a throw is unknown (design D7).
-          if ("fault" in called) return called.fault === "throw" ? undefined : null;
+          // A throw, a promise, a value that is no number and a non-finite number are all no number: a
+          // calculation renders `?` and a bar draws 0 for each, and no reader tells a throw from a
+          // promise here any more (design, O1). A returned `null` and a returned `undefined` are that
+          // same "no number".
+          if ("fault" in called) return null;
           const value = called.value;
           if (value === undefined || value === null) return null;
           if (typeof value === "number" && Number.isFinite(value)) return value;
@@ -456,7 +458,7 @@ export function instrumentBindings(
       // The instrument's one bar variable and one composed variable, found once here from every
       // state's parse and never from the state in force, so the choice is not circular (design D6).
       const inspected = inspectFormats(parsed, lookup);
-      const barName = "refused" in inspected ? undefined : inspected.bar;
+      const barCalculation = "refused" in inspected ? undefined : inspected.bar;
       const composedName = "refused" in inspected ? undefined : inspected.composed;
       const namespaces = "refused" in inspected
         ? []
@@ -517,7 +519,7 @@ export function instrumentBindings(
       // draws the bar, or an honoured threshold sets an option other than `fill` (design DEC-8, D7).
       // A bar only a state's `active` draws still needs its number, so the number is read every
       // sample whichever text is picked.
-      const readsBar = barName !== undefined && (stateFormats([topState, ...honoured.map(threshold => threshold.bound)])
+      const readsBar = barCalculation !== undefined && (stateFormats([topState, ...honoured.map(threshold => threshold.bound)])
         .some(bound => bound.segments.some(segment => segment.kind === "bar"))
         || honoured.some(threshold => Object.keys(threshold.settings).some(key => key !== "fill")));
 
@@ -543,21 +545,18 @@ export function instrumentBindings(
       const atSample = (readings: Readings): Outcome => {
         if (slot !== undefined && slot.readings === readings) return slot.outcome;
         let outcome: Outcome;
-        if (!readsBar || barName === undefined) {
+        if (!readsBar || barCalculation === undefined) {
           outcome = { kind: "reading", number: undefined, state: pick(topState) };
         } else {
           try {
-            // The bar's slot reads that variable's number once per sample, and the one normaliser
-            // turns it into the single number both readers take. A variable with no `number` member
-            // has no number, which draws 0; only an unknown name or a throw is unknown (design D7).
-            const answer = lookup(barName);
-            const reading = answer.kind !== "known" ? undefined
-              : answer.variable.number === undefined ? null
-              : answer.variable.number(readings);
-            const number = percentDrawn(reading);
+            // The bar's slot calls the one evaluator once per sample, operands included, and reads no
+            // text. The one normaliser turns its answer into the single number both the state choice
+            // and the drawing take, so a threshold can never read a different number from the one the
+            // track drew (design, "The bar"; DEC-6, DEC-8).
+            const number = percentDrawn(calculatedNumber(barCalculation, lookup, readings));
             outcome = {
               kind: "reading",
-              number: reading === undefined ? undefined : number,
+              number,
               state: pick(stateAt(honoured, number)?.bound ?? topState),
             };
           } catch (error) {
