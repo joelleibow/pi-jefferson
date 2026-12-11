@@ -33,6 +33,8 @@ x-marbleization:
     implement_review_workflow: 67c4b0cf-00c2-4d5e-b98d-4c931aff9580
     derek: d4db47d9-eb6a-430f-b5b3-6e3872d5527e
     docs_workflow: b4748642-24db-4848-ad2d-1dc5debde36a
+    pr: 34
+    validate_workflow: 8655ae70-6194-49ad-9b20-5876ff238f66
   gates:
     council_owner: approved
     design: approved
