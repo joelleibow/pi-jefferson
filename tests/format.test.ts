@@ -1219,6 +1219,16 @@ test("S4a A bare bar", () => {
     { message: 'format writes a bar it cannot read: "$bar"; a bar is written $bar(name) or $bar(calculation)' });
 });
 
+test("S4b a bar followed by whitespace and no parenthesis quotes its own name", () => {
+  // Only a space before a real `(` is the space-before shape, whose quote runs to the `)`. A `$bar`
+  // followed by anything else still quotes `$bar`, as it did before the change, so a long format's
+  // tail never lands in the warning.
+  for (const format of ["$contextPercent $bar foo", "$bar  x"]) {
+    assert.throws(() => parseFormat(set, format, fgCheck),
+      { message: 'format writes a bar it cannot read: "$bar"; a bar is written $bar(name) or $bar(calculation)' }, format);
+  }
+});
+
 test("An empty argument", () => {
   assert.throws(() => parseFormat(set, "$bar()", fgCheck),
     { message: 'format writes a bar it cannot read: "$bar()"; a bar is written $bar(name) or $bar(calculation)' });
@@ -1258,8 +1268,8 @@ test("the inspector reports a second bar as a refusal and quotes the second call
 });
 
 test("J6 the inspector counts a second bar across a state's formats", () => {
-  // A second bar across the two states: the instrument has one bar variable whatever state's text
-  // renders, so a bar in `active` beside one in `format` is the same fault (design D7).
+  // A second bar across the two states: the instrument has one bar whatever state's text renders, so
+  // a bar in `active` beside one in `format` is the same fault (design D7).
   const answer = inspectFormats(stateFormats([{
     format: parseFormat(set, "$contextPercent $bar(contextPercent)", fgCheck),
     active: parseFormat(set, "$bar(contextTokens)", fgCheck),

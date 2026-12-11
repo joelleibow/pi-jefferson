@@ -1343,7 +1343,7 @@ test("redgreen C1 homeRelative spells a path under home the way the path variabl
   assert.equal(variable.forms?.relative?.({ ...readings, home: undefined }), "/home/joel/projects");
 });
 
-// ---- The Modifiers section: five groups, live examples, and the running theme (design D2, D4–D8) --
+// ---- The Modifiers section: six groups, live examples, and the running theme (design D2, D4–D8) ---
 
 /**
  * One frame's inputs for Modifiers: a real `Theme` rather than `fakeTheme()`, because `Colours` reads
@@ -1427,10 +1427,10 @@ const MEANINGS: ReadonlyArray<readonly [string, string]> = [
   ["accounting", "Locale accounting form on a number"],
 ];
 
-test("redgreen M5 Modifiers draws five headings, and its three modifier groups in the table's order", () => {
+test("redgreen M5 Modifiers draws six headings, and its three modifier groups in the table's order", () => {
   // The groups come from `format.ts`'s one table through its projection, so a modifier added there
   // appears here with no builder edit; the oracle is design D3's table, written out rather than read
-  // back from the code (design D3; spec "Five groups in order", "The three modifier groups").
+  // back from the code (design D3; spec "Six groups in order", "The three modifier groups").
   const content = modifiersPage();
   assert.deepEqual(headings(content), ["String", "Text attributes", "Number", "Colours", "Visuals", "Calculations"]);
   const groups = groupLines(content);
@@ -1864,8 +1864,8 @@ test("redgreen look-inst-states Instruments marks placement states and composes 
   assert.equal(named(evilTab, "taiknr.evil").texts[3], "]52;c;ZXZpbA==");
 });
 
-test("redgreen look-mods-roles Modifiers emits a table body with MODIFIERS_COLUMNS, five group colours, raw examples, and a two-run note", () => {
-  // The page opens with its note, then five groups in R1's order, each in its own painting colour, and
+test("redgreen look-mods-roles Modifiers emits a table body with MODIFIERS_COLUMNS, six group colours, raw examples, and a two-run note", () => {
+  // The page opens with its note, then six groups in R1's order, each in its own painting colour, and
   // every example is the format language's own output, which no role paints (design D2, D3, D5).
   const content = modifiersPage();
   assert.equal(tableOf(content).columns, MODIFIERS_COLUMNS);

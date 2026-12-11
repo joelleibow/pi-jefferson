@@ -3393,7 +3393,7 @@ test("Q4 a provider variable misnamed in `active` takes the provider-name senten
 
 test("J6 a second bar across the two states", () => {
   // The document is rejected and the warning names the second bar, because the instrument has one
-  // bar variable whatever state's text renders.
+  // bar whatever state's text renders.
   const { configuration } = read({
     instruments: { context: { format: "$contextPercent $bar(contextPercent)", active: "$bar(contextTokens)" } },
     rows: row("context"),
@@ -4329,6 +4329,32 @@ test("FA-C4 a Boolean operand names the flag, and two operands are two flags", (
   assert.equal(withWarning(configuration), undefined);
   assert.deepEqual(reported, [], "one Boolean operand names the flag, so active is usable");
   assert.equal(shown(configuration), "busy");
+  // A calculation in `inactive` renders while the flag reads false, so all three of a state's keys
+  // take one (statusline, "Calculations in thresholds, active, inactive, and provider defaults").
+  const idle = read({
+    instruments: {
+      recallState: {
+        label: "", format: "$calc(taiknr.recallRunning * 100)", active: "busy", inactive: "$calc(2 + 2)",
+      },
+    },
+    rows: row("recallState"),
+  }, { taiknr: recall(() => false) });
+  assert.deepEqual(idle.reported, []);
+  assert.equal(shown(idle.configuration), "4");
+  // A flag operand beside a calculated bar in `active`: the state draws its own text and its own bar,
+  // and the Boolean's no-number leaves the track empty rather than refusing the pair as two bars.
+  const barred = read({
+    instruments: {
+      recallState: {
+        label: "",
+        format: "$bar(taiknr.recallRunning * 100)",
+        active: "busy $bar(taiknr.recallRunning * 100)",
+      },
+    },
+    rows: row("recallState"),
+  }, { taiknr: recall(() => true) });
+  assert.deepEqual(barred.reported, []);
+  assert.equal(shown(barred.configuration, seed, 20), "busy " + "░".repeat(15));
   // Two flag operands are refused as naming two flags, and the pair is the second one met.
   const two = read({
     instruments: { recallState: { label: "", format: "$calc(taiknr.recallRunning + taiknr.otherFlag)", active: "busy" } },

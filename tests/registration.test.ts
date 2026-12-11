@@ -3501,6 +3501,19 @@ test("A composed kind text that does not parse", async () => {
   assert.deepEqual(notices, ["pi-jefferson: taiknr's variable state carries a kind text \"busy\" Jefferson cannot parse"]);
 });
 
+test("A default format naming another extension's variable with a pipe name after it", async () => {
+  // The form check judges a name only in the namespaces this read is asked about, and only one the
+  // registry knows: so `$other.x|short` is the foreign-namespace refusal and never a form's, whether
+  // `other` is pending or registered (providerNameFault's one home).
+  const { notices } = await noticesOf({
+    extension: "taiknr",
+    variables: { saved: { text: () => "$4.10" } },
+    instruments: [{ name: "savings", defaultFormat: "$other.x|short" }],
+  });
+  assert.deepEqual(notices,
+    ["pi-jefferson: \"taiknr.savings\"'s default format names $other.x; a default format names only taiknr's variables and Jefferson's"]);
+});
+
 test("A default format naming another extension's variable", async () => {
   // Whether or not `other` has registered: a default format names its own extension's variables and
   // Jefferson's, and no third party's (design D5).

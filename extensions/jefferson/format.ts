@@ -522,7 +522,7 @@ export function parseFormat(lookup: VariableLookup, format: string, check: Foreg
         const argumentAt = spaced ? open + format.slice(open).match(/^\s*/)![0].length : open;
         // `$bar` followed by anything but whitespace and then `(` quotes its own name, as it does
         // today; followed by whitespace and then `(`, it quotes the piece from `$` to its first `)`.
-        if (format[argumentAt] !== "(") throw barError(spaced ? format.slice(index) : "$bar");
+        if (format[argumentAt] !== "(") throw barError("$bar");
         if (spaced) {
           const close = format.indexOf(")", argumentAt);
           throw barError(close === -1 ? format.slice(index) : format.slice(index, close + 1));
@@ -1039,9 +1039,9 @@ export function resolveFormat(
       || segments[index]!.kind === "literal" && texts[index]!.trim() === "");
     if (onlyHidden) return { text: "", expiries: [] };
   }
-  // A bar draws the one number the binding normalised, and never reads a text for it. Its variable
-  // is a name the format writes, so an unknown one blanks the instrument as any other's does, and
-  // it is known exactly as any name the format writes is: by the text it arrives as (design D7).
+  // A bar draws the one number the binding normalised, and never reads a text for it. Its operands
+  // are the names the format writes, so an unknown one blanks the instrument as any other's does,
+  // and each is known exactly as any name the format writes is: by the text it arrives as (D7).
   const barSegment = segments.find(segment => segment.kind === "bar");
   let drawn = "";
   if (barSegment !== undefined) {
@@ -1103,9 +1103,9 @@ export function stateFormats<F>(states: readonly StateFormats<F>[]): F[] {
 }
 
 /**
- * The one inspector over an instrument's formats: every name they write, the one bar variable, and
- * the composed variable among them — or a second of either. It is the single home of "the formats
- * name a variable", and every rule that turns on that question reads it (design D8).
+ * The one inspector over an instrument's formats: every name they write, the one bar, and the
+ * composed variable among them — or a second of either. It is the single home of "the formats name
+ * a variable", and every rule that turns on that question reads it (design D8).
  */
 export function inspectFormats(parsed: readonly Parsed[], lookup: VariableLookup): FormatInspection {
   const names: string[] = [];
@@ -1162,10 +1162,13 @@ export function providerNameFault(
       const fault = nameFault(segment.name);
       if (fault !== undefined) return fault;
       if (segment.kind !== "variable" || segment.form === undefined) continue;
-      const answer = lookup(segment.name);
-      const forms = answer.kind === "known" ? answer.variable.forms : undefined;
-      if (forms !== undefined && Object.hasOwn(forms, segment.form)) continue;
+      // Only a name this check judges, and one the registry knows, has forms to judge: a name outside
+      // the namespaces, or a pending one, is another check's to refuse.
       const { extension } = splitVariableKey(segment.name);
+      const answer = lookup(segment.name);
+      if (!namespaces.includes(extension) || answer.kind !== "known") continue;
+      const forms = answer.variable.forms;
+      if (forms !== undefined && Object.hasOwn(forms, segment.form)) continue;
       return `puts |${segment.form} after $${segment.name}, which is no form ${extension} declares for it, no modifier and no colour of the theme`;
     }
   }

@@ -455,8 +455,8 @@ export function instrumentBindings(
       }));
       // Every format the instrument can render, in the one order the instrument-wide readers walk.
       const parsed = stateFormats(parsedStates);
-      // The instrument's one bar variable and one composed variable, found once here from every
-      // state's parse and never from the state in force, so the choice is not circular (design D6).
+      // The instrument's one bar and one composed variable, found once here from every state's
+      // parse and never from the state in force, so the choice is not circular (design D6).
       const inspected = inspectFormats(parsed, lookup);
       const barCalculation = "refused" in inspected ? undefined : inspected.bar;
       const composedName = "refused" in inspected ? undefined : inspected.composed;
