@@ -417,7 +417,7 @@ deltas add or reword has a row below, even where only its wording moved.
 
 ## 4. The configuration gates
 
-- [ ] 4.1 The gates that read operand names. Write `FA-C1` to `FA-C5` in `tests/configuration.test.ts`
+- [x] 4.1 The gates that read operand names. Write `FA-C1` to `FA-C5` in `tests/configuration.test.ts`
   first. Each is red on the base commit because the format reads as naming an unknown `$calc`. Each
   passes on 2.1's parse with no edit to `configuration.ts`, which is what the task proves: an operand
   joins `names`, so the namespace gate (`:538-545`), `pending` (`:593`), the bar-and-thresholds gate
@@ -454,14 +454,14 @@ deltas add or reword has a row below, even where only its wording moved.
   it exit nonzero, then revert it; a check that stays green is not proving its reader. Verified by
   `node --test tests/configuration.test.ts` green.
 
-- [ ] 4.2 The plain format end to end. Write `FA-C6` first: `formats.miss: "$calc(1 + 1)"` is refused
+- [x] 4.2 The plain format end to end. Write `FA-C6` first: `formats.miss: "$calc(1 + 1)"` is refused
   naming the kind and quoting `$calc(1 + 1)`, and `formats.miss: "$calc"` with no value named `calc` is
   refused as naming a value the kind does not carry, not with a calculation's refusal (`RG:A27`). It
   fails on the base commit only because of its sentence, as the council ruling records. No production
   code follows: 1.4's `parsePlain` refusal is what the check proves. Boundary cases: a kind's text whose
   set carries a value named `calc`. Verified by `node --test tests/configuration.test.ts` green.
 
-- [ ] 4.3 Close group 4. Run `pnpm typecheck`, then `pnpm test`; both exit 0, and
+- [x] 4.3 Close group 4. Run `pnpm typecheck`, then `pnpm test`; both exit 0, and
   `tests/configuration.test.ts` is green (`RG:A22`, `RG:A23`, `RG:A24`, `RG:A25`, `RG:A26`, `RG:A27`).
 
 ## 5. The provider boundary
