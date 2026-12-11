@@ -4348,3 +4348,96 @@ test("redgreen B4 sourceLabel answers Jefferson for Jefferson's own extension, a
   assert.equal(sourceLabel("jefferson"), "Jefferson");
   assert.equal(sourceLabel("taiknr"), "taiknr");
 });
+
+// ---- A provider's default format writes a calculation -------------------------------------------
+
+/** taiknr's registration as the calculation cases read it: `saved` reading the text `12` and 12. */
+const counted: Registration<"taiknr"> = {
+  extension: "taiknr",
+  fields: { saved: "string" },
+  variables: {
+    saved: {
+      text: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined,
+      number: (readings: ReadingsView) => typeof readings.saved === "string" ? Number(readings.saved) : undefined,
+    },
+  },
+  instruments: [{ name: "savings", defaultFormat: "$taiknr.saved $calc(1 + 1)" }],
+};
+
+test("FA-R1 a provider's default format writes a calculation, in either registration order", async (t) => {
+  // A default naming a calculation registers rather than reaching `splitVariableKey(undefined)`, and
+  // the calculation reads its operand from the extension's own numbers (instrument-registration, "A
+  // default format naming a calculation").
+  for (const order of ["provider-first", "Jefferson-first"] as const) {
+    const literals = await registeredRow(t, counted, [{ instrument: "taiknr.savings" }],
+      [{ extension: "taiknr", field: "saved", value: "12" }], order);
+    assert.equal(line(literals), "12 2", order);
+    assert.deepEqual(literals.notified, [], order);
+
+    const operands = await registeredRow(t, { ...counted,
+      instruments: [{ name: "savings", defaultFormat: "$taiknr.saved $calc(taiknr.saved * 2)" }],
+    }, [{ instrument: "taiknr.savings" }], [{ extension: "taiknr", field: "saved", value: "12" }], order);
+    assert.equal(line(operands), "12 24", order);
+    assert.deepEqual(operands.notified, [], order);
+  }
+});
+
+test("FA-R2 a default naming another namespace's operand is refused as a foreign namespace", async () => {
+  // The foreign-namespace check reads the parse's one names list, which holds every operand, so a
+  // calculation in a default format is refused exactly as `$other.x` in text is.
+  const { notices } = await noticesOf({ ...counted,
+    instruments: [{ name: "savings", defaultFormat: "$calc(other.x + 1)" }],
+  });
+  assert.deepEqual(notices,
+    ["pi-jefferson: \"taiknr.savings\"'s default format names $other.x; a default format names only taiknr's variables and Jefferson's"]);
+});
+
+/** taiknr with one variable whose numeric reading throws, and the text it still hands out. */
+const throwing = (format: string): Registration<"taiknr"> => ({
+  ...counted,
+  instruments: [{ name: "savings", defaultFormat: format }],
+  variables: {
+    saved: {
+      text: (readings: ReadingsView) => typeof readings.saved === "string" ? readings.saved : undefined,
+      number: () => { throw new Error("provider"); },
+    },
+  },
+});
+
+test("FA-R3 a numeric reading that throws draws 0 and keeps the text and label", async (t) => {
+  const session = await registeredRow(t, throwing("$taiknr.saved $bar(taiknr.saved / 2)"),
+    [{ instrument: "model" }, { instrument: "taiknr.savings" }],
+    [{ extension: "taiknr", field: "saved", value: "12" }]);
+  assert.match(line(session), /^Model: anthropic\/claude-opus-4 ?12 ░+$/, "the track draws empty and the text stays");
+  await settle();
+  assert.deepEqual(session.notified.map(entry => entry.message),
+    ["pi-jefferson: taiknr's variable saved's number threw"], "one fault, recorded once");
+});
+
+test("FA-R3 a throwing reading under a calculation renders its text and ?", async (t) => {
+  const session = await registeredRow(t, throwing("$taiknr.saved $calc(taiknr.saved * 2)"),
+    [{ instrument: "model" }, { instrument: "taiknr.savings" }],
+    [{ extension: "taiknr", field: "saved", value: "12" }]);
+  assert.equal(line(session), "Model: anthropic/claude-opus-4 12 ?");
+  await settle();
+  assert.deepEqual(session.notified.map(entry => entry.message),
+    ["pi-jefferson: taiknr's variable saved's number threw"]);
+});
+
+test("FA-R3 an operand's namespace contains a provider value whose then getter throws", async (t) => {
+  // Containment follows the namespaces the formats name, an operand's included: the throw reaches
+  // the outer boundary, that instrument renders nothing for the sample, and pi keeps running.
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    rows: [[{ instrument: "model" }, { instrument: "taiknr.savings" }]],
+    instruments: { "taiknr.savings": { format: "$calc(taiknr.saved + 1)", label: "" } },
+  });
+  const h = harness();
+  h.events.emit("jefferson:registration", faultyRegistration(() => ({ get then(): never { throw new Error("provider getter"); } })));
+  h.events.emit("jefferson:update", saved("$4.10"));
+  const session = await h.start({ model: { provider: "anthropic", id: "claude-opus-4" } });
+  assert.equal(line(session), "Model: anthropic/claude-opus-4", "the instrument renders nothing for that sample");
+  await settle();
+  assert.deepEqual(session.notified,
+    [{ message: "pi-jefferson: an instrument naming taiknr's variables failed to render", type: "warning" }]);
+});

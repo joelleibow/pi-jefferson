@@ -466,7 +466,7 @@ deltas add or reword has a row below, even where only its wording moved.
 
 ## 5. The provider boundary
 
-- [ ] 5.1 A provider's default format writes a calculation. Write `FA-R1` and `FA-R2` in
+- [x] 5.1 A provider's default format writes a calculation. Write `FA-R1` and `FA-R2` in
   `tests/registration.test.ts` first: a provider's `defaultFormat` of `$taiknr.saved $calc(1 + 1)`
   registers and renders `12 2` instead of reaching `splitVariableKey(undefined)`, and a default naming
   another namespace's operand, `$calc(other.x + 1)`, is refused as a foreign namespace (`RG:A29`,
@@ -483,7 +483,7 @@ deltas add or reword has a row below, even where only its wording moved.
   default naming its own variable bare, which stays refused. Verified by `node --test
   tests/registration.test.ts` green.
 
-- [ ] 5.2 A numeric reading that throws. Write `FA-R3` first: a numeric reading that throws under a
+- [x] 5.2 A numeric reading that throws. Write `FA-R3` first: a numeric reading that throws under a
   calculated bar draws 0, keeps the text and label, and reports one fault (`RG:A31`), and the same
   throwing reading under `$taiknr.saved $calc(taiknr.saved * 2)` renders the text and `?`, keeps the
   label, and reports one fault. The A6 row edited in 2.1 is green here too (`RG:A32`), and the adapter's
@@ -503,7 +503,7 @@ deltas add or reword has a row below, even where only its wording moved.
   row (`RG:A32`) is red because the base blanks a bar whose number throws, which is the mistake ruling 2
   retires. Verified by `node --test tests/registration.test.ts` green.
 
-- [ ] 5.3 Close group 5. Run `pnpm typecheck`, then `pnpm test`; both exit 0, and
+- [x] 5.3 Close group 5. Run `pnpm typecheck`, then `pnpm test`; both exit 0, and
   `tests/registration.test.ts` is green (`RG:A29`, `RG:A30`, `RG:A31`, `RG:A32`).
 
 ## 6. The overlay's `Calculations` group
