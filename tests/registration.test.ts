@@ -3505,13 +3505,29 @@ test("A default format naming another extension's variable with a pipe name afte
   // The form check judges a name only in the namespaces this read is asked about, and only one the
   // registry knows: so `$other.x|short` is the foreign-namespace refusal and never a form's, whether
   // `other` is pending or registered (providerNameFault's one home).
-  const { notices } = await noticesOf({
+  const declaration = {
     extension: "taiknr",
     variables: { saved: { text: () => "$4.10" } },
     instruments: [{ name: "savings", defaultFormat: "$other.x|short" }],
-  });
+  };
+  const { notices } = await noticesOf(declaration);
   assert.deepEqual(notices,
     ["pi-jefferson: \"taiknr.savings\"'s default format names $other.x; a default format names only taiknr's variables and Jefferson's"]);
+
+  // The registered half: `other` is known and declares no `short` form, and the namespace still
+  // decides, because a form is judged for a name the read itself asks about.
+  const events = createEventBus();
+  const registry = createRegistry();
+  registry.accept("other", { x: { text: () => "x" } }, []);
+  const ledger = createFaultLedger();
+  const seen: string[] = [];
+  ledger.open(message => seen.push(message));
+  createRegistrationListener({
+    events, registry, faults: ledger, fields: createProviderFields(() => {}), repaint: () => {}, own: SHIPPED,
+  }).receiveTheme(fakeTheme());
+  events.emit("jefferson:registration", declaration);
+  await settle();
+  assert.deepEqual(seen, notices, "a registered third party that declares no such form changes nothing");
 });
 
 test("A default format naming another extension's variable", async () => {
