@@ -373,7 +373,7 @@ deltas add or reword has a row below, even where only its wording moved.
 
 ## 3. The states
 
-- [ ] 3.1 The drawn number chooses the state. Write `FA-I1` and `FA-I2` in `tests/instrument.test.ts`
+- [x] 3.1 The drawn number chooses the state. Write `FA-I1` and `FA-I2` in `tests/instrument.test.ts`
   first: a calculated bar whose operand the registry does not know at that render renders nothing,
   throws nothing, and still takes the row's spare columns; a threshold is chosen by the number the
   calculation draws, so 75 takes the threshold at 70, whose state renders `hot`, and 50 takes the top
@@ -398,7 +398,7 @@ deltas add or reword has a row below, even where only its wording moved.
   it exit nonzero, then revert it. Boundary cases: a threshold at 0 whose format drops the bar. Verified
   by `node --test tests/instrument.test.ts` green.
 
-- [ ] 3.2 One read per sample, and an unknown operand judged per state. Write `FA-I3` and `FA-I5` first:
+- [x] 3.2 One read per sample, and an unknown operand judged per state. Write `FA-I3` and `FA-I5` first:
   two placements of one calculated bar in a row draw one number, and the operand's number runs once; an
   unknown operand blanks only the state in force that draws the bar, and a state at 0 that names neither
   renders its own text (`RG:A20`, `RG:A21`). The code they prove is 2.1's: the one number feeds both
@@ -412,7 +412,7 @@ deltas add or reword has a row below, even where only its wording moved.
   no number; a bar drawn only by an honoured threshold's own format. Verified by `node --test
   tests/instrument.test.ts` green.
 
-- [ ] 3.3 Close group 3. Run `pnpm typecheck`, then `pnpm test`; both exit 0, and
+- [x] 3.3 Close group 3. Run `pnpm typecheck`, then `pnpm test`; both exit 0, and
   `tests/instrument.test.ts` is green (`RG:A18`, `RG:A19`, `RG:A20`, `RG:A21`).
 
 ## 4. The configuration gates
