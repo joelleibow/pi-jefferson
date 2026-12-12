@@ -149,7 +149,8 @@ export function harness(options: { beforeFactory?(events: EventBus): void } = {}
   const fakePi = {
     registerCommand: (name: string, def: CommandDef) => void commands.set(name, def),
     // pi answers a fresh clone of its merged settings, so a case's held object is never the one the
-    // extension reads, and each read is counted for the cases that pin the per-sample cadence.
+    // extension reads. Each read is counted in `reads`, which the whole-`reads` comparisons in
+    // `tests/jefferson.test.ts` read: a turn boundary after disposal, and a session's replacement.
     getSettings: (): ReturnType<ExtensionAPI["getSettings"]> => {
       assert.ok(current !== undefined, "no session has started to read pi's settings from");
       current.session.reads.settings += 1;

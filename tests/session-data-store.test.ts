@@ -91,7 +91,10 @@ function newStore(
     },
     readCompactionSettings: () => {
       calls.settings++;
-      return host.compaction;
+      // pi's `getSettings()` hands back a fresh deep copy on every call, so the store must compare the
+      // settings by value; a reader that answered the same object would let a reference comparison
+      // pass here and fail on a real host (design CR-3).
+      return structuredClone(host.compaction);
     },
     // CR-3's seam, and never the store under test: pi's real resolution is proved through the feed's
     // own boundary instead (2.3). This stand-in answers the window minus the reserve it is handed.
