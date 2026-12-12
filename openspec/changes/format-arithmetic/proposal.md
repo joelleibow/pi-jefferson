@@ -18,7 +18,7 @@ Users cannot derive a new number from existing metrics in a format string, such 
 
 - A finite `$calc(...)` result with no number modifier formats in the active locale with no grouping, at most two decimals and no `-0`, and modifiers after `)` apply as after a variable except forms (`number-format.ts`; michael-orientation.md S9–S10, Trap 9). A calculation with no number renders `?` in text and draws `0` in a bar, and blanks the instrument only when an operand's own text is unknown; "no number" covers an operand with none, a divisor that reads 0, a reading that throws and a non-finite result (michael-orientation.md S7–S8). A divisor written as the literal `0` is refused when the format loads, because it is always a configuration error (`~/Projects/AGENTS.md`, "Strict and loud at contract boundaries").
 - Calculations are accepted in every state's `format`, `active` and `inactive` and in a provider's default format, while a label stays literal text (`statusline/spec.md:895-897`, `:999`) and a plain format refuses one — a composed variable's kind text, a notice kind's or a provider's — naming the kind and quoting what was written (ADR 0012; michael-orientation.md S12).
-- The `/jefferson` reference overlay adds `Calculations` as Modifiers' sixth group after `Visuals`, in the painting's teal, showing one live example that copies as written (owner-rulings.md R7; michael-orientation.md Trap 13).
+- The `/jefferson` reference overlay adds `Calculations` to Modifiers after `Number`, in the painting's teal, showing one live example that copies as written (owner-rulings.md R7, R8; michael-orientation.md Trap 13).
 
 ### Out of scope
 
@@ -40,7 +40,7 @@ None are recorded here. `council.md`'s `## Design Obligations` table is the one 
 
 ### Modified Capabilities
 - `statusline`: Add `$calc(...)` arithmetic to formats and `$bar(...)`, allow whitespace between tokens inside `$bar(...)`, drive thresholds from calculated bars, and keep arithmetic characters outside calculations as literal text.
-- `reference-overlay`: Add `Calculations` as Modifiers' sixth group after `Visuals` in teal with one live example that copies as written.
+- `reference-overlay`: Add `Calculations` to Modifiers after `Number`, in teal, with one live example that copies as written (owner-rulings.md R7, R8).
 - `instrument-registration`: Make a provided numeric reading that throws draw 0 instead of blanking the bar's instrument, point a provider function's entry cost at that rule, and let a provider's default format write a calculation.
 
 ## Impact
@@ -48,6 +48,6 @@ None are recorded here. `council.md`'s `## Design Obligations` table is the one 
 - Format parsing, validation, evaluation, bar rendering, and threshold evaluation must support `$calc(...)` expressions and multi-operand tracking across instrument states and provider default formats (research-eleanor.md).
 - Configuration and registration validation must refuse malformed calculation shapes and calculations inside a plain format — a composed variable's kind text, a notice kind's or a provider's — while preserving literal labels (`statusline/spec.md:895-897`, `:999`; research-eleanor.md).
 - A provider's default format gains the calculation, so a Jefferson older than this change refuses that instrument alone when the default names one (michael-orientation.md Trap 15).
-- `/jefferson` reference content and palette wiring gain the sixth Modifiers group `Calculations` in teal (owner-rulings.md R7).
+- `/jefferson` reference content and palette wiring gain the `Calculations` group in teal (owner-rulings.md R7, R8).
 - Existing provider extensions (`taiknr`) and the published `exports["./instruments"]` contract need no change (research-eleanor.md; michael-orientation.md S15).
 - Automated checks must pin default calculation formatting on CI's two Node versions, 22 then 26, in one job (`number-format.ts`; research-chidi.md Q3; michael-orientation.md Trap 9; `.github/workflows/ci.yml:16-17`).

@@ -3,7 +3,7 @@
 ## REMOVED Requirements
 
 ### Requirement: Modifiers is one page with five group headings
-**Reason**: R7 adds `Calculations` as a sixth group in Modifiers after `Visuals`.
+**Reason**: R7 adds `Calculations` as a sixth group in Modifiers, and R8 places it after `Number`.
 **Migration**: Replaced by "Modifiers is one page with six group headings".
 
 ## MODIFIED Requirements
@@ -13,8 +13,8 @@
 Jefferson's eight groups MUST take sun (Model), sea (Context), teal (Messages), sand (Tokens, this
 session), gold (Tokens, last turn), pink (Cost), magenta (Workspace) and purple (Status), applied
 only to Jefferson's tab. Modifiers' six groups MUST take sun (String), sea (Text attributes), sand
-(Number), magenta (Colours), purple (Visuals) and teal (Calculations). Source:
-`archive/2026-12-07-reference-look/owner-rulings.md` R2 item 4; `owner-rulings.md` R7.
+(Number), teal (Calculations), magenta (Colours) and purple (Visuals). Source:
+`archive/2026-12-07-reference-look/owner-rulings.md` R2 item 4; `owner-rulings.md` R7, R8.
 
 #### Scenario: Variables group colours
 
@@ -26,8 +26,8 @@ only to Jefferson's tab. Modifiers' six groups MUST take sun (String), sea (Text
 #### Scenario: Modifiers group colours
 
 - **WHEN** Modifiers draws on a truecolor theme
-- **THEN** `String`, `Text attributes`, `Number`, `Colours`, `Visuals` and `Calculations` draw in
-  sun, sea, sand, magenta, purple and teal (`owner-rulings.md` R7) respectively
+- **THEN** `String`, `Text attributes`, `Number`, `Calculations`, `Colours` and `Visuals` draw in
+  sun, sea, sand, teal, magenta and purple (`owner-rulings.md` R7, R8) respectively
 
 ### Requirement: Modifiers copies each line ready to paste in a format
 
@@ -84,15 +84,15 @@ names, timed description and meanings MUST draw as with a live sample. Source: `
 ### Requirement: Modifiers is one page with six group headings
 
 Modifiers MUST be one page with no tabs (`tab` and `shift+tab` do nothing) and six group headings
-in order: `String`, `Text attributes`, `Number`, `Colours`, `Visuals` and `Calculations`. Inside its
+in order: `String`, `Text attributes`, `Number`, `Calculations`, `Colours` and `Visuals`. Inside its
 body, it MUST name once each modifier and colour group's Jefferson variable and unmodified live
-text, or only the variables with no sample. Source: `owner-rulings.md` R7.
+text, or only the variables with no sample. Source: `owner-rulings.md` R7, R8.
 
 #### Scenario: Six groups in order
 
 - **WHEN** the user presses `m`
 - **THEN** Modifiers draws one table with heading lines `String`, `Text attributes`, `Number`,
-  `Colours`, `Visuals` and `Calculations` in that order, with the first selectable line highlighted
+  `Calculations`, `Colours` and `Visuals` in that order, with the first selectable line highlighted
 
 #### Scenario: The tab keys in Modifiers
 
@@ -104,7 +104,7 @@ text, or only the variables with no sample. Source: `owner-rulings.md` R7.
 - **WHEN** the highlight moves past the last line under `String` under "Arrows or j and k move the
   highlight"
 - **THEN** the heading line `Text attributes` and its spacer sit between them and are skipped, and
-  `String`, `Number`, `Colours`, `Visuals` and `Calculations` are skipped the same way
+  `String`, `Number`, `Calculations`, `Colours` and `Visuals` are skipped the same way
 
 #### Scenario: Statement names the example variables
 

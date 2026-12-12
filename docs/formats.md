@@ -82,7 +82,7 @@ A `|name` after a variable, a `$calc(...)` piece or plain text modifies that tex
 
 Here `via` renders dim, and the provider's value is capitalized.
 
-Run `/jefferson` and press `m` for **Modifiers**, the live reference for every modifier (`String`, `Text attributes`, `Number`), the running theme's foreground `Colours`, `Visuals`, and `Calculations`. Each modifier's one-line meaning lives there rather than restated here, alongside a live example over Jefferson's variables in your configured `locale`, and each line copies ready to paste. The tables below keep concrete multi-locale and scale examples that the single-locale overlay omits.
+Run `/jefferson` and press `m` for **Modifiers**, the live reference for every modifier (`String`, `Text attributes`, `Number`), `Calculations`, the running theme's foreground `Colours`, and `Visuals`. Each modifier's one-line meaning lives there rather than restated here, alongside a live example over Jefferson's variables in your configured `locale`, and each line copies ready to paste. The tables below keep concrete multi-locale and scale examples that the single-locale overlay omits.
 
 | String modifier | Effect |
 | --- | --- |

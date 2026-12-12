@@ -43,3 +43,9 @@ Decided: Michael's option A. A calculation is written `$calc(...)`, and `$bar(..
 2026-12-10. Joel, in the same reply: "we need calc to get into the overlay somewhere"
 
 Decided: the overlay shows `$calc(...)`. Joel named no place ("somewhere"), so the conductor takes Michael's orientation Question 2 pick A: a sixth group in Modifiers, after Visuals, holding one live example, in the painting's teal, which Modifiers does not use yet. A calculation draws a number, not a picture, so it does not sit under Visuals.
+
+## R8. Calculations sits right after Number
+
+2026-12-11, during his live check of the overlay. Joel: "overlay works but I'm wondering if calc should at least be after numbers? It feels just kind of thrown somewhere without reality a good reason". The conductor confirmed there was none: Calculations landed after Visuals only because it is not a visual, and placed after Number it sits beside the modifiers that format its result. Joel: "Yes please".
+
+Decided: Modifiers' six groups are, in order, `String`, `Text attributes`, `Number`, `Calculations`, `Colours` and `Visuals`. This replaces R7's placement after Visuals; R7's teal and its one live example stand.
