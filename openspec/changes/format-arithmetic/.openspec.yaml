@@ -1,0 +1,52 @@
+schema: marbleization
+created: 2026-12-10
+x-marbleization:
+  working_dir_state: existing_project
+  base_commit: ce629d8
+  branch: format-arithmetic
+  runs:
+    research_workflow: cd58c0a9-5ec1-484c-bc50-a3f37243191c
+    chidi: 44bfaf84-81f5-49f0-acbc-58b9fb9cf609
+    eleanor: e3bd2854-14aa-4282-a19c-d2417a24939a
+    michael_orientation: bb587bf3-314e-4bfc-a213-5a7d452d1c32
+    plan_1_workflow: bf9c9365-f4a8-4506-ab68-1f17856475d3
+    michael_council_rulings: 50c84037-1852-4d41-8ccf-b9695bbebe1b
+    bambadjan_council_failed_402: 41dd305e-6513-4ec0-8474-ef28b61caf20
+    plan_1b_workflow_stopped: 864549ac-3200-4a15-a97c-845f970df43f
+    plan_1c_workflow: 048e28d8-85ae-42ba-94d7-0979f0373460
+    michael_obligations_check: 65ccd276-4ec4-4b6c-83a0-ab3ad4080c87
+    plan_1d_workflow: fea575e5-8465-4d8d-9df5-2bbb0a3a9c7b
+    michael_obligations_recheck: 1d686f5d-a59a-497b-9b64-df1311355b0b
+    plan_2_workflow: 94058292-d158-4232-9ce0-9c591486f078
+    michael_stage2: 9f51d23b-b3d7-42b6-8aa2-50f643754692
+    plan_3_workflow: 4cf3430b-4ce5-4255-8a45-ff061f0c6d58
+    michael_stage3_final: 1763a4f0-afb1-4d2e-98f1-fad028e63379
+    plan_4_workflow: cc06dcc9-5164-44fb-8271-c071f0e1a3db
+    derek_redgreen: fb4c4e07-6507-4c8e-9a85-2bdec6d42cb4
+    michael_stage5_r7: 03269c9c-696a-48c6-8225-5da3fc1d651f
+    stage5_final_check_workflow: dc7dc095-6753-48ed-8fc4-92d127b1a47e
+    michael_implement_r3: 052a25c8-4532-4232-945e-8b0f7490b6a2
+    implement_workflow_stopped: 7c72d1e9-c6cc-402e-89d2-f55fb9bc0b7d
+    derek_implement: 51f497fa-ee7f-4a88-ae52-ef72b039800b
+    implement_review_failed_gate_on_resume: e29a039a-4f4a-439f-8973-a4933a71ccd8
+    michael_implement_r1: 24198d1b-0171-4d9c-8504-d49e75e57ce0
+    implement_review_workflow: 67c4b0cf-00c2-4d5e-b98d-4c931aff9580
+    derek: d4db47d9-eb6a-430f-b5b3-6e3872d5527e
+    docs_workflow: b4748642-24db-4848-ad2d-1dc5debde36a
+    pr: 34
+    validate_workflow: 8655ae70-6194-49ad-9b20-5876ff238f66
+    michael: f6b85503-ed3e-415a-b84c-d23e9b1d5bc6
+  gates:
+    council_owner: approved
+    design: approved
+    tasks: approved
+    implement: approved
+    validate: approved
+  review:
+    stage1: {status: clean, findings: 1, patched: true}
+    stage2: {status: needs_fixes, findings: 8, patched: true}
+    stage3: {round: 3, cleanStreak: 2, action: approve, finalPatchCheck: clean}
+    stage4: {findings: 0}
+    stage5: {round: 7, cleanStreak: 2, action: approve, note: "checker run after the fact; structural IDs normalised from structural/structural/", finalPatchCheck: clean}
+  redgreen:
+    gaps: 7

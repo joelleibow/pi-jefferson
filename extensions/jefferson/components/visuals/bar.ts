@@ -1,7 +1,7 @@
 /**
  * The bar: the one function that turns a reading into the number it draws, and the drawing itself.
- * A user places it with `$bar(name)`. It draws what it is handed and chooses neither a colour nor
- * a percentage, so it needs no theme and imports no other file of this package.
+ * A user places it with `$bar(name)` or `$bar(calculation)`. It draws what it is handed and chooses
+ * neither a colour nor a percentage, so it needs no theme and imports no other file of this package.
  */
 import type { ThemeStyle } from "@earendil-works/pi-coding-agent";
 

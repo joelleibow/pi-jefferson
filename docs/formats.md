@@ -1,6 +1,6 @@
 # Formats
 
-An instrument's `format` is plain text with variables placed in it. It is not Markdown. Jefferson replaces each variable with its value, already formatted, and renders the text.
+An instrument's `format` is plain text with variables placed in it. It is not Markdown. Jefferson replaces each variable with its value, already formatted, and renders the text. A `$calc(...)` piece derives a number from numeric variables and literals ([Calculations](#calculations)).
 
 ```json
 {
@@ -32,7 +32,7 @@ An extension may register after your footer first renders. Until it does, an ins
 
 ### The names
 
-[Instruments](instruments.md#the-shared-variables) lists Jefferson's own variables with the datum each one shows. Those that carry a number are what a [bar](#the-bar) draws and what a [number modifier](#number-modifiers) formats; the rest show text alone.
+[Instruments](instruments.md#the-shared-variables) lists Jefferson's own variables with the datum each one shows. Those that carry a number are what a [bar](#the-bar) or [calculation](#calculations) reads and what a [number modifier](#number-modifiers) formats; the rest show text alone.
 
 ### Upgrading from an earlier release
 
@@ -50,7 +50,9 @@ The other eight names kept their spelling. A notice kind's text still writes `$t
 
 ## Special characters
 
-`$` and `|` are the format's two special characters. A backslash makes the character after it plain text: `\$`, `\|` and `\m` render `$`, `|` and `m`. A backslash with nothing after it stays a backslash. So `a\b` renders `ab`, and `$idle\m` in a notice kind's text renders the minutes with an `m` straight after them.
+`$` and `|` are the format's two special characters. `$` begins a variable, `$bar`, `$timed` or `$calc`; `|` begins a modifier when a name follows it. `+`, `-`, `*` and `/` are operators only inside `$calc(...)` or `$bar(...)`. In ordinary text outside those pieces they are literal text, so `$contextTokens / $contextWindow * 100` renders the two values and the characters around them without calculating.
+
+In ordinary text, a backslash makes the character after it plain text: `\$`, `\|` and `\m` render `$`, `|` and `m`. A backslash with nothing after it stays a backslash. So `a\b` renders `ab`, and `$idle\m` in a notice kind's text renders the minutes with an `m` straight after them. A calculation has no escape syntax: a backslash inside `$calc(...)` or `$bar(...)` is refused.
 
 Jefferson turns each control character in a format into a space, then removes the whitespace at the start and the end. Whitespace inside the format is text.
 
@@ -72,7 +74,7 @@ A form may follow only a variable that has it, once, and before anything else. `
 
 ## Modifiers
 
-A `|name` after a variable, or after plain text, modifies that text. Modifiers chain, and each kind of modifier has its own rule: the string modifiers apply in the order the format writes them, a chain's number modifiers become one formatting of the number and run before any of them ([Number modifiers](#number-modifiers)), and an attribute or a colour takes effect wherever it is written. After plain text, a modifier covers the run of non-whitespace characters directly before it, so each word of a phrase takes its own modifier:
+A `|name` after a variable, a `$calc(...)` piece or plain text modifies that text. Modifiers chain, and each kind of modifier has its own rule: the string modifiers apply in the order the format writes them, a chain's number modifiers become one formatting of the number and run before any of them ([Number modifiers](#number-modifiers)), and an attribute or a colour takes effect wherever it is written. After plain text, a modifier covers the run of non-whitespace characters directly before it, so each word of a phrase takes its own modifier:
 
 ```
 🧠 $model via|dim $provider|capitalize
@@ -80,7 +82,7 @@ A `|name` after a variable, or after plain text, modifies that text. Modifiers c
 
 Here `via` renders dim, and the provider's value is capitalized.
 
-Run `/jefferson` and press `m` for **Modifiers**, the live reference for every modifier (`String`, `Text attributes`, `Number`), the running theme's foreground `Colours`, and `Visuals`. Each modifier's one-line meaning lives there rather than restated here, alongside a live example over Jefferson's variables in your configured `locale`, and each line copies ready to paste. The tables below keep concrete multi-locale and scale examples that the single-locale overlay omits.
+Run `/jefferson` and press `m` for **Modifiers**, the live reference for every modifier (`String`, `Text attributes`, `Number`), `Calculations`, the running theme's foreground `Colours`, and `Visuals`. Each modifier's one-line meaning lives there rather than restated here, alongside a live example over Jefferson's variables in your configured `locale`, and each line copies ready to paste. The tables below keep concrete multi-locale and scale examples that the single-locale overlay omits.
 
 | String modifier | Effect |
 | --- | --- |
@@ -92,7 +94,7 @@ Six more modifiers set pi's text attributes: `bold`, `dim`, `italic`, `underline
 
 ### Number modifiers
 
-Eleven modifiers format a number rather than text, and a number modifier never formats the text a variable prints and never parses a number out of text. Each formats the number the variable before it carries, so `$taiknr.contextTokens|group` reads `117,986` for 117986 and `$taiknr.rewriteDollars|decimal` reads `-0.10` for -0.0973, whatever those variables print as text.
+Eleven modifiers format a number rather than text, and a number modifier never formats the text a variable prints and never parses a number out of text. Each formats the number the variable or calculation before it produces, so `$taiknr.contextTokens|group` reads `117,986` for 117986 and `$taiknr.rewriteDollars|decimal` reads `-0.10` for -0.0973, whatever those variables print as text.
 
 | Number modifier | Effect |
 | --- | --- |
@@ -114,7 +116,7 @@ A number modifier may stand anywhere in a variable's chain, and the order of two
 
 A number modifier changes only the text it renders. The variable's own colour still reads the text the variable handed out, and a bar and a threshold still read the number they read before ([The bar](#the-bar)), so the number a format prints never decides where a fill changes colour.
 
-A number modifier does nothing where there is no number. `$model|group` renders the model, `via|round` renders `via`, `1234|group` renders `1234` because no number is parsed out of text, `$path|relative|round` renders the relative path, and a variable whose number the host has not reported renders its own text. The configuration file loads and nothing warns. A Boolean is no number either: a variable named for a field its extension declared `boolean` keeps its text, so a flag whose text is `deciding` and whose number is 1 reads `deciding` ([Provide instruments from your extension](extension-authors.md#number)), while a bar still draws that 1.
+A number modifier does nothing where there is no number. `$model|group` renders the model, `via|round` renders `via`, `1234|group` renders `1234` because no number is parsed out of text, `$path|relative|round` renders the relative path, and a variable whose number the host has not reported renders its own text. The configuration file loads and nothing warns. A Boolean is no number either: a variable named for a field its extension declared `boolean` keeps its text, so a flag whose text is `deciding` and whose number is 1 reads `deciding` ([Provide instruments from your extension](extension-authors.md#number)). A calculation or bar reads a Boolean as no number too, with the result [Calculations](#calculations) describes.
 
 A number modifier written after `$timed(...)` formats that variable's number as it would directly after the variable, and the piece still hides at its own instant: `$timed(contextPercent, 5)|round` reads `43` while it shows.
 
@@ -132,7 +134,7 @@ A name after the pipe is read in one order. Directly after a variable, the first
 
 A colour stacks with the rest of its chain: `$provider|accent|bold` and `$provider|bold|accent` both render the value in `accent` and bold. When one text carries two colours, the later one wins.
 
-A colour is the strongest colour there is. It beats both the instrument's `style` foreground and the colour the variable owns ([Styles](#styles)). A label has no format, so only `style` colours it. `$bar(name)` takes no modifier, so it takes no colour, and a kind's text in `formats` is plain, so a colour in one is refused.
+A colour is the strongest colour there is. It beats both the instrument's `style` foreground and the colour the variable owns ([Styles](#styles)). A label has no format, so only `style` colours it. `$bar(...)` takes no modifier, so it takes no colour, and a kind's text in `formats` is plain, so a colour in one is refused.
 
 A colour needs Jefferson 0.15.0 or later. An earlier release refuses the format that names one, as it refuses any name it does not implement.
 
@@ -146,17 +148,58 @@ To put a pipe directly before a name, write `\|`.
 
 The escape changed meaning in an earlier release. A format written `\|` used to render `\|`, because a backslash before anything except `$` was a literal backslash. It renders `|` now.
 
+## Calculations
+
+`$calc(...)` calculates a number from numeric variables and number literals. Write variable names without `$`, a form or a modifier. One operand is a calculation on its own, and binary `+`, `-`, `*` and `/` join operands. Whitespace between tokens is optional.
+
+```
+$calc(contextTokens / contextWindow * 100)|percent $bar(contextTokens / contextWindow * 100)
+```
+
+With 86,400 tokens in use and a 200,000-token window, the expression evaluates to 43.2. In `en-US`, the text reads `43.2%` and the bar fills 43.2% of its track. [The bar](#the-bar) explains the track and its thresholds.
+
+`*` and `/` bind before `+` and `-`, and operators at the same level run left to right:
+
+| Calculation | Result |
+| --- | --- |
+| `$calc(2 + 3 * 4)` | `14` |
+| `$calc(10 - 3 - 2)` | `5` |
+| `$calc(8 / 4 / 2)` | `1` |
+| `$calc(contextTokens)` with 86,400 tokens | `86400` |
+
+There is no unary operator, exponent, remainder or grouping parentheses. Write `$calc(0 - 1)` rather than `$calc(-1)`. The first `)` closes the piece, so another `)` after it is literal text.
+
+A number literal is digits with an optional decimal part, such as `5` or `1.5`. The decimal mark is always `.`, whatever the display locale is. There is no exponent, hexadecimal, digit grouping or leading decimal point: `1e3`, `0x10`, `1,000`, `.5` and `5.` are not literals. A token that is not a literal by that rule is a variable name under the same grammar as a variable elsewhere in the format. This means `1.5x` is a provider's name, while `1.5` is always a number. A provider variable whose extension name and variable name are both all digits cannot be an operand or a bar argument; `$1.5` still names that variable as an ordinary variable outside a calculation.
+
+A calculation piece requires `(` directly after `calc`. `$calc.x` still names a provider's variable. `$calc` alone is read as a variable name, and `$calc (2 + 2)` is refused for the space before its parenthesis. An operand joins the same shared set and registration checks as a variable elsewhere: a provider's pending name holds the instrument until that provider registers.
+
+A calculation reads each variable operand's numeric reading, never the number its text happens to print. An operand whose text is unknown blanks an instrument whose format in force writes that calculation or bar, label included, just as an unknown variable does. Once every operand's text is known, three cases leave the calculation with no number:
+
+- an operand has no finite numeric reading, because it is missing, `null`, a Boolean, a non-number or a numeric reading that throws;
+- a divisor reads 0, including `0 / 0`;
+- the result is not finite, such as an overflow.
+
+`$calc(...)` then renders `?`, any number modifier on it is ignored, and the rest of the instrument renders. A bar with no number draws an empty track and chooses thresholds at 0. Missing numbers, runtime zero divisors and overflows record no fault; a provider's throwing reading reports its one fault as usual. A literal zero divisor, such as `$calc(contextTokens / 0)` or `$calc(contextTokens / 0.0)`, is different: Jefferson refuses it when the configuration loads because it can never produce a number. A literal too large to represent as a finite number is refused then too.
+
+A finite result with no number modifier follows the active locale, writes no group separators, shows at most two decimals and never writes `-0`. Thus `$calc(10 / 3)` reads `3.33` in `en-US` and `3,33` in `de-DE`, and `$calc(0 - 0.001)` reads `0`.
+
+A modifier after `)` works as it does after a variable, except that no form applies to a calculation. Number modifiers format the calculated result, and string mutations, attributes and colours apply to the resulting text: `$calc(contextTokens / contextWindow * 100)|percent` reads `43.2%` for the readings above, and `$calc(2 + 2)|accent|bold` renders `4` in the theme's `accent` foreground and bold.
+
+A calculation works in every state's `format`, `active` and `inactive`, and in a provider's default format. A label stays literal, so `$calc(...)` in one renders as written. A composed variable's plain kind text refuses a calculation, as it refuses a visual, and `$timed(...)` keeps accepting only one variable name and its seconds.
+
 ## The bar
 
-`$bar(name)` draws a bar of the variable it names. `$bar(contextPercent)` fills the track as far as the context window is used, and `$bar(cost)` fills it as far as the session's dollars go. Any variable may be named, and any instrument may draw one. A bar is a visual rather than a variable: it is not in [the shared set](instruments.md#the-shared-variables), and it carries neither a form nor a modifier.
+`$bar(...)` draws a bar from a variable or a calculation. Its argument uses the grammar and numeric rules in [Calculations](#calculations); a lone variable name is a calculation of one operand, so `$bar(contextPercent)` keeps its meaning. `$bar(50)` fills half its track, and `$bar(contextTokens / contextWindow * 100)` fills from the calculated percentage. Any instrument may draw one. A bar is a visual rather than a variable: it is not in [the shared set](instruments.md#the-shared-variables), and it carries neither a form nor a modifier.
 
-The number comes from the variable itself, never from its text, so `$bar(contextPercent)` fills to the reading behind the `43.2%` the format prints and not to that rounded text. A number modifier changes the text and never this number: in `$contextPercent|round $bar(contextPercent)` the text reads `43` and the bar still fills 43.2% of its track. A value that is no number draws 0: `$bar(model)` draws its whole track unfilled, in `dim`, and the rest of the instrument renders. A value below 0 fills nothing and a value above 100 fills the track, because the number is clamped to 0–100 before anything reads it, and the drawing and the threshold that picks the state read the same clamped number.
+The number comes from the argument's numeric result, never from its text, so `$bar(contextPercent)` fills to the reading behind the `43.2%` the format prints and not to that rounded text. A number modifier elsewhere in the format changes the text and never this number: in `$contextPercent|round $bar(contextPercent)` the text reads `43` and the bar still fills 43.2% of its track.
+
+A result with no number draws 0: `$bar(model)` draws its whole track unfilled, in `dim`, and the rest of the instrument renders. A result below 0 fills nothing and one above 100 fills the track, because the result is clamped to 0–100 before anything reads it. The drawing and the threshold that picks the state read the same clamped number. An unknown operand's text instead renders nothing, label included, when the format of the state in force draws that bar.
 
 The bar takes the width the rest of the format leaves, and it shrinks to nothing when none is left. An instrument whose format in force holds a bar fills the row, and the bar can come and go: a threshold whose own format adds or drops it starts or ends that fill at that percentage, and so does the `active` a flag picks while it reports true ([Configuration](configuration.md#how-a-row-fills-the-width) says how instruments that fill share the spare columns).
 
-An instrument draws at most one bar, and every format of it names the same variable — the top level's and each threshold's own. Two different names are refused. One variable name goes between the parentheses and nothing else: no space, no comma, no second name. A bare `$bar` is refused, and so is a modifier directly after a bar.
+An instrument draws at most one bar. Its argument must have one identity across the top level and every threshold, including each state's `format`, `active` and `inactive`. Whitespace between tokens does not change that identity, so `$bar( contextPercent )` is the same bar as `$bar(contextPercent)`. Otherwise the tokens' spellings and order decide it: reordered calculations are different even when algebra would make them equal, and `100` differs from `100.0`. A different argument in another state is refused, and a second bar in one format is refused whatever it calculates. A space before the opening parenthesis, as in `$bar (contextPercent)`, is refused too, as is a modifier directly after a bar.
 
-The filled part takes the colour your settings give the fill: the theme's `warning` from 70% and its `error` from 90% unless you write a `thresholds` list of your own, and whatever colour you name for the percentages you choose ([Thresholds and the fill](configuration.md#thresholds-and-the-fill)). The bar's track is the instrument's `style` plus `dim`, and nothing you set for a fill reaches it. A known variable with no number to draw, such as `$contextPercent` with no estimate from the host, draws the unfilled, dim track. A variable whose text is unknown renders nothing, label included, as any name the format writes outside `$timed(...)` does.
+The filled part takes the colour your settings give the fill: the theme's `warning` from 70% and its `error` from 90% unless you write a `thresholds` list of your own, and whatever colour you name for the percentages you choose ([Thresholds and the fill](configuration.md#thresholds-and-the-fill)). The bar's track is the instrument's `style` plus `dim`, and nothing you set for a fill reaches it.
 
 ## The timed piece
 
@@ -186,7 +229,7 @@ A variable can be composed. Rather than one text, it has a set of formats, one f
 
 Any instrument may name `$notice`, as it may name any shared variable. A format that writes `$notice` alone shows the notice until a newer one replaces it, and `$timed(notice, 8)` hides it after eight seconds ([The timed piece](#the-timed-piece)). The `notice` instrument is only the one that shows it by default.
 
-A kind's format is plain. It names the values that belong to the set, and it takes no modifier and no form — a colour included. Styling belongs to the instrument: `style` styles the composed variable as it styles any other, and the instrument's own format colours it like any other text.
+A kind's format is plain. It names the values that belong to the set, and it takes no modifier, form, visual or calculation — a colour included. Styling belongs to the instrument: `style` styles the composed variable as it styles any other, and the instrument's own format colours it like any other text.
 
 The two sets of variables do not mix. A kind's format names the set's values, such as `$tokens`. The instrument's format names the composed variable, such as `$notice`. Each is refused in the other's place. The values belong to that one composed variable and are no shared name: `$tokens` in a notice kind's text is the notice's own count, and no shared variable is called `$tokens` ([Notices](notices.md#the-words-are-yours)).
 
@@ -194,7 +237,7 @@ The `formats` option rewrites the text of one kind at a time. [Notices](notices.
 
 ## The formats a flag picks
 
-An instrument whose formats name a provider's flag takes two more formats, `active` and `inactive`, and the latest value the provider reported picks between them ([Configuration](configuration.md#active-and-inactive)). They are formats in everything the rest of this page says: a modifier, a colour, a form, `$bar(name)` and `$timed(...)` all work in them as they work in `format`. A state's colour belongs in that state's own format, because one `style` covers both:
+An instrument whose formats name a provider's flag takes two more formats, `active` and `inactive`, and the latest value the provider reported picks between them ([Configuration](configuration.md#active-and-inactive)). They are formats in everything the rest of this page says: a modifier, a colour, a form, `$bar(...)`, `$timed(...)` and `$calc(...)` all work in them as they work in `format`. A state's colour belongs in that state's own format, because one `style` covers both:
 
 ```json
 {
@@ -217,11 +260,12 @@ Jefferson refuses a format with:
 - a second dot and a name after it, because a variable carries at most one namespace;
 - `$jefferson.x`, because a bare name is the only spelling of Jefferson's own;
 - a `$name` nothing provides, or a name in an extension's namespace that extension does not provide;
-- a bar that is not `$bar(name)`: a bare `$bar`, an empty or unclosed argument, a space or a second name inside it, or a modifier directly after it;
-- a second bar, or two different variables named by bars in one instrument;
+- a calculation Jefferson cannot read: an empty or unclosed `$calc(...)`, a space before its `(`, an unsupported operator or nested parentheses, a unary or misplaced operator, two operands with no operator, a dollar sign, backslash, pipe or comma inside it, a malformed decimal or name, a literal with no finite value, or a literal zero divisor;
+- a bar that is not `$bar(...)` holding one calculation: a bare `$bar`, an empty or unclosed argument, a space before its `(`, a malformed calculation, or a modifier directly after it;
+- a second bar in one format, or a different bar argument across an instrument's states, compared by token spelling and order with whitespace ignored;
 - a timed piece that is not `$timed(name, seconds)`: a bare `$timed`, an empty or unclosed argument, a space before the comma or none after it, a second argument, seconds outside 1 to 60, or seconds written with a leading zero;
 - `$timed(...)` over a variable another extension provides, because such a variable carries no last change to count from;
 - a modifier with nothing before it;
-- a modifier or a visual inside a kind's format, `$timed(...)` and `$bar(...)` alike.
+- a modifier, visual or calculation inside a kind's format, `$timed(...)`, `$bar(...)` and `$calc(...)` alike.
 
 For one of Jefferson's instruments, the footer then renders the default row, and one warning names the fault ([Configuration](configuration.md#what-a-rejected-configuration-file-renders)). For an instrument from another extension, only that instrument is refused ([Configuration](configuration.md#an-extensions-instrument)).

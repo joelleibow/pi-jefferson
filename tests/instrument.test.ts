@@ -1026,3 +1026,106 @@ test("redgreen A4 containProvided wraps drawn as it wraps render", async () => {
   assert.equal(wrapped.render(seed, 80, theme), "", "render is contained as it always was");
   assert.equal(wrapped.topLevelFormat, "$taiknr.saved", "the static format passes through the wrapper");
 });
+
+test("FA-I4 a provider number beside an unknown text still chooses the state", async () => {
+  const { instrumentBindings } = await import("../extensions/jefferson/components/instruments/instrument-binding.ts");
+  const { parseFormat } = await import("../extensions/jefferson/format.ts");
+  // The state is chosen from the number alone, so a provider's `pct` that answers 95 and no text
+  // takes the threshold at 90, whose state names no unknown text (statusline, "A provider number
+  // beside an unknown text"). Green at the base: this is the reading the change must not disturb.
+  const lookup = lookupWith({}, { taiknr: { pct: { text: () => undefined, number: () => 95 } } });
+  const declaration = named("context");
+  const bound = instrumentBindings(fgCheck, lookup, () => {}, new Map([[declaration.name, {
+    parsed: parseFormat(lookup, "$bar(taiknr.pct)", fgCheck), style: {}, label: "",
+    thresholds: [{ activeAt: 90, settings: { parsed: parseFormat(lookup, "hot", fgCheck) } }],
+  }]]))(declaration);
+  assert.equal(stripTerminalSequences(bound.render(seed, 20, fakeTheme())), "hot");
+});
+
+/** The reading a counted token total makes: the window is fixed, so the share is the tokens'. */
+function atTokens(tokens: number): Readings {
+  return { ...seed, contextUsage: { tokens, percent: (tokens / 200000) * 100, contextWindow: 200000 } };
+}
+
+/** A provider set whose numbers a calculated bar can reach. */
+const numbered = lookupWith({}, {
+  taiknr: {
+    saved: { text: () => "4.10", number: () => 4.1 },
+    zero: { text: () => "0", number: () => 0 },
+    recallRunning: { text: () => "deciding", number: () => 1, isBoolean: () => true },
+  },
+});
+
+test("FA-I1 a calculated bar whose operand the registry does not know renders nothing and throws nothing", async () => {
+  const { instrumentBindings } = await import("../extensions/jefferson/components/instruments/instrument-binding.ts");
+  const { parseFormat } = await import("../extensions/jefferson/format.ts");
+  const declaration = named("context");
+  // Parsed where taiknr's variable is known, and bound where it is not: the lookup is live, so a
+  // render can meet an operand the registry does not know (registration.ts's live lookup).
+  const bound = instrumentBindings(fgCheck, set, () => {}, new Map([[declaration.name, {
+    parsed: parseFormat(numbered, "$bar(taiknr.saved * 2)", fgCheck), style: {}, label: "",
+  }]]))(declaration);
+  assert.equal(bound.render(seed, 20, fakeTheme()), "", "nothing renders, and nothing throws");
+  assert.equal(bound.fills(seed), true, "the row's spare columns are still the bar's");
+});
+
+test("FA-I2 a threshold is chosen by the number a calculated bar draws", async () => {
+  const { instrumentBindings } = await import("../extensions/jefferson/components/instruments/instrument-binding.ts");
+  const { parseFormat } = await import("../extensions/jefferson/format.ts");
+  const theme = fakeTheme();
+  const declaration = named("context");
+  /** One bound instrument whose states are the `activeAt` and format pairs a case names. */
+  const bound = (format: string, lookup: typeof set, states: ReadonlyArray<readonly [number, string]> = []) =>
+    instrumentBindings(fgCheck, lookup, () => {}, new Map([[declaration.name, {
+      parsed: parseFormat(lookup, format, fgCheck), style: {}, label: "",
+      thresholds: states.map(([activeAt, stateFormat]) => ({
+        activeAt, settings: { parsed: parseFormat(lookup, stateFormat, fgCheck) },
+      })),
+    }]]))(declaration);
+
+  // 75 takes the threshold at 70, whose state renders its own text; 50 takes the top level's track.
+  const hot = bound("$bar(contextTokens / contextWindow * 100)", set, [[70, "hot"]]);
+  assert.equal(stripTerminalSequences(hot.render(atTokens(150000), 20, theme)), "hot");
+  const half = bound("$bar(contextTokens / contextWindow * 100)", set, [[70, "hot"]]);
+  assert.equal(stripTerminalSequences(half.render(atTokens(100000), 20, theme)), "█".repeat(10) + "░".repeat(10));
+  // A threshold's own format may be the calculation, and it renders the number the state was chosen by.
+  const shown = bound("$bar(contextTokens / contextWindow * 100)", set, [[70, "$calc(contextTokens / contextWindow * 100)"]]);
+  assert.equal(stripTerminalSequences(shown.render(atTokens(150000), 20, theme)), "75");
+  // The flag half: a Boolean's number is never read, so both bars choose the state at 0.
+  const flagThresholds = [[0, "zero"], [50, "half"]] as const;
+  assert.equal(stripTerminalSequences(bound("$bar(taiknr.saved / taiknr.zero)", numbered, flagThresholds).render(seed, 20, theme)),
+    "zero", "a divisor that reads 0 is no number");
+  assert.equal(stripTerminalSequences(bound("$bar(taiknr.recallRunning * 100)", numbered, flagThresholds).render(seed, 20, theme)),
+    "zero", "a Boolean is no number");
+});
+
+test("FA-I3 one calculation is read once per sample, operands included", async () => {
+  const { instrumentBindings } = await import("../extensions/jefferson/components/instruments/instrument-binding.ts");
+  const { parseFormat } = await import("../extensions/jefferson/format.ts");
+  let calls = 0;
+  const counted = lookupWith({ counted: { text: () => "75", number: () => { calls += 1; return 75; } } });
+  const declaration: InstrumentDeclaration = { ...named("context"), name: "counted.calc" };
+  const bound = instrumentBindings(fgCheck, counted, () => {}, new Map([[declaration.name, {
+    parsed: parseFormat(counted, "$bar(counted / 2)", fgCheck), style: {}, label: "",
+  }]]))(declaration);
+  const theme = fakeTheme();
+  const first = bound.render(seed, 20, theme);
+  const second = bound.render(seed, 20, theme);
+  assert.equal(first, second, "both placements draw the one number the sample chose");
+  assert.equal(stripTerminalSequences(first), "█".repeat(7) + "░".repeat(13));
+  assert.equal(calls, 1, "the operand's number ran once for the sample");
+});
+
+test("FA-I5 an unknown operand blanks only the state in force that draws the bar", async () => {
+  const { instrumentBindings } = await import("../extensions/jefferson/components/instruments/instrument-binding.ts");
+  const { parseFormat } = await import("../extensions/jefferson/format.ts");
+  const theme = fakeTheme();
+  const declaration = named("context");
+  const unknownThinking: Readings = { ...seed, thinkingLevel: undefined };
+  const bound = instrumentBindings(fgCheck, set, () => {}, new Map([[declaration.name, {
+    parsed: parseFormat(set, "$bar(thinking / 2)", fgCheck), style: {},
+    thresholds: [{ activeAt: 0, settings: { parsed: parseFormat(set, "no estimate", fgCheck) } }],
+  }]]))(declaration);
+  assert.equal(stripTerminalSequences(bound.render(unknownThinking, 20, theme)), "Context: no estimate",
+    "the state at 0 names neither the bar nor its operand");
+});

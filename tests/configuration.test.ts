@@ -1178,8 +1178,8 @@ test("the document surfaces the unknown-variable guard's full message", () => {
   rejected({ instruments: { model: { format: "$nope" } } }, '"model"\'s format names a variable Jefferson does not provide: "$nope"');
 });
 
-test("the document surfaces the second-width-taker guard's full message", () => {
-  rejected({ instruments: { context: { format: "$bar(contextPercent) $bar(contextTokens)" } } }, '"context"\'s format names a second width-taking variable: "$bar(contextTokens)"');
+test("the document surfaces the second-bar guard's full message", () => {
+  rejected({ instruments: { context: { format: "$bar(contextPercent) $bar(contextTokens)" } } }, '"context"\'s format draws a second bar: "$bar(contextTokens)"');
 });
 
 test("an own instrument's format naming a colour is accepted and draws it", () => {
@@ -3393,7 +3393,7 @@ test("Q4 a provider variable misnamed in `active` takes the provider-name senten
 
 test("J6 a second bar across the two states", () => {
   // The document is rejected and the warning names the second bar, because the instrument has one
-  // bar variable whatever state's text renders.
+  // bar whatever state's text renders.
   const { configuration } = read({
     instruments: { context: { format: "$contextPercent $bar(contextPercent)", active: "$bar(contextTokens)" } },
     rows: row("context"),
@@ -4264,4 +4264,129 @@ test("redgreen look-B5 every placement carries the alignment its row wrote, past
     theme: fakeTheme(),
   }).source);
   assert.deepEqual(absent.placements.map(one => one.align), Array.from({ length: DEFAULT_CELLS }, () => "left"));
+});
+
+// ---- A calculation's operands are names the gates read ------------------------------------------
+
+test("FA-C1 an operand's namespace holds the instrument, which renders after the registration", () => {
+  const { configuration, registry } = readWithProvider({
+    instruments: { llm: { label: "", format: "$calc(taiknr.saved * 2)" } },
+    rows: row("llm"),
+  }, {});
+  assert.equal(withWarning(configuration), undefined);
+  // The instrument is held on the namespace its operand names, so the operator's own name reaches
+  // the pending list exactly as a `$taiknr.saved` in text does.
+  assert.deepEqual(configuration.pendingNamespaces.map(pending => pending.extension), ["taiknr"]);
+  const cell = configuration.rows[0]!.cells[0]!;
+  assert.equal(cell.holder.current.render(seed, 80, fakeTheme()), DEFAULT_CELL_TEXT, "held while taiknr is pending");
+  registry.accept("taiknr", { saved: { text: () => "4.10", number: () => 4.1 } }, []);
+  assert.equal(cell.holder.current.render(seed, 80, fakeTheme()), "8.2", "one warning, and the value once it registers");
+});
+
+test("FA-C2 a calculated bar is a bar, so thresholds and fill load on it", () => {
+  const held = readDocument({
+    instruments: {
+      context: { label: "", format: "$bar(50 + 50)", thresholds: [{ activeAt: 90, fill: { fg: "error" } }] },
+    },
+    rows: row("context"),
+  });
+  assert.equal(withWarning(held), undefined, "a calculated bar accepts thresholds and fill");
+  const drawn = rendered(held, seed, 20);
+  assert.equal(stripTerminalSequences(drawn), "█".repeat(20));
+  assert.equal(drawn, fakeTheme().style("█".repeat(20), { fg: "error" }), "100 takes the threshold at 90");
+});
+
+test("FA-C3 a composed operand makes formats usable and opens the notice feed", () => {
+  const notice = readDocument({
+    instruments: {
+      notice: { label: "", format: "$calc(notice + 1)", formats: { miss: "Cache miss: $tokens tokens$cost" } },
+    },
+    rows: row("notice"),
+  });
+  assert.equal(withWarning(notice), undefined);
+  assert.equal(notice.namesNotice, true, "the operand opens the notice subscriptions");
+  const cell = notice.rows[0]!.cells[0]!;
+  const withNotice: Readings = { ...seed, notice: { kind: "miss", values: { tokens: "1200", cost: "$0.03" } } };
+  assert.equal(stripTerminalSequences(cell.holder.current.render(withNotice, 80, fakeTheme())), "?",
+    "a composed operand is known by its kind text and carries no number");
+  assert.equal(cell.holder.current.render(seed, 80, fakeTheme()), "", "no notice means no kind text, so it blanks");
+
+  // The bar half, beside the `$bar(notice)` case: an empty dim track while a notice shows, and
+  // nothing at all while none does.
+  const bar = readDocument({ instruments: { notice: { label: "", format: "$bar(notice + 1)" } }, rows: row("notice") });
+  assert.equal(withWarning(bar), undefined);
+  assert.equal(bar.namesNotice, true);
+  const barCell = bar.rows[0]!.cells[0]!;
+  assert.equal(stripTerminalSequences(barCell.holder.current.render(withNotice, 20, fakeTheme())), "░".repeat(20));
+  assert.equal(barCell.holder.current.render(seed, 20, fakeTheme()), "");
+});
+
+test("FA-C4 a Boolean operand names the flag, and two operands are two flags", () => {
+  const { configuration, reported } = read({
+    instruments: { recallState: { label: "", format: "$calc(taiknr.recallRunning * 100)", active: "busy" } },
+    rows: row("recallState"),
+  }, { taiknr: recall(() => true) });
+  assert.equal(withWarning(configuration), undefined);
+  assert.deepEqual(reported, [], "one Boolean operand names the flag, so active is usable");
+  assert.equal(shown(configuration), "busy");
+  // A calculation in `inactive` renders while the flag reads false, so all three of a state's keys
+  // take one (statusline, "Calculations in thresholds, active, inactive, and provider defaults").
+  const idle = read({
+    instruments: {
+      recallState: {
+        label: "", format: "$calc(taiknr.recallRunning * 100)", active: "busy", inactive: "$calc(2 + 2)",
+      },
+    },
+    rows: row("recallState"),
+  }, { taiknr: recall(() => false) });
+  assert.deepEqual(idle.reported, []);
+  assert.equal(shown(idle.configuration), "4");
+  // A flag operand beside a calculated bar in `active`: the state draws its own text and its own bar,
+  // and the Boolean's no-number leaves the track empty rather than refusing the pair as two bars.
+  const barred = read({
+    instruments: {
+      recallState: {
+        label: "",
+        format: "$bar(taiknr.recallRunning * 100)",
+        active: "busy $bar(taiknr.recallRunning * 100)",
+      },
+    },
+    rows: row("recallState"),
+  }, { taiknr: recall(() => true) });
+  assert.deepEqual(barred.reported, []);
+  assert.equal(shown(barred.configuration, seed, 20), "busy " + "░".repeat(15));
+  // Two flag operands are refused as naming two flags, and the pair is the second one met.
+  const two = read({
+    instruments: { recallState: { label: "", format: "$calc(taiknr.recallRunning + taiknr.otherFlag)", active: "busy" } },
+    rows: row("recallState"),
+  }, { taiknr: { variables: { ...recall(() => true).variables, otherFlag: { text: () => "x", isBoolean: () => true, booleanValue: () => true } } } });
+  assert.equal(shown(two.configuration), placeholder());
+  assert.deepEqual(parts(two.reported), ['instrument "recallState" names two flags: $taiknr.otherFlag']);
+});
+
+test("FA-C5 an operand the provider does not provide refuses that instrument alone", () => {
+  for (const format of ["$calc(taiknr.nosuch + 1)", "$bar(taiknr.nosuch / 2)"]) {
+    const { configuration, reported } = readWithProvider({
+      instruments: { llm: { format } },
+      rows: [[{ instrument: "llm" }], [{ instrument: "model" }]],
+    }, { taiknr: { saved: { text: () => "$4.10" } } });
+    assert.equal(withWarning(configuration), undefined, format);
+    assert.equal(configuration.rows[0]?.cells[0]?.holder.current.render(seed, 80, fakeTheme()), DEFAULT_CELL_TEXT, format);
+    assert.equal(configuration.rows[1]?.cells[0]?.holder.current.render(seed, 80, fakeTheme()),
+      "Model: anthropic/claude-opus-4", "the rest of the document renders");
+    assert.deepEqual(reported, [{
+      scope: "jefferson.custom.llm",
+      kind: "unknown-provider-name",
+      part: '"llm"\'s format names $taiknr.nosuch, which taiknr does not provide',
+    }], format);
+  }
+});
+
+test("FA-C6 a calculation in a notice kind's plain text is refused naming the kind", () => {
+  rejected({ instruments: { notice: { formats: { miss: "$calc(1 + 1)" } } } },
+    '"notice"\'s formats.miss puts a calculation in a plain format: "$calc(1 + 1)"');
+  // A bare `$calc` with no `(` stays a value name, and takes the value row rather than a
+  // calculation's refusal.
+  rejected({ instruments: { notice: { formats: { miss: "$calc" } } } },
+    '"notice"\'s formats.miss names a value its composed variable does not carry: "$calc"');
 });

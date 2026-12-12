@@ -1,8 +1,9 @@
 /**
  * The Modifiers section's content for one frame: the statement row naming each group's example
- * variable, the three modifier groups read off `format.ts`'s one table, the running theme's
- * foreground colours, and the two visuals — a live `$bar(contextPercent)` and a described
- * `$timed(notice, 8)` (design D2, D4–D8).
+ * variable, the three modifier groups read off `format.ts`'s one table, a live calculation beside
+ * Number, the running theme's foreground colours, and the two visuals — a live
+ * `$bar(contextPercent)` and a described `$timed(notice, 8)` — in R8's order (design D2, D4–D8;
+ * `format-arithmetic` R8, Trap-13).
  *
  * It sits directly under `extensions/jefferson/` because it reads `format.ts`, the registry and the
  * read, which no file under `components/` may (ADR 0009). It holds no state, no timer and no cache:
@@ -59,9 +60,10 @@ const GROUP_COLOURS_BY_HEADING: Readonly<Record<ModifierKind, GroupColour>> = {
   number: "sand",
 };
 
-/** `Colours` and `Visuals` are not modifier kinds, so they take their colours here (design D2). */
+/** `Colours`, `Visuals` and `Calculations` are not modifier kinds, so they take their colours here. */
 const COLOURS_GROUP: GroupColour = "magenta";
 const VISUALS_GROUP: GroupColour = "purple";
+const CALCULATIONS_GROUP: GroupColour = "teal";
 
 /** The `✦` and the words that follow it in the note the table opens with (design D3). */
 const NOTE_STAR = "✦";
@@ -76,6 +78,13 @@ const TIMED_EXAMPLE_SECONDS = 8;
 const TIMED_DESCRIPTION = `shows ${TIMED_EXAMPLE_SECONDS}s, then hides`;
 const TIMED_WRITTEN = `$timed(notice, ${TIMED_EXAMPLE_SECONDS})`;
 const TIMED_MEANING = "Shows after each change";
+
+/** The bare registry key of the variable the calculation example reads (design Trap-13). */
+const COST_VARIABLE = "cost";
+
+/** The calculation's written text and its meaning; a calculation draws a number, not a picture. */
+const CALCULATION_WRITTEN = `$calc(${COST_VARIABLE} * 100)`;
+const CALCULATION_MEANING = "The session's cost in cents.";
 
 /** What stands between the statement's two parts. */
 const STATEMENT_JOIN = " · ";
@@ -122,7 +131,7 @@ function statementOf(inputs: ReferenceInputs): string {
 
 /**
  * The Modifiers section's content: one page with no sources, the statement as the note that opens
- * the table's body, and one table of five groups (design D1, D4–D8).
+ * the table's body, and one table of six groups (design D1, D4–D8).
  */
 export const modifiersPage: SectionBuilder = (inputs, _source, _width) => {
   const isForeground = foregroundCheck(inputs.theme);
@@ -164,6 +173,23 @@ export const modifiersPage: SectionBuilder = (inputs, _source, _width) => {
       });
     }
   }
+
+  // A calculation draws a number, not a picture, and it sits beside the modifiers that format its
+  // result, so the group comes directly after Number and before Colours (owner-rulings.md R8). Its
+  // example is the format language's own output at width 0, and the binder blanks the column when an
+  // operand's text is unknown, so no live sample and no cost both draw an empty `looks like`.
+  entries.push({ kind: "heading", text: "Calculations", colour: CALCULATIONS_GROUP });
+  entries.push({
+    kind: "line",
+    id: CALCULATION_WRITTEN,
+    name: CALCULATION_WRITTEN,
+    shownName: CALCULATION_WRITTEN,
+    cells: [
+      { text: CALCULATION_WRITTEN },
+      { text: exampleAt(COST_VARIABLE, CALCULATION_WRITTEN, 0), role: "raw" },
+      { text: CALCULATION_MEANING },
+    ],
+  });
 
   // The running theme's own answer, filtered the way the parse filters it and sorted by code unit, so
   // `|dim` stays under Text attributes, no background appears, and no theme's enumeration shows
