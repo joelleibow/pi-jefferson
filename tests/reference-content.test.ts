@@ -18,6 +18,7 @@ import type {
 } from "../extensions/jefferson/components/reference/reference-lines.ts";
 import { colourFor } from "../extensions/jefferson/components/reference/palette.ts";
 import { branchVariables } from "../extensions/jefferson/components/variables/branch.ts";
+import { compactionVariables } from "../extensions/jefferson/components/variables/compaction.ts";
 import { contextVariables } from "../extensions/jefferson/components/variables/context.ts";
 import { costVariables } from "../extensions/jefferson/components/variables/cost.ts";
 import { HEADINGS } from "../extensions/jefferson/components/variables/headings.ts";
@@ -99,6 +100,7 @@ const GROUPED: ReadonlyArray<[file: string, record: Readonly<Record<string, Inte
   ["model.ts", modelVariables, HEADINGS.model],
   ["thinking.ts", thinkingVariables, HEADINGS.model],
   ["context.ts", contextVariables, HEADINGS.context],
+  ["compaction.ts", compactionVariables, HEADINGS.context],
   ["messages.ts", messagesVariables, HEADINGS.messages],
   ["cost.ts", costVariables, HEADINGS.cost],
   ["rebilling.ts", rebillingVariables, HEADINGS.cost],
@@ -252,6 +254,8 @@ const live: Readings = {
   latestResponseUsage: { input: 4_000, output: 1_200, cacheRead: 22_000, cacheWrite: 800 },
   messageCounts: { total: 67, user: 7, assistant: 32, toolCalls: 5, toolResults: 27 },
   cacheRebilling: { cost: 0.051, tokens: 10_697, misses: 3 },
+  compactionLimit: undefined,
+  compactions: 0,
   notice: { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" } },
   instants: zeroInstants,
   sampledAt: 0,
@@ -1925,4 +1929,41 @@ test("FA-OV2 Calculations' example is empty with no live sample or an unknown op
   const noCost = lineNamed(modifiersPage({ ...numbered, totals: undefined }), "$calc(cost * 100)");
   assert.equal(noCost.texts[1], "");
   assert.equal(noCost.texts[0], "$calc(cost * 100)");
+});
+
+// ---- The two compaction names under the Context heading (task 2.7) --------------------------------
+
+test("A47 the two compaction names sit under Context in that heading's colour", () => {
+  const content = referenceContent(inputsOf(live, registryOf(...own)), "variables", undefined, WIDTH);
+  assert.deepEqual(headings(content), [
+    "Model", "Context", "Messages", "Tokens, this session", "Tokens, last turn", "Cost", "Workspace", "Status",
+  ], "the eight headings are the eight");
+  const entries = entriesOf(content);
+  const at = entries.findIndex(line => line.kind === "heading" && line.text === HEADINGS.context);
+  assert.notEqual(at, -1, "the Context heading draws");
+  const heading = entries[at];
+  // The sea colour Jefferson's own Context heading draws, which the reference fixes per heading
+  // rather than hashing (`reference-variables.ts`, HEADING_COLOURS).
+  assert.equal(heading?.kind === "heading" ? heading.colour : undefined, "sea",
+    "the sea colour that heading draws");
+  const next = entries.findIndex((line, index) => index > at && line.kind === "heading");
+  const under = entries.slice(at + 1, next === -1 ? undefined : next)
+    .flatMap(line => line.kind === "line" ? [line.name] : []);
+  for (const name of ["$compactionLimit", "$compactions"]) {
+    assert.ok(under.includes(name), `${name} sits under Context: ${JSON.stringify(under)}`);
+  }
+});
+
+test("A48 each compaction name carries its heading and its one-line meaning", () => {
+  const content = referenceContent(inputsOf(live, registryOf(...own)), "variables", undefined, WIDTH);
+  for (const [name, meaning] of [
+    ["$compactionLimit", "the context tokens above which pi compacts automatically"],
+    ["$compactions", "how many compactions the current branch holds"],
+  ] as const) {
+    const line = named(content, name);
+    assert.equal(line.texts[3], meaning, `${name}'s one-line meaning`);
+  }
+  for (const name of ["compactionLimit", "compactions"]) {
+    assert.equal(SHIPPED.variables[name]?.group, HEADINGS.context, `$${name}'s heading`);
+  }
 });

@@ -48,6 +48,8 @@ const seed: Readings = {
   latestResponseUsage: undefined,
   messageCounts: { total: 0, user: 0, assistant: 0, toolCalls: 0, toolResults: 0 },
   cacheRebilling: { cost: 0, tokens: 0, misses: 0 },
+  compactionLimit: undefined,
+  compactions: 0,
   instants: zeroInstants,
   sampledAt: 0,
 };
@@ -843,6 +845,8 @@ test("a shipped default label does not render over an unknown datum", () => {
     contextUsage: undefined, totals: undefined, latestResponseUsage: undefined,
     messageCounts: undefined,
     cacheRebilling: undefined,
+    compactionLimit: undefined,
+    compactions: undefined,
     instants: zeroInstants, sampledAt: undefined,
   };
   for (const name of ["path", "context", "tokens", "cost", "model"]) {
@@ -2339,6 +2343,7 @@ test("each of Jefferson's variables counts from the instant of the reading it sh
     ["provider", at("provider")], ["model", at("model")], ["thinking", at("thinkingLevel")],
     ["contextTokens", at("contextTokens")], ["contextWindow", at("contextWindow")],
     ["contextPercent", at("contextPercent")],
+    ["compactionLimit", at("compactionLimit")], ["compactions", at("compactions")],
     ["totalMessages", at("totalMessages")], ["userMessages", at("userMessages")],
     ["assistantMessages", at("assistantMessages")], ["toolCalls", at("toolCalls")],
     ["toolResults", at("toolResults")],
@@ -4389,4 +4394,251 @@ test("FA-C6 a calculation in a notice kind's plain text is refused naming the ki
   // calculation's refusal.
   rejected({ instruments: { notice: { formats: { miss: "$calc" } } } },
     '"notice"\'s formats.miss names a value its composed variable does not carry: "$calc"');
+});
+
+// ---- The compaction limit and the compaction count (tasks 2.6, 2.7) ------------------------------
+
+/** One readings literal at the limit the case names, over the usage the case names. */
+function atLimit(limit: number | undefined, usage: Readings["contextUsage"] = seed.contextUsage): Readings {
+  return { ...seed, contextUsage: usage, compactionLimit: limit };
+}
+
+/** A 200,000-token window with `tokens` in use, as the host reports it; `null` is after a compaction. */
+function usageOf(tokens: number | null, contextWindow = 200_000): Readings["contextUsage"] {
+  return { tokens, percent: tokens === null ? null : (tokens / contextWindow) * 100, contextWindow };
+}
+
+/**
+ * One row's cells, each rendered at the width the case names for it and stripped of terminal
+ * sequences. The document is asserted accepted first, so a case's red is the refusal it would get
+ * from a format naming a variable Jefferson does not provide.
+ */
+function renderedCells(document: unknown, readings: Readings, widths: number[]): string[] {
+  const held = readDocument(document);
+  const warning = withWarning(held);
+  assert.equal(warning, undefined, `the document is accepted: ${warning}`);
+  return (held.rows[0]?.cells ?? []).map((cell, index) =>
+    stripTerminalSequences(cell.holder.current.render(readings, widths[index] ?? 80, fakeTheme())));
+}
+
+test("A27 the limit's own text is the compact count the window writes", () => {
+  // A 1,000,000-token window and a 600,000-token reserve leave 400,000, which writes as `$contextWindow`
+  // writes 400,000 (spec "The limit's own text").
+  assert.deepEqual(
+    renderedCells({
+      instruments: { compactLimit: { label: "", format: "$compactionLimit" } },
+      rows: [[{ instrument: "compactLimit" }]],
+    }, atLimit(400_000, usageOf(200_000, 1_000_000)), [80]),
+    ["400k"],
+  );
+});
+
+test("A28 a negative limit writes a hyphen-minus before its compact magnitude", () => {
+  assert.deepEqual(
+    renderedCells({
+      instruments: { compactLimit: { label: "", format: "$compactionLimit" } },
+      rows: [[{ instrument: "compactLimit" }]],
+    }, atLimit(-400_000), [80]),
+    ["-400k"],
+  );
+});
+
+test("A29 context measured against the limit fills the bar's share of the row", () => {
+  assert.deepEqual(
+    renderedCells({
+      instruments: { context: { label: "", format: "$bar(contextTokens / compactionLimit * 100)" } },
+      rows: [[{ instrument: "context" }]],
+    }, atLimit(400_000, usageOf(200_000, 1_000_000)), [20]),
+    ["█".repeat(10) + "░".repeat(10)],
+  );
+});
+
+test("A30 a reserve past the window writes a negative ratio", () => {
+  assert.deepEqual(
+    renderedCells({
+      locale: "en-US",
+      instruments: { context: { label: "", format: "$calc(contextTokens / compactionLimit * 100)" } },
+      rows: [[{ instrument: "context" }]],
+    }, atLimit(-400_000, usageOf(100_000)), [80]),
+    ["-25"],
+  );
+});
+
+test("A31 a negative limit against the bar draws an empty track and keeps its label", () => {
+  assert.deepEqual(
+    renderedCells({
+      instruments: { toward: { label: "Toward:", format: "$bar(contextTokens / compactionLimit * 100)" } },
+      rows: [[{ instrument: "toward" }]],
+    }, atLimit(-400_000, usageOf(100_000)), [20]),
+    ["Toward: " + "░".repeat(12)],
+  );
+});
+
+test("A32 a limit of exactly zero renders zero", () => {
+  assert.deepEqual(
+    renderedCells({
+      instruments: { compactLimit: { label: "", format: "$compactionLimit" } },
+      rows: [[{ instrument: "compactLimit" }]],
+    }, atLimit(0), [80]),
+    ["0"],
+  );
+});
+
+test("A33 a zero limit against the ratio writes a question mark and the instrument stays", () => {
+  assert.deepEqual(
+    renderedCells({
+      instruments: { used: { label: "Used:", format: "$calc(contextTokens / compactionLimit * 100)" } },
+      rows: [[{ instrument: "used" }]],
+    }, atLimit(0, usageOf(100_000)), [80]),
+    ["Used: ?"],
+  );
+});
+
+test("A34 a zero limit against the bar draws an empty track and keeps its label", () => {
+  assert.deepEqual(
+    renderedCells({
+      instruments: { toward: { label: "Toward:", format: "$bar(contextTokens / compactionLimit * 100)" } },
+      rows: [[{ instrument: "toward" }]],
+    }, atLimit(0, usageOf(100_000)), [20]),
+    ["Toward: " + "░".repeat(12)],
+  );
+});
+
+test("A35 after a compaction the limit renders and the ratio does not", () => {
+  // pi reports a null token count with a known window, so the limit stays known and only the usage
+  // is missing (spec "After a compaction"; ruling 9).
+  const document = {
+    instruments: {
+      compactLimit: { label: "", format: "$compactionLimit" },
+      used: { label: "Used:", format: "$calc(contextTokens / compactionLimit * 100)" },
+      toward: { label: "Toward:", format: "$bar(contextTokens / compactionLimit * 100)" },
+    },
+    rows: [[{ instrument: "compactLimit" }, { instrument: "used" }, { instrument: "toward" }]],
+  };
+  assert.deepEqual(renderedCells(document, atLimit(170_000, usageOf(null)), [80, 80, 20]),
+    ["170k", "Used: ?", "Toward: " + "░".repeat(12)]);
+});
+
+test("A36 automatic compaction off blanks the instrument, label included", () => {
+  const off = atLimit(undefined);
+  assert.deepEqual(
+    renderedCells({
+      instruments: { compactLimit: { label: "Limit:", format: "$compactionLimit" } },
+      rows: [[{ instrument: "compactLimit" }]],
+    }, off, [80]),
+    [""],
+  );
+});
+
+test("A37 no context usage blanks the instrument, never a question mark and never the window", () => {
+  const none: Readings = { ...seed, contextUsage: undefined, compactionLimit: undefined };
+  assert.deepEqual(
+    renderedCells({
+      instruments: { compactLimit: { label: "Limit:", format: "$compactionLimit" } },
+      rows: [[{ instrument: "compactLimit" }]],
+    }, none, [80]),
+    [""],
+  );
+});
+
+test("A38 a neighbour in the row still renders when the limit's instrument blanks", () => {
+  assert.deepEqual(
+    renderedCells({
+      instruments: {
+        compactLimit: { label: "Limit:", format: "$compactionLimit" },
+        window: { label: "Window:", format: "$contextWindow" },
+      },
+      rows: [[{ instrument: "compactLimit" }, { instrument: "window" }]],
+    }, atLimit(undefined), [80, 80]),
+    ["", "Window: 200k"],
+  );
+});
+
+test("the limit's number is unrounded", () => {
+  // The limit pi's default reserve leaves of a 200,000-token window is 183,616, which the text writes
+  // as `184k`; the number a calculation reads is the whole figure, so the subtraction lands on 0.
+  assert.deepEqual(
+    renderedCells({
+      instruments: { limit: { label: "", format: "$compactionLimit $calc(compactionLimit - 183616)" } },
+      rows: [[{ instrument: "limit" }]],
+    }, atLimit(183_616), [80]),
+    ["184k 0"],
+  );
+});
+
+test("A39 the compaction count is the branch's whole number", () => {
+  assert.deepEqual(
+    renderedCells({
+      instruments: { compacted: { label: "", format: "$compactions" } },
+      rows: [[{ instrument: "compacted" }]],
+    }, { ...seed, compactions: 2 }, [80]),
+    ["2"],
+  );
+});
+
+test("A40 a session with no compaction renders zero", () => {
+  assert.deepEqual(
+    renderedCells({
+      instruments: { compacted: { label: "", format: "$compactions" } },
+      rows: [[{ instrument: "compacted" }]],
+    }, { ...seed, compactions: 0 }, [80]),
+    ["0"],
+  );
+});
+
+test("A41 a timed count shows for eight seconds after the count changes", () => {
+  const document = {
+    instruments: { compacted: { label: "", format: "$timed(compactions, 8)" } },
+    rows: [[{ instrument: "compacted" }]],
+  };
+  const readings: Readings = { ...seed, compactions: 1, instants: { ...zeroInstants, compactions: 1_000 } };
+  assert.deepEqual(renderedCells(document, { ...readings, sampledAt: 8_999 }, [80]), ["1"],
+    "one millisecond before eight seconds");
+  assert.deepEqual(renderedCells(document, { ...readings, sampledAt: 9_000 }, [80]), [""],
+    "and hidden at eight seconds");
+});
+
+test("A42 a first render shows the count the session restored with", () => {
+  // The first sample is the value's first change, so a restored session's count is timed from it.
+  const readings: Readings = {
+    ...seed, compactions: 2, instants: { ...zeroInstants, compactions: 5_000 }, sampledAt: 5_000,
+  };
+  assert.deepEqual(renderedCells({
+    instruments: { compacted: { label: "", format: "$timed(compactions, 8)" } },
+    rows: [[{ instrument: "compacted" }]],
+  }, readings, [80]), ["2"]);
+});
+
+test("A43 a leaf move that lowers the count is timed too", () => {
+  const document = {
+    instruments: { compacted: { label: "", format: "$timed(compactions, 8)" } },
+    rows: [[{ instrument: "compacted" }]],
+  };
+  const readings: Readings = { ...seed, compactions: 1, instants: { ...zeroInstants, compactions: 1_000 } };
+  assert.deepEqual(renderedCells(document, { ...readings, sampledAt: 8_999 }, [80]), ["1"],
+    "no compaction landed, and the count changed");
+  assert.deepEqual(renderedCells(document, { ...readings, sampledAt: 9_000 }, [80]), [""]);
+});
+
+test("A44 an equal count does not restart the timed piece", () => {
+  const readings: Readings = { ...seed, compactions: 1, instants: { ...zeroInstants, compactions: 1_000 } };
+  assert.deepEqual(renderedCells({
+    instruments: { compacted: { label: "", format: "$timed(compactions, 8)" } },
+    rows: [[{ instrument: "compacted" }]],
+  }, { ...readings, sampledAt: 20_000 }, [80]), [""], "an unchanged count is not a change");
+});
+
+test("A45 a document written before this change renders as it rendered", () => {
+  // The two new names are additive: a document that names neither renders exactly as it did, because
+  // only a variable a format names can blank an instrument (spec "A document written before this
+  // change"; ADR 0020). The limit reads unknown here, as every live fixture's does.
+  const held = readDocument({
+    instruments: { usage: { label: "Context: ", format: "$contextTokens/$contextWindow" } },
+    rows: [[{ instrument: "usage" }, { instrument: "model" }]],
+  });
+  assert.equal(withWarning(held), undefined);
+  assert.deepEqual(
+    held.rows[0]?.cells.map(cell => stripTerminalSequences(cell.holder.current.render(seed, 80, fakeTheme()))),
+    ["Context: 86.4k/200k", "Model: anthropic/claude-opus-4"],
+  );
 });

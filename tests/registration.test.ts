@@ -3120,7 +3120,7 @@ test("A8 startup posts Jefferson's payload, the shared set beside the declaratio
   assert.equal(payload?.extension, "jefferson");
   const names = [
     "model", "provider", "thinking",
-    "contextTokens", "contextWindow", "contextPercent",
+    "contextTokens", "contextWindow", "contextPercent", "compactionLimit", "compactions",
     "totalMessages", "userMessages", "assistantMessages", "toolCalls", "toolResults",
     "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "totalTokens",
     "turnInputTokens", "turnOutputTokens", "turnCacheReadTokens", "turnCacheWriteTokens", "turnTotalTokens",
@@ -3132,7 +3132,7 @@ test("A8 startup posts Jefferson's payload, the shared set beside the declaratio
     "every name a statusline requirement gives the shared set");
   assert.deepEqual(payload!.instruments.map(declaration => declaration.name), SHIPPED.instruments.map(one => one.name));
   const numbered = [
-    "contextTokens", "contextWindow", "contextPercent",
+    "contextTokens", "contextWindow", "contextPercent", "compactionLimit", "compactions",
     "totalMessages", "userMessages", "assistantMessages", "toolCalls", "toolResults",
     "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "totalTokens",
     "turnInputTokens", "turnOutputTokens", "turnCacheReadTokens", "turnCacheWriteTokens", "turnTotalTokens",

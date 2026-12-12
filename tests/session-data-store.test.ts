@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { MessageEndEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { CompactionSettings, MessageEndEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 
 import type { Notice } from "../extensions/jefferson/data/notice.ts";
 
@@ -27,6 +27,9 @@ const seed: Readings = {
   latestResponseUsage: undefined,
   messageCounts: { total: 0, user: 0, assistant: 0, toolCalls: 0, toolResults: 0 },
   cacheRebilling: { cost: 0, tokens: 0, misses: 0 },
+  // A session with no compaction counts zero, which is a value and not unknown.
+  compactionLimit: undefined,
+  compactions: 0,
   // Every reading's last-change instant starts at the store's creation, which the fake clock reads 0 at.
   instants: zeroInstants,
   // The instant the fake clock reads, so a sample taken from this seed equals it.
@@ -46,6 +49,8 @@ const unknown: Readings = {
   latestResponseUsage: undefined,
   messageCounts: undefined,
   cacheRebilling: undefined,
+  compactionLimit: undefined,
+  compactions: undefined,
   instants: zeroInstants,
   sampledAt: undefined,
 };
@@ -60,12 +65,14 @@ function newStore(
   } = {},
 ) {
   let repaints = 0;
-  const calls = { usage: 0, entries: 0 };
+  const calls = { usage: 0, entries: 0, branch: 0, settings: 0, derivations: 0 };
   const host = {
     contextUsage: readings.contextUsage,
     sessionId: "session-1",
     leafId: null as string | null,
     entries: [] as SessionEntry[],
+    branch: [] as SessionEntry[],
+    compaction: undefined as CompactionSettings | undefined,
   };
   const store: SessionDataStore = createSessionDataStore({
     seed: readings,
@@ -78,7 +85,22 @@ function newStore(
       calls.entries++;
       return host.entries;
     },
-    readBranch: () => [],
+    readBranch: () => {
+      calls.branch++;
+      return host.branch;
+    },
+    readCompactionSettings: () => {
+      calls.settings++;
+      return host.compaction;
+    },
+    // CR-3's seam, and never the store under test: pi's real resolution is proved through the feed's
+    // own boundary instead (2.3). This stand-in answers the window minus the reserve it is handed.
+    compactionLimitOf: (compaction, _model, window) => {
+      calls.derivations++;
+      return compaction?.enabled === false || compaction?.reserveTokens === undefined
+        ? undefined
+        : window - compaction.reserveTokens;
+    },
     now: options.now ?? (() => 0),
     schedule: options.schedule ?? (() => () => {}),
     cacheReadRate: options.cacheReadRate ?? (() => 0),
@@ -149,6 +171,8 @@ function newNoticeStore(options: { branch?: SessionEntry[]; entries?: SessionEnt
       calls.branch++;
       return branch;
     },
+    readCompactionSettings: () => undefined,
+    compactionLimitOf: () => undefined,
     now: timer.now,
     schedule: timer.schedule,
     cacheReadRate: () => 0,
@@ -161,7 +185,8 @@ test("the seeded datums, every instant and the render's instant, in order, and n
   const sample = store.sample();
   assert.deepEqual(Object.keys(sample), [
     "provider", "model", "thinkingLevel", "cwd", "home", "branch", "sessionName", "statuses", "contextUsage",
-    "totals", "latestResponseUsage", "messageCounts", "cacheRebilling", "instants", "sampledAt",
+    "totals", "latestResponseUsage", "messageCounts", "cacheRebilling", "compactionLimit", "compactions",
+    "instants", "sampledAt",
   ]);
   assert.equal(sample.sampledAt, 0, "the instant the store's clock read");
   assert.deepEqual(sample, seed);
@@ -432,6 +457,243 @@ test("one sample's message counts are the next sample's object, and a moved leaf
   host.entries = [];
   host.leafId = "moved";
   assert.equal(store.sample().messageCounts?.total, 0, "a moved leaf re-derives them");
+});
+
+// The branch's compaction count: the `compaction` entries the host's branch walk holds, on the same
+// (sessionId, leafId) key as the entry scan (spec "The store holds the branch's compaction count";
+// design "The reading", O3).
+
+/** A `compaction` record: the scan reads no field of it but the type, and the branch counts by type. */
+function compactionEntry(id: string, parentId: string | null = null): SessionEntry {
+  return {
+    type: "compaction", id, parentId, timestamp: "2026-11-10T00:00:00.000Z",
+    summary: "", firstKeptEntryId: id, tokensBefore: 0,
+  } as SessionEntry;
+}
+
+test("A8 the count is the branch's, and a compaction off the branch is not in it", () => {
+  const { store, host } = newStore(seed);
+  // Two on the branch, and a third on a branch the leaf has moved past.
+  host.branch = [compactionEntry("a"), compactionEntry("b", "a")];
+  host.entries = [...host.branch, compactionEntry("abandoned", "a")];
+  host.leafId = "b";
+  assert.equal(store.sample().compactions, 2, "a compaction off the branch never shaped this context");
+});
+
+test("A9 a session with no compaction counts zero, distinguishable from unknown", () => {
+  const { store, host } = newStore(seed);
+  host.entries = [promptEntry("u")];
+  host.leafId = "u";
+  assert.equal(store.sample().compactions, 0);
+  assert.notEqual(store.sample().compactions, undefined);
+});
+
+test("A10 an empty session counts zero", () => {
+  const { store, host } = newStore(seed);
+  host.entries = [];
+  host.branch = [];
+  host.leafId = null;
+  assert.equal(store.sample().compactions, 0, "a null leaf and no entries still count nothing");
+});
+
+test("A11 a leaf move moves the count with the branch it reports", () => {
+  const { store, host } = newStore(seed);
+  const first = compactionEntry("a");
+  const second = compactionEntry("b", "a");
+  host.entries = [first, second];
+  host.branch = [first, second];
+  host.leafId = "b";
+  assert.equal(store.sample().compactions, 2);
+  host.branch = [first];
+  host.leafId = "a";
+  assert.equal(store.sample().compactions, 1, "the branch the leaf moved to holds one");
+  host.branch = [first, second];
+  host.leafId = "b";
+  assert.equal(store.sample().compactions, 2, "and moving back counts both again");
+});
+
+test("A12 an append no turn boundary announces is counted by the next render", () => {
+  const { store, host } = newStore(seed);
+  assert.equal(store.sample().compactions, 0);
+  // pi appends the compaction and moves the leaf to it, and the render that follows samples it.
+  host.branch = [compactionEntry("compact")];
+  host.entries = [...host.branch];
+  host.leafId = "compact";
+  assert.equal(store.sample().compactions, 1, "the leaf id the host reports has moved");
+});
+
+test("a leaf move moves the count's instant only when the count changes", () => {
+  // The instant belongs to the count, not to the walk: a move that leaves the count equal is no
+  // change, and a move that moves it is one (living "A timed datum carries the instant its value
+  // last changed"; design "The texts").
+  const timer = clock();
+  const { store, host } = newStore(seed, { now: timer.now, schedule: timer.schedule });
+  host.branch = [compactionEntry("a"), compactionEntry("b", "a")];
+  host.leafId = "b";
+  timer.move(10);
+  assert.equal(store.sample().compactions, 2, "the count the branch holds");
+  assert.equal(store.sample().instants.compactions, 10, "stamped at the sample that first read it");
+
+  timer.move(10);
+  host.branch = [compactionEntry("a")];
+  host.leafId = "a";
+  assert.equal(store.sample().compactions, 1);
+  assert.equal(store.sample().instants.compactions, 20, "the move lowered the count, so the instant moved");
+
+  timer.move(10);
+  host.branch = [compactionEntry("m")];
+  host.leafId = "m";
+  assert.equal(store.sample().compactions, 1, "another branch holding one");
+  assert.equal(store.sample().instants.compactions, 20, "an equal count is no change, so the instant stayed");
+
+  timer.move(10);
+  assert.equal(store.sample().compactions, 1, "a sample that moved nothing");
+  assert.equal(store.sample().instants.compactions, 20);
+});
+
+// The compaction limit: pi's settings read on every sample, the derivation keyed, and the reading's
+// instant taken from the sample whose reading first differs (spec "The store holds the compaction
+// limit"; design "The reading", CR-3, C8).
+
+test("A2 no context usage still reads pi's settings on every sample", () => {
+  // The settings are read whether or not a format names the limit, and whether or not the host has a
+  // window to subtract from (design "The reading"; ruling on the keyed derivation).
+  const { store, host, calls } = newStore(seed);
+  host.contextUsage = undefined;
+  store.sample();
+  assert.equal(calls.settings, 1, "pi's settings are read on every sample, whether or not a name asks");
+  store.sample();
+  assert.equal(calls.settings, 2);
+});
+
+test("A3 two renders with nothing moved derive the limit once and walk the branch no second time", () => {
+  const { store, host, calls } = newStore(seed);
+  host.compaction = { reserveTokens: 30_000 };
+  const first = store.sample();
+  const second = store.sample();
+  assert.equal(first.compactionLimit, 170_000, "the window minus the reserve");
+  assert.equal(second.compactionLimit, 170_000, "and the next sample reads the same number");
+  assert.equal(calls.derivations, 1, "one derivation serves both samples");
+  assert.equal(calls.branch, 1, "a render that moved nothing walks the branch no second time");
+});
+
+test("A4 a change derives the limit once, and the sample after it derives nothing", () => {
+  const { store, host, calls } = newStore(seed);
+  host.compaction = { reserveTokens: 30_000 };
+  assert.equal(store.sample().compactionLimit, 170_000);
+  host.compaction = { reserveTokens: 40_000 };
+  assert.equal(store.sample().compactionLimit, 160_000, "the changed setting's limit");
+  assert.equal(calls.derivations, 2, "the changed setting derives once");
+  assert.equal(store.sample().compactionLimit, 160_000);
+  assert.equal(calls.derivations, 2, "and the sample after it derives nothing");
+});
+
+test("a selected model alone, or a window alone, derives the limit once", () => {
+  const { store, host, calls } = newStore(seed);
+  host.compaction = { reserveTokens: 30_000 };
+  assert.equal(store.sample().compactionLimit, 170_000, "the seed's window minus the reserve");
+  assert.equal(calls.derivations, 1);
+  store.modelSelected("anthropic", "claude-sonnet-4");
+  assert.equal(store.sample().compactionLimit, 170_000, "the stand-in ignores the model");
+  assert.equal(calls.derivations, 2, "a selected model alone derives once");
+  store.sample();
+  assert.equal(calls.derivations, 2);
+  host.contextUsage = { tokens: 86_400, percent: 8.64, contextWindow: 1_000_000 };
+  assert.equal(store.sample().compactionLimit, 970_000, "the new window minus the same reserve");
+  assert.equal(calls.derivations, 3, "a window alone derives once");
+  store.sample();
+  assert.equal(calls.derivations, 3);
+});
+
+test("A5 usage that returns at an unchanged key reads unknown and then the earlier number", () => {
+  const timer = clock();
+  const { store, host, calls } = newStore(seed, { now: timer.now, schedule: timer.schedule });
+  host.compaction = { reserveTokens: 30_000 };
+  assert.equal(store.sample().compactionLimit, 170_000, "the known limit");
+  assert.equal(store.sample().instants.compactionLimit, 0);
+
+  timer.move(10);
+  host.contextUsage = undefined;
+  assert.equal(store.sample().compactionLimit, undefined, "no usage is an unknown limit");
+  assert.equal(store.sample().instants.compactionLimit, 10, "unknown is a value, so the instant moved");
+
+  timer.move(10);
+  host.contextUsage = seed.contextUsage;
+  assert.equal(store.sample().compactionLimit, 170_000, "the earlier number comes back");
+  assert.equal(store.sample().instants.compactionLimit, 20, "and the instant moved at that sample too");
+  assert.equal(calls.derivations, 1, "a sample with no usage leaves the held derivation untouched");
+});
+
+test("A6 a null token count leaves the limit known", () => {
+  const { store, host } = newStore(seed);
+  host.compaction = { reserveTokens: 30_000 };
+  host.contextUsage = { tokens: null, percent: null, contextWindow: 200_000 };
+  assert.equal(store.sample().compactionLimit, 170_000, "the window and the reserve are both known");
+});
+
+test("A7 release reads the settings and the branch no more", () => {
+  const { store, host, calls } = newStore(seed);
+  host.compaction = { reserveTokens: 30_000 };
+  assert.equal(store.sample().compactionLimit, 170_000, "the limit before the release");
+  const settings = calls.settings;
+  const branch = calls.branch;
+  store.dispose();
+  const sample = store.sample();
+  assert.equal(sample.compactionLimit, undefined, "the limit reads unknown after the release");
+  assert.equal(sample.compactions, undefined, "and so does the count");
+  assert.equal(calls.settings, settings, "pi's settings are not read");
+  assert.equal(calls.branch, branch, "and the branch is not walked");
+});
+
+test("A15 a compaction setting changes with no append, and the limit follows it", () => {
+  const { store, host } = newStore(seed);
+  host.compaction = { reserveTokens: 30_000 };
+  assert.equal(store.sample().compactionLimit, 170_000);
+  host.compaction = { reserveTokens: 30_000, enabled: false };
+  assert.equal(store.sample().compactionLimit, undefined, "the toggle turns the limit unknown");
+  host.compaction = { reserveTokens: 30_000, enabled: true };
+  assert.equal(store.sample().compactionLimit, 170_000, "and back on brings it back");
+});
+
+test("A13 compactionLimit and compactions are instant names", () => {
+  for (const name of ["compactionLimit", "compactions"]) {
+    assert.ok((INSTANT_NAMES as readonly string[]).includes(name), `${name} is an instant name`);
+  }
+});
+
+test("A14 each new datum takes its instant from the sample whose reading first differs", () => {
+  // One rule for both new readings: a change to the reading stamps its instant, and a derivation that
+  // yields the same number is no change (design "The reading"; C8).
+  const timer = clock();
+  const { store, host, calls } = newStore(seed, { now: timer.now, schedule: timer.schedule });
+  host.compaction = { reserveTokens: 30_000 };
+  const first = store.sample();
+  assert.equal(first.instants.compactions, 0, "the count is stamped at the store's creation");
+  assert.equal(first.instants.compactionLimit, 0, "and so is the limit");
+  assert.equal(first.compactionLimit, 170_000);
+
+  timer.move(10);
+  host.compaction = { reserveTokens: 30_000, keepRecentTokens: 20_000 };
+  const second = store.sample();
+  assert.equal(second.compactionLimit, 170_000, "a derivation that yields the same number is no change");
+  assert.equal(calls.derivations, 2, "the key moved, so the limit was derived again");
+  assert.equal(second.instants.compactionLimit, 0, "the reading did not move, so its instant stayed");
+  assert.equal(second.instants.compactions, 0);
+
+  timer.move(10);
+  host.contextUsage = undefined;
+  const third = store.sample();
+  assert.equal(third.compactionLimit, undefined, "no usage is an unknown limit");
+  assert.equal(third.instants.compactionLimit, 20, "the instant moved with it");
+  assert.equal(third.instants.compactions, 0, "and the count did not move");
+
+  timer.move(10);
+  host.contextUsage = seed.contextUsage;
+  const fourth = store.sample();
+  assert.equal(fourth.compactionLimit, 170_000);
+  assert.equal(calls.derivations, 2, "the held derivation answered the returning usage");
+  assert.equal(fourth.instants.compactionLimit, 30);
+  assert.equal(fourth.instants.compactions, 0);
 });
 
 // The session's cache re-billing: every miss pi's rule counts, summed (spec "The store holds the
@@ -729,7 +991,7 @@ test("a disposed turn boundary calls neither reader and requests no repaint", ()
   const { store, calls, repaints } = newStore(seed);
   store.dispose();
   store.turnEnded();
-  assert.deepEqual(calls, { usage: 0, entries: 0 });
+  assert.deepEqual(calls, { usage: 0, entries: 0, branch: 0, settings: 0, derivations: 0 });
   assert.equal(repaints(), 0);
 });
 
@@ -826,6 +1088,8 @@ test("a disposed store reads every datum unknown without calling throwing reader
       throw new Error("stale entries");
     },
     readBranch: () => [],
+    readCompactionSettings: () => undefined,
+    compactionLimitOf: () => undefined,
     now: () => 0,
     schedule: () => () => {},
     cacheReadRate: () => 0,

@@ -10,8 +10,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
-  CONFIG_DIR_NAME, createEventBus, type ContextUsage, type EventBus, type ReadonlyFooterDataProvider,
-  type SessionEntry, type Theme,
+  CONFIG_DIR_NAME, createEventBus, type ContextUsage, type EventBus, type ExtensionAPI,
+  type ReadonlyFooterDataProvider, type SessionEntry, type Theme,
 } from "@earendil-works/pi-coding-agent";
 import type { Component, OverlayOptions, Terminal, TUI } from "@earendil-works/pi-tui";
 
@@ -84,9 +84,13 @@ export interface FakeSession {
   subscriptions: Subscription[];
   host: {
     contextUsage: ContextUsage | undefined; sessionId: string; leafId: string | null; entries: SessionEntry[];
+    /** The branch the host walks; absent means the session's own records, as pi answers. */
+    branchEntries: SessionEntry[] | undefined;
     sessionName: string | undefined; branch: string | null; statuses: Map<string, string>;
+    /** pi's merged settings, which `pi.getSettings()` hands back as a clone. */
+    settings: ReturnType<ExtensionAPI["getSettings"]>;
   };
-  reads: { usage: number; sessionId: number; leafId: number; entries: number };
+  reads: { usage: number; sessionId: number; leafId: number; entries: number; branch: number; settings: number };
   lines(width: number): string[];
 }
 
@@ -105,6 +109,10 @@ export interface SessionOptions {
   thinkingLevel?: string;
   contextUsage?: ContextUsage;
   entries?: SessionEntry[];
+  /** What the host's branch walk answers; the session's entries when a case sets none. */
+  branchEntries?: SessionEntry[];
+  /** pi's merged settings; empty when a case sets none, as pi's own defaults read. */
+  settings?: ReturnType<ExtensionAPI["getSettings"]>;
   /** The fake terminal's size; 24 by 120 when a test sets none. */
   terminal?: { rows: number; columns: number };
   /** Present when a test wants `ui.custom` to reject: the factory is never called. */
@@ -133,13 +141,20 @@ export function harness(options: { beforeFactory?(events: EventBus): void } = {}
   const subscriptions: Subscription[] = [];
   const log: string[] = [];
   let installs = 0;
-  let current: { ctx: unknown } | undefined;
+  let current: { ctx: unknown; session: FakeSession } | undefined;
 
   // The real bus, never a stand-in: a registration travels the path a provider's does.
   const events = createEventBus();
 
   const fakePi = {
     registerCommand: (name: string, def: CommandDef) => void commands.set(name, def),
+    // pi answers a fresh clone of its merged settings, so a case's held object is never the one the
+    // extension reads, and each read is counted for the cases that pin the per-sample cadence.
+    getSettings: (): ReturnType<ExtensionAPI["getSettings"]> => {
+      if (current === undefined) return {};
+      current.session.reads.settings += 1;
+      return structuredClone(current.session.host.settings);
+    },
     on: (event: string, handler: Handler): (() => void) => {
       handlers.set(event, handler);
       const subscription: Subscription = { event, calls: 0 };
@@ -207,8 +222,10 @@ export function harness(options: { beforeFactory?(events: EventBus): void } = {}
           sessionName: sessionOptions.sessionName, branch: sessionOptions.branch ?? null,
           statuses: new Map(sessionOptions.statuses ?? []),
           entries: sessionOptions.entries ?? [],
+          branchEntries: sessionOptions.branchEntries,
+          settings: sessionOptions.settings ?? {},
         },
-        reads: { usage: 0, sessionId: 0, leafId: 0, entries: 0 },
+        reads: { usage: 0, sessionId: 0, leafId: 0, entries: 0, branch: 0, settings: 0 },
         lines(width: number) {
           return footers.at(-1)?.render(width) ?? [];
         },
@@ -225,7 +242,10 @@ export function harness(options: { beforeFactory?(events: EventBus): void } = {}
           getLeafId: () => { session.reads.leafId++; return session.host.leafId; },
           getSessionName: () => session.host.sessionName,
           getEntries: () => { session.reads.entries++; return session.host.entries; },
-          getBranch: () => session.host.entries,
+          getBranch: () => {
+            session.reads.branch++;
+            return session.host.branchEntries ?? session.host.entries;
+          },
         },
         isProjectTrusted: () => sessionOptions.trusted ?? false,
         ui: {
@@ -249,7 +269,7 @@ export function harness(options: { beforeFactory?(events: EventBus): void } = {}
           },
         },
       };
-      current = { ctx };
+      current = { ctx, session };
 
       const handler = handlers.get("session_start");
       assert.ok(handler, "no session_start handler registered");

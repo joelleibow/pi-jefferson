@@ -1251,6 +1251,8 @@ const live: Readings = {
   latestResponseUsage: { input: 4_000, output: 1_200, cacheRead: 22_000, cacheWrite: 800 },
   messageCounts: { total: 67, user: 7, assistant: 32, toolCalls: 5, toolResults: 27 },
   cacheRebilling: { cost: 0.051, tokens: 10_697, misses: 3 },
+  compactionLimit: undefined,
+  compactions: 0,
   notice: { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" } },
   instants: zeroInstants,
   sampledAt: 0,
@@ -2995,9 +2997,9 @@ test("redgreen look-D8 the header band draws at its threshold, whole, and is gon
   assert.equal(drawn(26).length, 26, "and the frame keeps its own height");
 });
 
-test("redgreen look-D9 the shipped case wraps the longest meaning to two rows at 78 with no height", () => {
+test("redgreen look-D9 the shipped case wraps a meaning taller than the body to two rows at 78 with no height", () => {
   // A terminal that reports no height is read as nine usable rows, leaving a two-row body on
-  // Jefferson's Variables tab: the longest shipped meaning takes more rows than that, so its second
+  // Jefferson's Variables tab: `$uncachedTokens`'s meaning takes more rows than that, so its second
   // row ends in `…` (design D5's shipped case; spec "A highlighted line taller than the body").
   const { content } = builtContent();
   const view = viewAt({ rows: 0, content });

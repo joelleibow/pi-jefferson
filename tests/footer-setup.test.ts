@@ -35,6 +35,8 @@ function installed(options: { document: unknown; contextUsage?: Readings["contex
     readUsage: () => ({ contextUsage: options.contextUsage, sessionId: "session-1", leafId: null }),
     readEntries: () => [],
     readBranch: () => [],
+    readCompactionSettings: () => undefined,
+    compactionLimitOf: () => undefined,
     now: timer.now,
     schedule: timer.schedule,
     cacheReadRate: () => 0,

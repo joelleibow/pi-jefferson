@@ -1,6 +1,7 @@
 /** What keeps the session data current: the seed, the readers of the host's session, and its pushes. */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
+import { compactionLimitOf } from "./compaction-limit.ts";
 import { createSessionDataStore, type Reading, type SessionDataStore } from "./session-data-store.ts";
 
 /**
@@ -66,6 +67,10 @@ export function feedSessionData(
     }),
     readEntries: () => ctx.sessionManager.getEntries(),
     readBranch: () => ctx.sessionManager.getBranch(),
+    // pi's own resolution, reached through the one narrow catch in `compaction-limit.ts`, and the
+    // settings read every sample through pi's live merged view (design C4, CR-3).
+    readCompactionSettings: () => pi.getSettings().compaction,
+    compactionLimitOf,
     now,
     schedule,
     cacheReadRate,

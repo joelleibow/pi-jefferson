@@ -47,6 +47,8 @@ const seed: Readings = {
   latestResponseUsage: undefined,
   messageCounts: { total: 0, user: 0, assistant: 0, toolCalls: 0, toolResults: 0 },
   cacheRebilling: { cost: 0, tokens: 0, misses: 0 },
+  compactionLimit: undefined,
+  compactions: 0,
   instants: zeroInstants,
   sampledAt: 0,
 };
@@ -56,6 +58,8 @@ const unknown: Readings = {
   contextUsage: undefined, totals: undefined, latestResponseUsage: undefined,
   messageCounts: undefined,
   cacheRebilling: undefined,
+  compactionLimit: undefined,
+  compactions: undefined,
   instants: zeroInstants, sampledAt: undefined,
 };
 
@@ -438,6 +442,8 @@ test("a footer's bound cost and tokens read one identical totals object from one
       return [{ type: "usage", usage: { input: 118, output: 59, cacheRead: 23, cacheWrite: 12, totalTokens: 2775, cost: { total: 0.123 } } }] as import("@earendil-works/pi-coding-agent").SessionEntry[];
     },
     readBranch: () => [],
+    readCompactionSettings: () => undefined,
+    compactionLimitOf: () => undefined,
     now: () => 0,
     schedule: () => () => {},
     cacheReadRate: () => 0,
@@ -1128,4 +1134,19 @@ test("FA-I5 an unknown operand blanks only the state in force that draws the bar
   }]]))(declaration);
   assert.equal(stripTerminalSequences(bound.render(unknownThinking, 20, theme)), "Context: no estimate",
     "the state at 0 names neither the bar nor its operand");
+});
+
+test("A46 no shipped instrument names either compaction name, and context's default format is unchanged", () => {
+  // Publishing the names adds no instrument and changes no default (spec "Publishing the two names
+  // changes no instrument"; S5, B15). A name written without its `$` inside `$calc(...)` or
+  // `$bar(...)` is caught too, so the match is on the bare name.
+  const names = /\bcompaction(?:Limit|s)\b/;
+  for (const declaration of SHIPPED.instruments) {
+    assert.equal(names.test(declaration.defaultFormat), false,
+      `${declaration.name}'s default format names no compaction variable`);
+    assert.equal(names.test(declaration.defaultLabel ?? ""), false,
+      `${declaration.name}'s default label names no compaction variable`);
+  }
+  const context = SHIPPED.instruments.find(declaration => declaration.name === "jefferson.default.context");
+  assert.equal(context?.defaultFormat, "$contextPercent/$contextWindow");
 });

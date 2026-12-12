@@ -46,6 +46,8 @@ const readings: Readings = {
   latestResponseUsage: undefined,
   messageCounts: undefined,
   cacheRebilling: undefined,
+  compactionLimit: undefined,
+  compactions: undefined,
   instants: zeroInstants, sampledAt: 0,
 };
 
@@ -555,6 +557,8 @@ test("a push between two renders shows up in the next render and not before", ()
     readUsage: () => ({ contextUsage: undefined, sessionId: "session-1", leafId: null }),
     readEntries: () => [],
     readBranch: () => [],
+    readCompactionSettings: () => undefined,
+    compactionLimitOf: () => undefined,
     now: () => 0,
     schedule: () => () => {},
     cacheReadRate: () => 0,
