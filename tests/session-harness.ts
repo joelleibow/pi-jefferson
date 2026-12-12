@@ -151,7 +151,7 @@ export function harness(options: { beforeFactory?(events: EventBus): void } = {}
     // pi answers a fresh clone of its merged settings, so a case's held object is never the one the
     // extension reads, and each read is counted for the cases that pin the per-sample cadence.
     getSettings: (): ReturnType<ExtensionAPI["getSettings"]> => {
-      if (current === undefined) return {};
+      assert.ok(current !== undefined, "no session has started to read pi's settings from");
       current.session.reads.settings += 1;
       return structuredClone(current.session.host.settings);
     },
