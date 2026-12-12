@@ -39,6 +39,8 @@ A variable is shared: any instrument's format may name any of them, and no instr
 | `$contextTokens` | `86.4k` | Yes |
 | `$contextWindow` | `200k` | Yes |
 | `$contextPercent` | `43.2%` | Yes |
+| `$compactionLimit` | `184k` | Yes |
+| `$compactions` | `2` | Yes |
 | `$totalMessages` | `29` | Yes |
 | `$userMessages` | `7` | Yes |
 | `$assistantMessages` | `9` | Yes |
@@ -74,6 +76,14 @@ The five turn variables count the latest assistant response alone, never usage a
 A variable that carries a number is what a bar or [calculation](formats.md#calculations) reads and what a [number modifier](formats.md#number-modifiers) formats; the rest show text alone ([The bar](formats.md#the-bar)). `$thinking` and `$notice` own a foreground colour, `$path` has three forms, and `$notice` is composed. An extension provides its own variables under its name, `$taiknr.saved` for taiknr's `saved`, and its documentation lists them.
 
 `$inputTokens` and `$promptTokens` are two figures, not two spellings of one. `$inputTokens` is the provider's input count on its own, as it has always read. `$promptTokens` is pi's Input, which adds the tokens the cache read and the tokens it wrote. `$cachedPercent` has no value while `$promptTokens` is 0, so a format that names it alone renders nothing before the session's first response. The five message counts and the three re-billed figures are the numbers pi's `/session` report shows, by pi's own rules: `$cacheMisses` counts every miss pi counts, so it can exceed the cache-miss notices you saw, as pi's report and pi's transcript already differ that way.
+
+`$compactionLimit` is the context window pi reports minus the reserve pi resolves for the selected model. It carries the unrounded number, so `$calc(contextTokens / compactionLimit * 100)` measures context use against the point where automatic compaction starts; put the same expression in `$bar(...)` to draw that share. `$compactions` counts the compactions on the current branch rather than the whole session across branches, and reads `0` when there are none.
+
+The limit has no value when pi reports no context usage, automatic compaction is off, or pi refuses a compaction setting. An instrument naming it then renders nothing, label included, while its neighbours still render. The limit never renders `?` or falls back to the window. When automatic compaction is off or pi refuses a setting, keep an instrument that names `$contextWindow` beside it so a context reading remains. With no context usage the window and the other context variables have no value either, but `$compactions` still reads.
+
+pi does not clamp the reserve to the window. A reserve at or above the window leaves a zero or negative limit, so pi's compaction check passes every time; the limit shows why, and a ratio against it means nothing there. At zero the ratio renders `?` and a bar draws an empty track. A negative limit gives a negative ratio and an empty bar. Immediately after a compaction, pi has no token estimate until the next response: the limit still renders, the ratio reads `?`, and a bar of it draws an empty track with its label.
+
+A `/tree` move can change `$compactions`. `$timed(compactions, 8)` shows the count for eight seconds when the count changes, including at the session's first render and after a branch move. A `/tree` move that leaves the count equal does not restart the piece.
 
 `/jefferson` is the live reference: it opens over the transcript on **Variables** (`v`), with Jefferson's own tab first and then a tab for each extension that provides variables, showing every variable a format may name, the text each one shows now, the number behind it and a one-line meaning. A variable's meaning is drawn in that `meaning` column rather than restated here, so a name a format writes has one description and it is the one the overlay shows.
 
