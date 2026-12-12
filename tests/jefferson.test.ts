@@ -11,7 +11,6 @@ import { stripTerminalSequences, truncateToWidth, visibleWidth } from "@earendil
 
 import { DEFAULT_CELL_TEXT } from "../extensions/jefferson/components/instruments/instrument.ts";
 import { listedModifiers } from "../extensions/jefferson/format.ts";
-import { VERSION } from "../extensions/jefferson.ts";
 import { FOREGROUNDS, fakeTheme, themeFor } from "./fake-theme.ts";
 import {
   blankRows, harness, useTempAgentDir, writeAgentDocument, writeProjectDocument,
@@ -249,8 +248,6 @@ test("E1 the jefferson command opens the reference overlay on Jefferson's tab", 
   assert.equal(showsOf(lines, "$thinking"), "high");
   assert.equal(showsOf(lines, "$branch"), "main");
   assert.equal(showsOf(lines, "$status"), "running");
-  // No version is drawn anywhere: `VERSION` is `0.0.0-alpha` while `package.json` says `0.1.1`.
-  assert.equal(lines.some(line => inside(line).includes(VERSION)), false);
   // taiknr's tab comes after Jefferson's, reached with the tab key.
   const strip = inside(lines.find(line => inside(line).includes("◆")) ?? "");
   assert.ok(strip.includes("◆ Jefferson"), "the strip marks Jefferson");
@@ -794,7 +791,7 @@ test("a right-aligned cell ends at its cell's right edge end to end", async (t) 
 test("every shipped file's exported keys are pinned, and registration is the only contribution surface", async () => {
   // One row per shipped source file that holds an export: the file, and its exact runtime keys.
   const pinned: Array<[string, string[]]> = [
-    ["../extensions/jefferson.ts", ["VERSION", "default"]],
+    ["../extensions/jefferson.ts", ["default"]],
     ["../extensions/jefferson/components/row/row-renderer.ts", ["createFooter", "renderFooterPicture"]],
     [
       "../extensions/jefferson/configuration.ts",

@@ -19,8 +19,6 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import { startUp } from "./jefferson/startup.ts";
 
-export const VERSION = "0.0.0-alpha";
-
 export default function jefferson(pi: ExtensionAPI): void {
   startUp(pi);
 }
