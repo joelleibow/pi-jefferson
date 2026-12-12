@@ -98,18 +98,18 @@ A test a task cites by an inventory label is titled with that label followed by 
 
 Nothing in this group changes code, so 3.1's run stays the last word on the implementation. Every task here is Joel's, exactly as `design.md`'s `## Live Check` gives it: he runs it, and the conductor ticks it with his observation in his words. The writer never ticks one. No step edits `~/.pi/agent/pi-jefferson.json`.
 
-- [ ] 4.1 Joel observes. **Set up the scratch project.** He makes a scratch directory whose `.pi/settings.json` carries `compaction.reserveTokens` 30,000 and a 50,000 override for model A, with `compaction.enabled` left out; makes a scratch agent directory that loads this checkout as a package; chooses models A and B with Enter in `/model`, each reporting at least a 128k window, with no override for B in the scratch agent directory's settings; writes `.pi/pi-jefferson.json` with the six instruments `## Live Check` step 1 gives; and starts pi there with `--agent-dir` set to the scratch agent directory and `Trust (this session only)`. He sees `Compactions:` read `0` at the first render, with the timed piece showing `0` for eight seconds and then nothing. If `/settings` shows automatic compaction off, he turns it on.
+- [x] 4.1 Joel observes. **Set up the scratch project.** He makes a scratch directory whose `.pi/settings.json` carries `compaction.reserveTokens` 30,000 and a 50,000 override for model A, with `compaction.enabled` left out; makes a scratch agent directory that loads this checkout as a package; chooses models A and B with Enter in `/model`, each reporting at least a 128k window, with no override for B in the scratch agent directory's settings; writes `.pi/pi-jefferson.json` with the six instruments `## Live Check` step 1 gives; and starts pi there with `--agent-dir` set to the scratch agent directory and `Trust (this session only)`. He sees `Compactions:` read `0` at the first render, with the timed piece showing `0` for eight seconds and then nothing. If `/settings` shows automatic compaction off, he turns it on.
 
-- [ ] 4.2 Joel observes. **Switch models.** Choosing model A and then model B with Enter, one prompt each, he sees `Limit:` read the window minus 50,000 on A and minus 30,000 on B, so `200k` gives `150k` and `170k`.
+- [x] 4.2 Joel observes. **Switch models.** Choosing model A and then model B with Enter, one prompt each, he sees `Limit:` read the window minus 50,000 on A and minus 30,000 on B, so `200k` gives `150k` and `170k`.
 
-- [ ] 4.3 Joel observes. **Toggle automatic compaction.** Turning it off in `/settings`, by pi's next redraw `Limit:`, `Used:` and `Toward compaction:` render nothing, labels included, while `Window:` and `Compactions:` still render. Turning it back on brings all three back.
+- [x] 4.3 Joel observes. **Toggle automatic compaction.** Turning it off in `/settings`, by pi's next redraw `Limit:`, `Used:` and `Toward compaction:` render nothing, labels included, while `Window:` and `Compactions:` still render. Turning it back on brings all three back.
 
-- [ ] 4.4 Joel observes. **Hand-edit the reserve.** On model B, changing the scratch `reserveTokens` to 40,000 while pi runs leaves `Limit:` unmoved, and after `/reload` it reads 10,000 lower: `170k` becomes `160k` on a `200k` window.
+- [x] 4.4 Joel observes. **Hand-edit the reserve.** On model B, changing the scratch `reserveTokens` to 40,000 while pi runs leaves `Limit:` unmoved, and after `/reload` it reads 10,000 lower: `170k` becomes `160k` on a `200k` window.
 
-- [ ] 4.5 Joel observes. **Compact.** After `/compact`, `Compactions:` goes from `0` to `1` with the timed piece showing `1` for eight seconds, `Used:` reads `?` until the next response, and `Toward compaction:` draws an empty track with its label.
+- [x] 4.5 Joel observes. **Compact.** After `/compact`, `Compactions:` goes from `0` to `1` with the timed piece showing `1` for eight seconds, `Used:` reads `?` until the next response, and `Toward compaction:` draws an empty track with its label.
 
-- [ ] 4.6 Joel observes. **Move the leaf.** With no `$notice` placed, `/tree` to a record from before the compaction makes `Compactions:` read `0` at pi's own redraw, with the timed piece showing `0` for eight seconds.
+- [x] 4.6 Joel observes. **Move the leaf.** With no `$notice` placed, `/tree` to a record from before the compaction makes `Compactions:` read `0` at pi's own redraw, with the timed piece showing `0` for eight seconds.
 
-- [ ] 4.7 Joel observes. **Read the reference.** `/jefferson` lists `$compactionLimit` and `$compactions` under `Context`.
+- [x] 4.7 Joel observes. **Read the reference.** `/jefferson` lists `$compactionLimit` and `$compactions` under `Context`.
 
-- [ ] 4.8 Joel observes. **Clean up.** He quits pi and deletes the scratch directory and the scratch agent directory.
+- [x] 4.8 Joel observes. **Clean up.** He quits pi and deletes the scratch directory and the scratch agent directory.
