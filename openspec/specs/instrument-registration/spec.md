@@ -302,8 +302,8 @@ resolver sees MUST be additive.
 A provider's function that throws or returns a value outside its declared type MUST cost only that
 entry: a resolver or a form blanks it, label included; a select composes nothing; a composed value
 renders nothing in its place; a colour falls back to the entry's style; a numeric reading does what "A
-faulting bar is unknown, and blanks only a drawn bar" says. Its geometry, the row and every other row
-MUST render, and pi MUST keep running. Source: `michael-council-rulings.md` M1.
+provided numeric reading that throws draws 0" says. Its geometry, the row and every other row MUST
+render, and pi MUST keep running. Source: `archive/2026-11-29-shared-variables/council.md` M1.
 
 #### Scenario: A resolver that throws
 
@@ -334,7 +334,8 @@ MUST render, and pi MUST keep running. Source: `michael-council-rulings.md` M1.
 #### Scenario: A numeric reading that throws under a drawn bar
 
 - **WHEN** a provider's numeric reading throws and the format of the state in force draws that bar
-- **THEN** the entry renders nothing, label included, and the fault is reported once
+- **THEN** the entry renders its text and label, the bar draws an empty track, and the fault is
+  reported once
 
 #### Scenario: A numeric reading that throws under a state without the bar
 
@@ -439,11 +440,11 @@ ignored. Source: `michael-council-rulings.md` M15.
 
 ### Requirement: A provider's default format is checked against the theme
 
-A provider's default format MUST be checked as any format is (`statusline`, the modifier rule) when it
-registers. A foreground colour it names MUST register and render as a document's format would. A
-default format refused today for any reason other than a foreground colour MUST be refused still,
-whether or not a document names the instrument. The outcome MUST NOT depend on the order in which
-extensions register. A bare name MUST be Jefferson's, so a provider spells its own with its namespace.
+A provider's default format MUST be checked as any format is, and a foreground colour it names MUST
+register and render as a document's would. A default refused today for any reason other than a
+foreground colour or a calculation MUST be refused still, in either registration order. A bare name
+MUST be Jefferson's, so a provider spells its own with its namespace. Source: `owner-rulings.md` R6;
+`archive/2026-11-16-extensions-provide-instruments/owner-rulings.md`.
 
 #### Scenario: A default format naming a colour
 
@@ -471,6 +472,13 @@ extensions register. A bare name MUST be Jefferson's, so a provider spells its o
 - **WHEN** a provider's default format carries `$saved`
 - **THEN** the registration is refused, because a bare name is Jefferson's
 
+#### Scenario: A default format naming a calculation
+
+- **WHEN** a provider's default format carries `$taiknr.saved $calc(taiknr.saved * 2)` and taiknr
+  registers before or after Jefferson's `session_start`
+- **THEN** the registration is accepted in both orders, and the instrument renders its text beside the
+  calculated number, because anything a Jefferson instrument can write a provider may write
+
 ### Requirement: A held message is judged as it was posted
 
 Jefferson MUST judge a message it holds as it was posted: a change the provider makes afterwards to
@@ -482,37 +490,6 @@ an object it posted MUST reach nothing Jefferson checks or renders.
   the objects it posted before that session starts
 - **THEN** Jefferson checks and renders what was posted, as it does when the provider posts after
   Jefferson's `session_start`
-
-### Requirement: A faulting bar is unknown, and blanks only a drawn bar
-
-A provided numeric reading that throws MUST leave the bar unknown and MUST be reported once per
-session. The state MUST be chosen at 0, and the instrument MUST blank, label included, only when the
-format of the state in force draws that bar. A returned value that is no finite number, `null` or
-`undefined` draws 0, keeps the instrument's text and label, and records one fault; a returned `null`
-or `undefined` with a known text records none. Source: `michael-council-rulings.md` M1.
-
-#### Scenario: A throwing bar under a drawn bar
-
-- **WHEN** a provided numeric reading throws and the format of the state in force draws that bar
-- **THEN** the instrument renders nothing, label included, and one fault is reported
-
-#### Scenario: A throwing bar counts as 0
-
-- **WHEN** a provided numeric reading throws, the top-level format draws `$bar(taiknr.pct)`, the
-  settings carry thresholds at 0 and 50, and the state at 0 gives a format that draws no bar
-- **THEN** the state at 0 applies, the instrument renders its text and label, and one fault is reported
-
-#### Scenario: A returned non-number
-
-- **WHEN** a provided numeric reading returns `"50"` or a boolean
-- **THEN** the bar draws 0, the instrument keeps its text and label, and one fault is reported
-
-#### Scenario: A bar that faults where no bar is drawn
-
-- **WHEN** a provider that opted in, whose top-level format draws `$bar(taiknr.pct)`, has a numeric
-  reading for `pct` returning `"50"`, its settings carry a threshold whose state at 0 gives the format
-  `$taiknr.saved`, and `saved` is reported
-- **THEN** the instrument renders `$taiknr.saved`'s text, and one fault is reported
 
 ### Requirement: A state is chosen inside a provided instrument's boundary
 
@@ -636,3 +613,29 @@ too. Source: `owner-rulings.md` R8; part 1 rulings; `reference-look` R2; `refere
 - **THEN** the registration is refused as "Jefferson reads both messages tolerantly" refuses any
   member of the wrong type: one warning names the extension, the variable and the member, and none of
   that registration's instruments renders
+
+### Requirement: A provided numeric reading that throws draws 0
+
+A provided numeric reading that throws MUST count as no number: the bar draws 0, the state is chosen
+at 0, and the instrument keeps its text and label. A reading that returns no finite number draws 0
+too. The fault MUST be reported once per session, and a returned `null` or `undefined` beside a known
+text records none. Source: `owner-rulings.md` R6;
+`archive/2026-11-29-shared-variables/owner-rulings.md`, 2026-11-30; `michael-orientation.md` S8.
+
+#### Scenario: A throwing bar counts as 0
+
+- **WHEN** a provided numeric reading throws, the top-level format draws `$bar(taiknr.pct)`, the
+  settings carry thresholds at 0 and 50, and the state at 0 gives a format that draws no bar
+- **THEN** the state at 0 applies, the instrument renders its text and label, and one fault is reported
+
+#### Scenario: A returned non-number
+
+- **WHEN** a provided numeric reading returns a boolean
+- **THEN** the bar draws 0, the instrument keeps its text and label, and one fault is reported
+
+#### Scenario: A bar that faults where no bar is drawn
+
+- **WHEN** a provider that opted in, whose top-level format draws `$bar(taiknr.pct)`, has a numeric
+  reading for `pct` returning `"50"`, its settings carry a threshold whose state at 0 gives the format
+  `$taiknr.saved`, and `saved` is reported
+- **THEN** the instrument renders `$taiknr.saved`'s text, and one fault is reported

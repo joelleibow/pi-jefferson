@@ -49,3 +49,9 @@ Decided: the overlay shows `$calc(...)`. Joel named no place ("somewhere"), so t
 2026-12-11, during his live check of the overlay. Joel: "overlay works but I'm wondering if calc should at least be after numbers? It feels just kind of thrown somewhere without reality a good reason". The conductor confirmed there was none: Calculations landed after Visuals only because it is not a visual, and placed after Number it sits beside the modifiers that format its result. Joel: "Yes please".
 
 Decided: Modifiers' six groups are, in order, `String`, `Text attributes`, `Number`, `Calculations`, `Colours` and `Visuals`. This replaces R7's placement after Visuals; R7's teal and its one live example stand.
+
+## R9. No merge and no release: the compaction variables build on this branch
+
+2026-12-11, after the live check. Joel: "that's a beautiful thing you've done the. want to roll that into the compaction numbers? if so then let's do it! i don't think you'll need me for that", then "No merge. no release. Build on that branch. let's roll compaction numbers and calc into a single release".
+
+Decided: PR #34 does not merge yet. The compaction variables are their own OpenSpec change, built on branch `format-arithmetic` after this change is archived there, and both ship in one release. This keeps R5: no release comes from this change alone.
