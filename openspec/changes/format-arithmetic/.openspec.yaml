@@ -42,6 +42,7 @@ x-marbleization:
     tasks: approved
     implement: approved
     validate: approved
+    joel_observation: ticked
   review:
     stage1: {status: clean, findings: 1, patched: true}
     stage2: {status: needs_fixes, findings: 8, patched: true}

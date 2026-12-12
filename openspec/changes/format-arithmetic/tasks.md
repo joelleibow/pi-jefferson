@@ -567,9 +567,13 @@ deltas add or reword has a row below, even where only its wording moved.
 
 ## 8. The live check
 
-- [ ] 8.1 Joel observes the finished change in a real session, with a scratch agent directory and with
+- [x] 8.1 Joel observes the finished change in a real session, with a scratch agent directory and with
   `~/.pi/agent/pi-jefferson.json` never edited. Joel ticks 8.1; the coder does not: an instrument whose
   format writes `$calc(contextTokens / contextWindow * 100)|percent`, a calculated `$bar(...)` whose
   number takes a
   threshold's colour, the `?` a known text with no number renders, and Modifiers' `Calculations` line
   drawing its live value and copying as `$calc(cost * 100)`.
+  Observed by Joel on 2026-12-11 with `pi --agent-dir .pi/marbleization/format-arithmetic/live-agent`.
+  His screenshot showed `share of window: 2%`, `of 40k: [bar] 49.88%` in the theme's accent between
+  the 25 and 50 thresholds, and `model + 1: ?`. Of the overlay: "overlay works", after which he moved
+  Calculations after Number (R8), and of the result: "that's a beautiful thing you've done the[re]".
