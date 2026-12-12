@@ -21,7 +21,7 @@ Then run `/jefferson`. It opens a reference overlay over the transcript with a m
 - **Variables (`v`)** — opens first: Jefferson's own variables gathered under headings, then one tab for each extension that provides variables, showing each name, its live text, its number and a one-line meaning.
 - **Instruments (`i`)** — one tab for Jefferson's shipped instruments, one (`Configuration`) for instruments your configuration file defines, and one for each extension that provides instruments, showing the name you write in a row, where in your footer it sits, its default label and its default format.
 - **Rows (`r`)** — one page showing your live footer picture row by row (`row 1`, `row 2`, …), pointing from the picked instrument to a detail card (where it comes from or why it renders `blank`, its row and side, why it is not drawn past the tenth or when squeezed, and the format in force), and stating beneath the card which configuration file (or default row) feeds the footer.
-- **Modifiers (`m`)** — one page listing format modifiers (`String`, `Text attributes`, `Number`), the running theme's foreground `Colours` (with a live example drawn in that colour), and `Visuals` (`$bar(contextPercent)` live and `$timed(notice, 8)` described), showing the syntax you write and copy, a live example over Jefferson's own variables (or a description for `$timed`), and a one-line meaning for modifiers and visuals.
+- **Modifiers (`m`)** — one page with six groups: format modifiers (`String`, `Text attributes`, `Number`), `Calculations` (`$calc(cost * 100)` live), the running theme's foreground `Colours` (with a live example drawn in that colour), and `Visuals` (`$bar(contextPercent)` live and `$timed(notice, 8)` described). Each line shows the syntax you write and copy, a live example over Jefferson's own variables (or a description for `$timed`), and a one-line meaning for modifiers, visuals and calculations.
 
 `v`, `i`, `r` and `m` switch section (each remembers its highlight, and Variables and Instruments remember their tab), `j`, `k` and the arrows move, `enter` or `c` copies the highlighted name, `tab` and `shift+tab` switch source in Variables and Instruments, and `esc` closes. With no footer installed, `/jefferson` says that instead.
 
@@ -55,7 +55,7 @@ Write a `pi-jefferson.json` to choose your instruments. This one puts the model 
 
 - [Configuration](https://github.com/joelleibow/pi-jefferson/blob/main/docs/configuration.md): where the file lives, rows, names, alignment, the gap between rows, and what Jefferson rejects.
 - [Instruments](https://github.com/joelleibow/pi-jefferson/blob/main/docs/instruments.md): every instrument, with its options and defaults, the variables Jefferson provides, and how a file defines its own.
-- [Formats](https://github.com/joelleibow/pi-jefferson/blob/main/docs/formats.md): how an instrument's text is written, with variables, forms, modifiers, styles, the bar and the timed piece.
+- [Formats](https://github.com/joelleibow/pi-jefferson/blob/main/docs/formats.md): how an instrument's text is written, with variables, forms, modifiers, calculations, styles, the bar and the timed piece.
 - [Notices](https://github.com/joelleibow/pi-jefferson/blob/main/docs/notices.md): the `notice` instrument, its kinds, their words and how long they show.
 - [Provide instruments from your extension](https://github.com/joelleibow/pi-jefferson/blob/main/docs/extension-authors.md): put your own extension's instruments in the footer.
 

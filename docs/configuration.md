@@ -13,7 +13,7 @@ The configuration file is a JSON object with four keys:
 | `rows` | A list of rows. When it is absent or empty, the footer renders the default row. |
 | `instruments` | An object that configures instruments by name. See [The instruments block](#the-instruments-block). |
 | `rowGap` | A whole number from 0 to 3: the empty lines between rows. The default is 1. |
-| `locale` | Optional. A language tag such as `en-US`, which decides how a number modifier writes a number. See [The locale](#the-locale). |
+| `locale` | Optional. A language tag such as `en-US`, which decides how a number modifier or an unmodified calculation writes a number. See [The locale](#the-locale). |
 
 Jefferson ignores a key it does not know, and it gives no warning. So a misspelt `rowgap` leaves the default gap, and a misspelt `locales` leaves numbers to the machine.
 
@@ -94,7 +94,7 @@ With `rowGap: 0` the rows render with no empty line between them.
 
 ## The locale
 
-A number a format writes with a [number modifier](formats.md#number-modifiers) follows the machine's own locale, which the platform resolves from the environment pi started with. A top-level `locale` replaces it for every number in the footer:
+A number a format writes with a [number modifier](formats.md#number-modifiers) or an unmodified [`$calc(...)`](formats.md#calculations) follows the machine's own locale, which the platform resolves from the environment pi started with. A top-level `locale` replaces it for every number in the footer:
 
 ```json
 {
@@ -161,7 +161,7 @@ Three faults reject the whole configuration file: a definition that is not an ob
 
 ### Thresholds and the fill
 
-`fill` and `thresholds` belong to a bar rather than to an instrument: any instrument whose formats draw one takes them, because any format may write `$bar(name)` ([The bar](formats.md#the-bar)). `context` draws a bar by default, so both apply to it out of the box. An instrument from another extension takes them when its extension offers them ([Provide instruments from your extension](extension-authors.md#thresholds-and-fill)).
+`fill` and `thresholds` belong to a bar rather than to an instrument: any instrument whose formats draw one takes them, because any format may write `$bar(...)` ([The bar](formats.md#the-bar)). `context` draws a bar by default, so both apply to it out of the box. An instrument from another extension takes them when its extension offers them ([Provide instruments from your extension](extension-authors.md#thresholds-and-fill)).
 
 `fill` styles the bar's filled part and nothing else. It takes `style`'s shape, so it carries `fg`, `bg` and the six boolean attributes. `style` still covers the whole instrument, `fill` overrides the keys it names on the filled part, and the unfilled track takes `style` plus `dim` whatever the fill says.
 
@@ -191,7 +191,7 @@ Three faults reject the whole configuration file: a definition that is not an ob
 }
 ```
 
-A threshold applies at its own percentage, so the threshold at 50 applies at exactly 50% and above. The percentage compared is the number the bar's variable carries, not the rounded text `$contextPercent` prints, so a reading of 69.99 does not reach a threshold at 70 although the text shows `70.0%`. A bar whose usage the host has not reported counts as 0, so a threshold at 0 applies while nothing is known.
+A threshold applies at its own percentage, so the threshold at 50 applies at exactly 50% and above. The percentage compared is the clamped number the bar draws, whether its argument is a variable or a calculation, not the rounded text `$contextPercent` prints, so a reading of 69.99 does not reach a threshold at 70 although the text shows `70.0%`. A bar whose usage the host has not reported counts as 0, so a threshold at 0 applies while nothing is known.
 
 A threshold depends on the top level and on no other threshold. A key it leaves out comes from the top-level settings, or else from the instrument's default. `style`, `fill` and `formats` layer key by key, a `formats` kind included, so a threshold that sets one kind keeps the top level's others; `format`, `label`, `active` and `inactive` replace whole.
 
@@ -233,7 +233,7 @@ taiknr declares `recallRunning` boolean and words it `deciding` and `idle`. You 
 
 That reads `Recall: on call` while recall runs and `Recall: at rest` while it does not, and nothing, label included, before taiknr's first report, because its `format` names only the flag. No provider changes for this, and any extension's boolean field works the same way.
 
-Each key is a format string, read by every rule a `format` is read by: modifiers and colours, `$bar(name)`, `$timed(name, seconds)`, and the trimming ([Formats](formats.md#the-formats-a-flag-picks)).
+Each key is a format string, read by every rule a `format` is read by: modifiers and colours, `$bar(...)`, `$calc(...)`, `$timed(name, seconds)`, and the trimming ([Formats](formats.md#the-formats-a-flag-picks)).
 
 Either key alone is enough. Write only `active`, and the instrument renders `format` while the flag is false; the document loads, and no warning names the key you left out.
 
@@ -256,7 +256,7 @@ Jefferson reports the first fault it finds, once per session, after startup comp
 | A format naming a variable the extension does not provide | `pi-jefferson: "taiknr.savings"'s format names $spent, which taiknr does not provide; it renders blank` |
 | A format naming two composed variables | `pi-jefferson: "taiknr.savings" names two composed variables: $notice` |
 | `thresholds` or `fill` where no format draws a bar | `pi-jefferson: "taiknr.savings"'s thresholds need a bar; it renders blank` |
-| Two different variables named by bars | `pi-jefferson: "taiknr.savings" draws two bars: $bar(total)` |
+| Two different bar arguments | `pi-jefferson: "taiknr.savings" draws two bars: $bar(total)` |
 | An `active` or `inactive` that is not a string | `pi-jefferson: "taiknr.savings" is configured with an active format that is not a string; it renders blank` |
 | An `active` or `inactive` format Jefferson cannot use | `pi-jefferson: "taiknr.savings"'s active format names a variable Jefferson does not provide: "$recallIds"; it renders blank` |
 | `active` or `inactive` where no format names a flag | `pi-jefferson: "taiknr.savings"'s active needs a flag, and no variable its formats name is one; it renders blank` |
@@ -316,7 +316,7 @@ These faults reject the configuration file:
 - `locale` is not a language tag the platform can answer numbers in.
 - One of Jefferson's instruments is configured with a `format` or a `label` that is not a string, an option it does not take, a format Jefferson cannot parse, a style or a `fill` Jefferson cannot use, or a `formats` kind it cannot use.
 - One of Jefferson's instruments is configured with a `thresholds` value that is malformed: not a list, a threshold that is not an object, an `activeAt` that is missing or not a whole number at or above 0, two thresholds at one number, or a key inside a threshold that the instrument does not take.
-- One of Jefferson's instruments is configured with formats that name two different bar variables, or two composed variables.
+- One of Jefferson's instruments is configured with two different bar arguments, or two composed variables.
 - One of Jefferson's instruments is configured with an `active` or `inactive` that is not a string or that Jefferson cannot parse, or writes one of the two keys for an instrument whose formats name no extension's variable.
 - A definition is not an object, has a `format` that is not a string, or writes no `format`.
 - The `instruments` block configures one instrument under two spellings, `"llm"` and `"jefferson.custom.llm"` included.

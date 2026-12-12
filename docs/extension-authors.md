@@ -15,7 +15,7 @@ A variable is written `$<extension>.<name>`: your extension's name, a dot, and t
 
 A user reads your variables, your instruments and how the footer puts them together with `/jefferson`. The reference opens over the transcript on **Variables** (`v`), where every extension that published a variable gets a tab labelled with its registered name — `taiknr`, not `$taiknr`. That tab opens with one sentence saying how your names are written, then lists one line per variable: the name in full, the text it shows now, the number behind it, and the meaning you gave it. An extension that published no variable gets no tab there.
 
-Pressing `i` switches to **Instruments**, where every extension that registered at least one instrument gets a tab under its registered name (listing `<extension>.<name>` as placed in a row, whether and where it sits in your footer, its `defaultLabel` and its `defaultFormat`, with no opening sentence); an extension that registered variables only gets no tab there. Pressing `r` switches to **Rows**, one page showing your live footer picture row by row (rendered with its own styling, contained per extension like the footer's render without arming timers) and pointing from the picked instrument to a detail card with its origin (`<extension> provides it`, or why it renders `blank` when settings were refused or a referenced namespace is pending), its row and side, why it is not drawn past a row's tenth or when squeezed, and its format in force, with the configuration file state beneath the card. Pressing `m` switches to **Modifiers**, one page listing Jefferson's format modifiers, the running theme's foreground colours and visuals with live examples over Jefferson's own variables (never a provider's). `v`, `i`, `r` and `m` switch sections, `j`, `k` and the arrows move, `enter` or `c` copies the name you are on, `tab` and `shift+tab` switch source in Variables and Instruments, and `esc` closes.
+Pressing `i` switches to **Instruments**, where every extension that registered at least one instrument gets a tab under its registered name (listing `<extension>.<name>` as placed in a row, whether and where it sits in your footer, its `defaultLabel` and its `defaultFormat`, with no opening sentence); an extension that registered variables only gets no tab there. Pressing `r` switches to **Rows**, one page showing your live footer picture row by row (rendered with its own styling, contained per extension like the footer's render without arming timers) and pointing from the picked instrument to a detail card with its origin (`<extension> provides it`, or why it renders `blank` when settings were refused or a referenced namespace is pending), its row and side, why it is not drawn past a row's tenth or when squeezed, and its format in force, with the configuration file state beneath the card. Pressing `m` switches to **Modifiers**, one page listing Jefferson's format modifiers, a calculation, the running theme's foreground colours and visuals with live examples over Jefferson's own variables (never a provider's). `v`, `i`, `r` and `m` switch sections, `j`, `k` and the arrows move, `enter` or `c` copies the name you are on, `tab` and `shift+tab` switch source in Variables and Instruments, and `esc` closes.
 
 ## The contract
 
@@ -179,7 +179,7 @@ A text variable's members:
 | --- | --- |
 | `text` | Required. A function of your fields returning text, or `undefined` when it has no value yet. |
 | `forms` | Optional. Named renderings of the same datum, keyed by the name a user writes after `\|` ([`forms`](#forms)). |
-| `number` | Optional. The variable's reading as a number, which a `$bar(name)` draws and a number modifier formats ([`number`](#number)). |
+| `number` | Optional. The variable's reading as a number, which a `$bar(...)` or `$calc(...)` reads and a number modifier formats ([`number`](#number)). |
 | `foreground` | Optional. The name of a theme colour token, chosen from the variable's text ([`foreground`](#foreground)). |
 | `group` | Optional. The heading `/jefferson` lists the variable under ([`group` and `meaning`](#group-and-meaning)). |
 | `meaning` | Optional. One line saying what the variable shows ([`group` and `meaning`](#group-and-meaning)). |
@@ -202,16 +202,18 @@ A form comes directly after its variable, before any modifier ([Formats](formats
 
 #### `number`
 
-`number` is the variable's reading as a number, and it is what a bar draws and what a number modifier formats. A user draws it with `$bar(taiknr.saved)` and formats it with any [number modifier](formats.md#number-modifiers): the reading above, 4.10, reads `4.1` under `|group` and `4.10` under `|decimal`, where the variable's own text is `$4.10`.
+`number` is the variable's reading as a number, and it is what a bar or [calculation](formats.md#calculations) reads and what a number modifier formats. A user draws it with `$bar(taiknr.saved)`, calculates with `taiknr.saved` inside `$calc(...)`, and formats it with any [number modifier](formats.md#number-modifiers): the reading above, 4.10, reads `4.1` under `|group` and `4.10` under `|decimal`, where the variable's own text is `$4.10`.
 
-- A finite number is drawn as a percentage of the track: below 0 fills nothing, above 100 fills it, and both are clamped before anything reads them.
-- `null`, or `undefined`, is no number: the bar draws 0, the instrument keeps its text and label, and no fault is recorded.
-- A value that is no finite number, or a promise, draws 0, keeps the text, and records one fault.
-- A throw leaves the bar unknown, so an instrument blanks when the format in force draws that bar, and renders as usual when it does not. A number modifier reads this same reading, so a throw under one records the same single fault and leaves the text the variable prints.
+- A finite number is available to calculations and number modifiers: a bar draws it as a percentage of the track, with below 0 filling nothing and above 100 filling it after the clamp.
+- `null`, or `undefined`, is no number: a calculation renders `?`, a bar draws 0 and chooses thresholds at 0, the instrument keeps its text and label, and no fault is recorded.
+- A value that is no finite number, or a promise, is no number too: a calculation renders `?`, a bar draws 0, the instrument keeps its text and label, and one fault is recorded.
+- A throw is no number as well: a calculation renders `?`, a number modifier leaves the variable's own text, a bar draws 0 and chooses thresholds at 0, and the instrument keeps its text and label. It records one fault, not a blank instrument.
+
+An operand whose text is unknown still blanks an instrument whose format in force writes that calculation or bar, label included. The outcomes above cover a known text whose numeric reading cannot produce a number.
 
 A variable with no `number` draws an empty track when a format puts it in a bar: `$bar(taiknr.saved)` on a text-only variable is an unfilled track, not a refusal.
 
-**A Boolean is no number.** A variable whose name is a field you declared `"boolean"` counts as a Boolean: a number modifier never formats its 1 or 0, so a flag whose text is `deciding` and whose reading is 1 reads `deciding` under `|round`, while a bar still draws that 1. Jefferson reads the field types you declare, so no provider has to change to keep a flag out of number formatting, and a boolean field a later registration declares applies from the next render.
+**A Boolean is no number.** A variable whose name is a field you declared `"boolean"` counts as a Boolean: a number modifier never formats its 1 or 0, so a flag whose text is `deciding` and whose reading is 1 reads `deciding` under `|round`. A calculation with that operand renders `?`, and a bar of it draws an empty track and chooses thresholds at 0. Jefferson reads the field types you declare, so no provider has to change to keep a flag out of number formatting and arithmetic, and a boolean field a later registration declares applies from the next render.
 
 Some of Jefferson's own variables carry a number; [Instruments](instruments.md#the-shared-variables) says which. A bar of one of yours draws in as many instruments as a user cares to put it in, because a variable is shared.
 
@@ -219,7 +221,7 @@ Some of Jefferson's own variables carry a number; [Instruments](instruments.md#t
 
 A field you declare `"boolean"` does one thing more: a user may write `active` and `inactive` formats for an instrument that names its variable, and Jefferson renders one of them in place of the instrument's `format`, from the latest value you reported — `active` while it is `true`, `inactive` while it is `false`, and `format` before you report one. [Configuration](configuration.md#active-and-inactive) shows it.
 
-Nothing of your extension changes for this. Your variable keeps its own text, the reference's `shows` column shows that text, and the bar and a number modifier read the number as before. An instrument of yours takes the two keys only when your declaration offers them ([`options`](#options)), and either key alone is enough. An instrument answers to one flag, so it is refused, alone, when a key is written and its formats name two of your boolean variables.
+Nothing of your extension changes for this. Your variable keeps its own text, and the reference's `shows` column shows that text. The latest field report picks the format independently of that text and of the variable's numeric reading. An instrument of yours takes the two keys only when your declaration offers them ([`options`](#options)), and either key alone is enough. An instrument answers to one flag, so it is refused, alone, when a key is written and its formats name two of your boolean variables.
 
 #### `foreground`
 
@@ -256,12 +258,12 @@ A value that is no string refuses the registration whole, as every member of the
 Each instrument in `instruments` has two required parts and three optional ones:
 
 - `name`, the instrument's own name, without your extension's.
-- `defaultFormat`, the format the instrument renders until the user configures one. It is written in Jefferson's [format language](formats.md), it spells your variables in full, and it may name any of Jefferson's own bare names. It may time the notice with `$timed(notice, n)`; `$timed` over one of your own variables is refused, because a provider's variable carries no last change to count from. It may write a number modifier from Jefferson 0.19.0, and an earlier release refuses such a default format as a name it does not implement.
+- `defaultFormat`, the format the instrument renders until the user configures one. It is written in Jefferson's [format language](formats.md), it spells your variables in full, and it may name any of Jefferson's own bare names. It may time the notice with `$timed(notice, n)`; `$timed` over one of your own variables is refused, because a provider's variable carries no last change to count from. It may write a number modifier from Jefferson 0.19.0, and an earlier release refuses such a default format as a name it does not implement. It may also write `$calc(...)`, with your variables named in full without `$` inside the calculation; a release that does not implement calculations refuses that default format too.
 - `defaultLabel`, optional: the text in front of the format until the user configures a label. [The label](instruments.md#the-label) says how Jefferson trims it and spaces it.
 - `fills`, optional: whether the instrument takes the row's spare columns at every reading, as Jefferson's `blank` does ([`fills`](#fills)).
 - `options`, optional: which keys the user may configure beyond `format`, `label` and `style` ([`options`](#options)).
 
-**A declaration carries no variables.** A declaration with `variables`, `variableForms`, `variableFg` or `composed` is refused with one warning naming the instrument and the member, because your extension's variables carry them now. `bar` is refused the same way: a bar's number is the `number` of the variable the format names.
+**A declaration carries no variables.** A declaration with `variables`, `variableForms`, `variableFg` or `composed` is refused with one warning naming the instrument and the member, because your extension's variables carry them now. `bar` is refused the same way: a bar's number comes from the numeric readings its argument uses.
 
 ### `fills`
 
@@ -279,13 +281,13 @@ Each instrument in `instruments` has two required parts and three optional ones:
 | `"active"` | The format to render while a flag the instrument names reports `true` ([A boolean field and the two state formats](#a-boolean-field-and-the-two-state-formats)). |
 | `"inactive"` | The format to render while that flag reports `false`. |
 
-Name the ones you want. Whether a key is usable follows the formats in force rather than your default: a user who writes a format drawing `$bar(name)` may then set `thresholds` and `fill` even where your default draws no bar, and a `formats` on an instrument whose written format names no composed variable is refused then, with that instrument alone refused. The two state formats turn on something else: some format in force must name a variable that is a flag, which needs a field of that name you declared `"boolean"`.
+Name the ones you want. Whether a key is usable follows the formats in force rather than your default: a user who writes a format drawing `$bar(...)` may then set `thresholds` and `fill` even where your default draws no bar, and a `formats` on an instrument whose written format names no composed variable is refused then, with that instrument alone refused. The two state formats turn on something else: some format in force must name a variable that is a flag, which needs a field of that name you declared `"boolean"`.
 
 An option name Jefferson does not implement refuses the registration. `format`, `label` and `style` are options every instrument takes, so they need not be listed. The refusal takes the whole registration: none of its variables registers and none of its instruments does. An extension offering `"active"` or `"inactive"` therefore needs a release of Jefferson that implements them, because an earlier one refuses the registration with `declares the option "active", which Jefferson does not implement`.
 
 ### `thresholds` and `fill`
 
-A bar is a `$bar(name)` in a format, and the number it draws is that variable's `number`. The user sets where it changes colour, and what its filled part looks like:
+A bar is a `$bar(...)` in a format. Its argument may be one variable or a [calculation](formats.md#calculations), and the number it draws comes from the numeric readings involved. The user sets where it changes colour, and what its filled part looks like:
 
 - `"thresholds"` lets the user write a `thresholds` list against your instrument. Each threshold carries an `activeAt` percentage and any option the instrument takes: `format`, `label` and `style` among them, a kind of a composed `formats` when you offered it, `fill` when you offered that, and `active` or `inactive` when you offered them.
 - `"fill"` lets the user write a `fill` that styles your bar's filled part and nothing else.
@@ -320,8 +322,8 @@ Jefferson contains a fault in your functions to the variable or the instrument t
 - A function that throws makes its variable unknown, so an instrument whose format names it renders nothing.
 - A function that returns a promise does the same. Jefferson observes the promise's rejection, so pi keeps running.
 - A function that returns a value of the wrong kind does the same.
-- A `number` that throws leaves the bar unknown, so the instrument blanks only when the format in force draws that bar.
-- A `number` that returns no number draws 0, and the instrument keeps its text and label.
+- A `number` that throws is no number: a calculation renders `?`, a bar draws 0, and the instrument keeps its text and label.
+- A `number` that returns no number is no number: a calculation renders `?`, a bar draws 0, and the instrument keeps its text and label.
 - A composed `select` or value that faults composes nothing, as its `undefined` does.
 - A `foreground` function that faults costs only its colour, and the instrument still renders.
 

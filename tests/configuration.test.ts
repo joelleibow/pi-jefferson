@@ -48,6 +48,8 @@ const seed: Readings = {
   latestResponseUsage: undefined,
   messageCounts: { total: 0, user: 0, assistant: 0, toolCalls: 0, toolResults: 0 },
   cacheRebilling: { cost: 0, tokens: 0, misses: 0 },
+  compactionLimit: undefined,
+  compactions: 0,
   instants: zeroInstants,
   sampledAt: 0,
 };
@@ -843,6 +845,8 @@ test("a shipped default label does not render over an unknown datum", () => {
     contextUsage: undefined, totals: undefined, latestResponseUsage: undefined,
     messageCounts: undefined,
     cacheRebilling: undefined,
+    compactionLimit: undefined,
+    compactions: undefined,
     instants: zeroInstants, sampledAt: undefined,
   };
   for (const name of ["path", "context", "tokens", "cost", "model"]) {
@@ -1178,8 +1182,8 @@ test("the document surfaces the unknown-variable guard's full message", () => {
   rejected({ instruments: { model: { format: "$nope" } } }, '"model"\'s format names a variable Jefferson does not provide: "$nope"');
 });
 
-test("the document surfaces the second-width-taker guard's full message", () => {
-  rejected({ instruments: { context: { format: "$bar(contextPercent) $bar(contextTokens)" } } }, '"context"\'s format names a second width-taking variable: "$bar(contextTokens)"');
+test("the document surfaces the second-bar guard's full message", () => {
+  rejected({ instruments: { context: { format: "$bar(contextPercent) $bar(contextTokens)" } } }, '"context"\'s format draws a second bar: "$bar(contextTokens)"');
 });
 
 test("an own instrument's format naming a colour is accepted and draws it", () => {
@@ -2339,6 +2343,7 @@ test("each of Jefferson's variables counts from the instant of the reading it sh
     ["provider", at("provider")], ["model", at("model")], ["thinking", at("thinkingLevel")],
     ["contextTokens", at("contextTokens")], ["contextWindow", at("contextWindow")],
     ["contextPercent", at("contextPercent")],
+    ["compactionLimit", at("compactionLimit")], ["compactions", at("compactions")],
     ["totalMessages", at("totalMessages")], ["userMessages", at("userMessages")],
     ["assistantMessages", at("assistantMessages")], ["toolCalls", at("toolCalls")],
     ["toolResults", at("toolResults")],
@@ -3393,7 +3398,7 @@ test("Q4 a provider variable misnamed in `active` takes the provider-name senten
 
 test("J6 a second bar across the two states", () => {
   // The document is rejected and the warning names the second bar, because the instrument has one
-  // bar variable whatever state's text renders.
+  // bar whatever state's text renders.
   const { configuration } = read({
     instruments: { context: { format: "$contextPercent $bar(contextPercent)", active: "$bar(contextTokens)" } },
     rows: row("context"),
@@ -4264,4 +4269,376 @@ test("redgreen look-B5 every placement carries the alignment its row wrote, past
     theme: fakeTheme(),
   }).source);
   assert.deepEqual(absent.placements.map(one => one.align), Array.from({ length: DEFAULT_CELLS }, () => "left"));
+});
+
+// ---- A calculation's operands are names the gates read ------------------------------------------
+
+test("FA-C1 an operand's namespace holds the instrument, which renders after the registration", () => {
+  const { configuration, registry } = readWithProvider({
+    instruments: { llm: { label: "", format: "$calc(taiknr.saved * 2)" } },
+    rows: row("llm"),
+  }, {});
+  assert.equal(withWarning(configuration), undefined);
+  // The instrument is held on the namespace its operand names, so the operator's own name reaches
+  // the pending list exactly as a `$taiknr.saved` in text does.
+  assert.deepEqual(configuration.pendingNamespaces.map(pending => pending.extension), ["taiknr"]);
+  const cell = configuration.rows[0]!.cells[0]!;
+  assert.equal(cell.holder.current.render(seed, 80, fakeTheme()), DEFAULT_CELL_TEXT, "held while taiknr is pending");
+  registry.accept("taiknr", { saved: { text: () => "4.10", number: () => 4.1 } }, []);
+  assert.equal(cell.holder.current.render(seed, 80, fakeTheme()), "8.2", "one warning, and the value once it registers");
+});
+
+test("FA-C2 a calculated bar is a bar, so thresholds and fill load on it", () => {
+  const held = readDocument({
+    instruments: {
+      context: { label: "", format: "$bar(50 + 50)", thresholds: [{ activeAt: 90, fill: { fg: "error" } }] },
+    },
+    rows: row("context"),
+  });
+  assert.equal(withWarning(held), undefined, "a calculated bar accepts thresholds and fill");
+  const drawn = rendered(held, seed, 20);
+  assert.equal(stripTerminalSequences(drawn), "█".repeat(20));
+  assert.equal(drawn, fakeTheme().style("█".repeat(20), { fg: "error" }), "100 takes the threshold at 90");
+});
+
+test("FA-C3 a composed operand makes formats usable and opens the notice feed", () => {
+  const notice = readDocument({
+    instruments: {
+      notice: { label: "", format: "$calc(notice + 1)", formats: { miss: "Cache miss: $tokens tokens$cost" } },
+    },
+    rows: row("notice"),
+  });
+  assert.equal(withWarning(notice), undefined);
+  assert.equal(notice.namesNotice, true, "the operand opens the notice subscriptions");
+  const cell = notice.rows[0]!.cells[0]!;
+  const withNotice: Readings = { ...seed, notice: { kind: "miss", values: { tokens: "1200", cost: "$0.03" } } };
+  assert.equal(stripTerminalSequences(cell.holder.current.render(withNotice, 80, fakeTheme())), "?",
+    "a composed operand is known by its kind text and carries no number");
+  assert.equal(cell.holder.current.render(seed, 80, fakeTheme()), "", "no notice means no kind text, so it blanks");
+
+  // The bar half, beside the `$bar(notice)` case: an empty dim track while a notice shows, and
+  // nothing at all while none does.
+  const bar = readDocument({ instruments: { notice: { label: "", format: "$bar(notice + 1)" } }, rows: row("notice") });
+  assert.equal(withWarning(bar), undefined);
+  assert.equal(bar.namesNotice, true);
+  const barCell = bar.rows[0]!.cells[0]!;
+  assert.equal(stripTerminalSequences(barCell.holder.current.render(withNotice, 20, fakeTheme())), "░".repeat(20));
+  assert.equal(barCell.holder.current.render(seed, 20, fakeTheme()), "");
+});
+
+test("FA-C4 a Boolean operand names the flag, and two operands are two flags", () => {
+  const { configuration, reported } = read({
+    instruments: { recallState: { label: "", format: "$calc(taiknr.recallRunning * 100)", active: "busy" } },
+    rows: row("recallState"),
+  }, { taiknr: recall(() => true) });
+  assert.equal(withWarning(configuration), undefined);
+  assert.deepEqual(reported, [], "one Boolean operand names the flag, so active is usable");
+  assert.equal(shown(configuration), "busy");
+  // A calculation in `inactive` renders while the flag reads false, so all three of a state's keys
+  // take one (statusline, "Calculations in thresholds, active, inactive, and provider defaults").
+  const idle = read({
+    instruments: {
+      recallState: {
+        label: "", format: "$calc(taiknr.recallRunning * 100)", active: "busy", inactive: "$calc(2 + 2)",
+      },
+    },
+    rows: row("recallState"),
+  }, { taiknr: recall(() => false) });
+  assert.deepEqual(idle.reported, []);
+  assert.equal(shown(idle.configuration), "4");
+  // A flag operand beside a calculated bar in `active`: the state draws its own text and its own bar,
+  // and the Boolean's no-number leaves the track empty rather than refusing the pair as two bars.
+  const barred = read({
+    instruments: {
+      recallState: {
+        label: "",
+        format: "$bar(taiknr.recallRunning * 100)",
+        active: "busy $bar(taiknr.recallRunning * 100)",
+      },
+    },
+    rows: row("recallState"),
+  }, { taiknr: recall(() => true) });
+  assert.deepEqual(barred.reported, []);
+  assert.equal(shown(barred.configuration, seed, 20), "busy " + "░".repeat(15));
+  // Two flag operands are refused as naming two flags, and the pair is the second one met.
+  const two = read({
+    instruments: { recallState: { label: "", format: "$calc(taiknr.recallRunning + taiknr.otherFlag)", active: "busy" } },
+    rows: row("recallState"),
+  }, { taiknr: { variables: { ...recall(() => true).variables, otherFlag: { text: () => "x", isBoolean: () => true, booleanValue: () => true } } } });
+  assert.equal(shown(two.configuration), placeholder());
+  assert.deepEqual(parts(two.reported), ['instrument "recallState" names two flags: $taiknr.otherFlag']);
+});
+
+test("FA-C5 an operand the provider does not provide refuses that instrument alone", () => {
+  for (const format of ["$calc(taiknr.nosuch + 1)", "$bar(taiknr.nosuch / 2)"]) {
+    const { configuration, reported } = readWithProvider({
+      instruments: { llm: { format } },
+      rows: [[{ instrument: "llm" }], [{ instrument: "model" }]],
+    }, { taiknr: { saved: { text: () => "$4.10" } } });
+    assert.equal(withWarning(configuration), undefined, format);
+    assert.equal(configuration.rows[0]?.cells[0]?.holder.current.render(seed, 80, fakeTheme()), DEFAULT_CELL_TEXT, format);
+    assert.equal(configuration.rows[1]?.cells[0]?.holder.current.render(seed, 80, fakeTheme()),
+      "Model: anthropic/claude-opus-4", "the rest of the document renders");
+    assert.deepEqual(reported, [{
+      scope: "jefferson.custom.llm",
+      kind: "unknown-provider-name",
+      part: '"llm"\'s format names $taiknr.nosuch, which taiknr does not provide',
+    }], format);
+  }
+});
+
+test("FA-C6 a calculation in a notice kind's plain text is refused naming the kind", () => {
+  rejected({ instruments: { notice: { formats: { miss: "$calc(1 + 1)" } } } },
+    '"notice"\'s formats.miss puts a calculation in a plain format: "$calc(1 + 1)"');
+  // A bare `$calc` with no `(` stays a value name, and takes the value row rather than a
+  // calculation's refusal.
+  rejected({ instruments: { notice: { formats: { miss: "$calc" } } } },
+    '"notice"\'s formats.miss names a value its composed variable does not carry: "$calc"');
+});
+
+// ---- The compaction limit and the compaction count (tasks 2.6, 2.7) ------------------------------
+
+/** One readings literal at the limit the case names, over the usage the case names. */
+function atLimit(limit: number | undefined, usage: Readings["contextUsage"] = seed.contextUsage): Readings {
+  return { ...seed, contextUsage: usage, compactionLimit: limit };
+}
+
+/** A 200,000-token window with `tokens` in use, as the host reports it; `null` is after a compaction. */
+function usageOf(tokens: number | null, contextWindow = 200_000): Readings["contextUsage"] {
+  return { tokens, percent: tokens === null ? null : (tokens / contextWindow) * 100, contextWindow };
+}
+
+/**
+ * One row's cells, each rendered at the width the case names for it and stripped of terminal
+ * sequences. The document is asserted accepted first, so a case's red is the refusal it would get
+ * from a format naming a variable Jefferson does not provide.
+ */
+function renderedCells(document: unknown, readings: Readings, widths: number[]): string[] {
+  const held = readDocument(document);
+  const warning = withWarning(held);
+  assert.equal(warning, undefined, `the document is accepted: ${warning}`);
+  return (held.rows[0]?.cells ?? []).map((cell, index) =>
+    stripTerminalSequences(cell.holder.current.render(readings, widths[index] ?? 80, fakeTheme())));
+}
+
+test("A27 the limit's own text is the compact count the window writes", () => {
+  // A 1,000,000-token window and a 600,000-token reserve leave 400,000, which writes as `$contextWindow`
+  // writes 400,000 (spec "The limit's own text").
+  assert.deepEqual(
+    renderedCells({
+      instruments: { compactLimit: { label: "", format: "$compactionLimit" } },
+      rows: [[{ instrument: "compactLimit" }]],
+    }, atLimit(400_000, usageOf(200_000, 1_000_000)), [80]),
+    ["400k"],
+  );
+});
+
+test("A28 a negative limit writes a hyphen-minus before its compact magnitude", () => {
+  assert.deepEqual(
+    renderedCells({
+      instruments: { compactLimit: { label: "", format: "$compactionLimit" } },
+      rows: [[{ instrument: "compactLimit" }]],
+    }, atLimit(-400_000), [80]),
+    ["-400k"],
+  );
+});
+
+test("A29 context measured against the limit fills the bar's share of the row", () => {
+  assert.deepEqual(
+    renderedCells({
+      instruments: { context: { label: "", format: "$bar(contextTokens / compactionLimit * 100)" } },
+      rows: [[{ instrument: "context" }]],
+    }, atLimit(400_000, usageOf(200_000, 1_000_000)), [20]),
+    ["█".repeat(10) + "░".repeat(10)],
+  );
+});
+
+test("A30 a reserve past the window writes a negative ratio", () => {
+  assert.deepEqual(
+    renderedCells({
+      locale: "en-US",
+      instruments: { context: { label: "", format: "$calc(contextTokens / compactionLimit * 100)" } },
+      rows: [[{ instrument: "context" }]],
+    }, atLimit(-400_000, usageOf(100_000)), [80]),
+    ["-25"],
+  );
+});
+
+test("A31 a negative limit against the bar draws an empty track and keeps its label", () => {
+  assert.deepEqual(
+    renderedCells({
+      instruments: { toward: { label: "Toward:", format: "$bar(contextTokens / compactionLimit * 100)" } },
+      rows: [[{ instrument: "toward" }]],
+    }, atLimit(-400_000, usageOf(100_000)), [20]),
+    ["Toward: " + "░".repeat(12)],
+  );
+});
+
+test("A32 a limit of exactly zero renders zero", () => {
+  assert.deepEqual(
+    renderedCells({
+      instruments: { compactLimit: { label: "", format: "$compactionLimit" } },
+      rows: [[{ instrument: "compactLimit" }]],
+    }, atLimit(0), [80]),
+    ["0"],
+  );
+});
+
+test("A33 a zero limit against the ratio writes a question mark and the instrument stays", () => {
+  assert.deepEqual(
+    renderedCells({
+      instruments: { used: { label: "Used:", format: "$calc(contextTokens / compactionLimit * 100)" } },
+      rows: [[{ instrument: "used" }]],
+    }, atLimit(0, usageOf(100_000)), [80]),
+    ["Used: ?"],
+  );
+});
+
+test("A34 a zero limit against the bar draws an empty track and keeps its label", () => {
+  assert.deepEqual(
+    renderedCells({
+      instruments: { toward: { label: "Toward:", format: "$bar(contextTokens / compactionLimit * 100)" } },
+      rows: [[{ instrument: "toward" }]],
+    }, atLimit(0, usageOf(100_000)), [20]),
+    ["Toward: " + "░".repeat(12)],
+  );
+});
+
+test("A35 after a compaction the limit renders and the ratio does not", () => {
+  // pi reports a null token count with a known window, so the limit stays known and only the usage
+  // is missing (spec "After a compaction"; ruling 9).
+  const document = {
+    instruments: {
+      compactLimit: { label: "", format: "$compactionLimit" },
+      used: { label: "Used:", format: "$calc(contextTokens / compactionLimit * 100)" },
+      toward: { label: "Toward:", format: "$bar(contextTokens / compactionLimit * 100)" },
+    },
+    rows: [[{ instrument: "compactLimit" }, { instrument: "used" }, { instrument: "toward" }]],
+  };
+  assert.deepEqual(renderedCells(document, atLimit(170_000, usageOf(null)), [80, 80, 20]),
+    ["170k", "Used: ?", "Toward: " + "░".repeat(12)]);
+});
+
+test("A36 automatic compaction off blanks the instrument, label included", () => {
+  const off = atLimit(undefined);
+  assert.deepEqual(
+    renderedCells({
+      instruments: { compactLimit: { label: "Limit:", format: "$compactionLimit" } },
+      rows: [[{ instrument: "compactLimit" }]],
+    }, off, [80]),
+    [""],
+  );
+});
+
+test("A37 no context usage blanks the instrument, never a question mark and never the window", () => {
+  const none: Readings = { ...seed, contextUsage: undefined, compactionLimit: undefined };
+  assert.deepEqual(
+    renderedCells({
+      instruments: { compactLimit: { label: "Limit:", format: "$compactionLimit" } },
+      rows: [[{ instrument: "compactLimit" }]],
+    }, none, [80]),
+    [""],
+  );
+});
+
+test("A38 a neighbour in the row still renders when the limit's instrument blanks", () => {
+  assert.deepEqual(
+    renderedCells({
+      instruments: {
+        compactLimit: { label: "Limit:", format: "$compactionLimit" },
+        window: { label: "Window:", format: "$contextWindow" },
+      },
+      rows: [[{ instrument: "compactLimit" }, { instrument: "window" }]],
+    }, atLimit(undefined), [80, 80]),
+    ["", "Window: 200k"],
+  );
+});
+
+test("the limit's number is unrounded", () => {
+  // The limit pi's default reserve leaves of a 200,000-token window is 183,616, which the text writes
+  // as `184k`; the number a calculation reads is the whole figure, so the subtraction lands on 0.
+  assert.deepEqual(
+    renderedCells({
+      instruments: { limit: { label: "", format: "$compactionLimit $calc(compactionLimit - 183616)" } },
+      rows: [[{ instrument: "limit" }]],
+    }, atLimit(183_616), [80]),
+    ["184k 0"],
+  );
+});
+
+test("A39 the compaction count is the branch's whole number", () => {
+  assert.deepEqual(
+    renderedCells({
+      instruments: { compacted: { label: "", format: "$compactions" } },
+      rows: [[{ instrument: "compacted" }]],
+    }, { ...seed, compactions: 2 }, [80]),
+    ["2"],
+  );
+});
+
+test("A40 a session with no compaction renders zero", () => {
+  assert.deepEqual(
+    renderedCells({
+      instruments: { compacted: { label: "", format: "$compactions" } },
+      rows: [[{ instrument: "compacted" }]],
+    }, { ...seed, compactions: 0 }, [80]),
+    ["0"],
+  );
+});
+
+test("A41 a timed count shows for eight seconds after the count changes", () => {
+  const document = {
+    instruments: { compacted: { label: "", format: "$timed(compactions, 8)" } },
+    rows: [[{ instrument: "compacted" }]],
+  };
+  const readings: Readings = { ...seed, compactions: 1, instants: { ...zeroInstants, compactions: 1_000 } };
+  assert.deepEqual(renderedCells(document, { ...readings, sampledAt: 8_999 }, [80]), ["1"],
+    "one millisecond before eight seconds");
+  assert.deepEqual(renderedCells(document, { ...readings, sampledAt: 9_000 }, [80]), [""],
+    "and hidden at eight seconds");
+});
+
+test("A42 a first render shows the count the session restored with", () => {
+  // The first sample is the value's first change, so a restored session's count is timed from it.
+  const readings: Readings = {
+    ...seed, compactions: 2, instants: { ...zeroInstants, compactions: 5_000 }, sampledAt: 5_000,
+  };
+  assert.deepEqual(renderedCells({
+    instruments: { compacted: { label: "", format: "$timed(compactions, 8)" } },
+    rows: [[{ instrument: "compacted" }]],
+  }, readings, [80]), ["2"]);
+});
+
+test("A43 a leaf move that lowers the count is timed too", () => {
+  const document = {
+    instruments: { compacted: { label: "", format: "$timed(compactions, 8)" } },
+    rows: [[{ instrument: "compacted" }]],
+  };
+  const readings: Readings = { ...seed, compactions: 1, instants: { ...zeroInstants, compactions: 1_000 } };
+  assert.deepEqual(renderedCells(document, { ...readings, sampledAt: 8_999 }, [80]), ["1"],
+    "no compaction landed, and the count changed");
+  assert.deepEqual(renderedCells(document, { ...readings, sampledAt: 9_000 }, [80]), [""]);
+});
+
+test("A44 an equal count does not restart the timed piece", () => {
+  const readings: Readings = { ...seed, compactions: 1, instants: { ...zeroInstants, compactions: 1_000 } };
+  assert.deepEqual(renderedCells({
+    instruments: { compacted: { label: "", format: "$timed(compactions, 8)" } },
+    rows: [[{ instrument: "compacted" }]],
+  }, { ...readings, sampledAt: 20_000 }, [80]), [""], "an unchanged count is not a change");
+});
+
+test("A45 a document written before this change renders as it rendered", () => {
+  // The two new names are additive: a document that names neither renders exactly as it did, because
+  // only a variable a format names can blank an instrument (spec "A document written before this
+  // change"; ADR 0020). The limit reads unknown here, as every live fixture's does.
+  const held = readDocument({
+    instruments: { usage: { label: "Context: ", format: "$contextTokens/$contextWindow" } },
+    rows: [[{ instrument: "usage" }, { instrument: "model" }]],
+  });
+  assert.equal(withWarning(held), undefined);
+  assert.deepEqual(
+    held.rows[0]?.cells.map(cell => stripTerminalSequences(cell.holder.current.render(seed, 80, fakeTheme()))),
+    ["Context: 86.4k/200k", "Model: anthropic/claude-opus-4"],
+  );
 });

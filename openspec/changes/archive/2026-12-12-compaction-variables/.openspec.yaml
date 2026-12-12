@@ -1,0 +1,53 @@
+schema: marbleization
+created: 2026-12-11
+x-marbleization:
+  working_dir_state: existing_project
+  base_commit: d8bdcd3
+  branch: format-arithmetic
+  stacked_on: format-arithmetic
+  pr: 34
+  runs:
+    research_workflow: ae29076f-1353-473d-a7f5-26e25a5f19ef
+    michael_orientation: 7d31912d-63d0-4f9e-a7fc-451771c0edf6
+    plan_a_workflow: 75bd856c-4978-49c1-aaf3-a6a51e1677f0
+    michael_council_rulings: aab715bb-7ad4-4b17-a57c-622a0352f4a9
+    michael_obligations_check: 30a55516-fbe0-4fc4-91aa-f9c998e8575c
+    michael_stage2: 14d4edb9-7397-4289-940d-7d3438ec5f80
+    plan_b_workflow: 9827f9d6-68c8-4899-9c6d-21aad0d31042
+    derek_redgreen: [176f72ce-99d8-42be-945f-c4d4b6e54a8c]
+    michael_redgreen_gaps: 5bf323d0-2d69-425b-a254-4bb8ae281c7a
+    plan_c_workflow: ce814204-28fb-4501-a508-2049f584d892
+    michael_stage5_r3: cdd5baaa-0c11-4e49-93f5-82253f8d79cd
+    plan_d_workflow: 28be8544-582e-4002-9b44-486b589e1ad6
+    michael_stage5_final_patch: cebea657-e607-46be-9c6d-78ab98ef463b
+    derek_redgreen_pending: [f35cd597-35d4-4508-9a4d-7e05dfd8e4f7, a71f3417-af6c-499f-899c-01cb337f8548]
+    michael_pending_gaps: 13d84247-30c8-4bb6-9adc-c6ef1a611183
+    pending_fixes_workflow: f1c5691d-aef5-406d-ac3b-36dd1a7832d8
+    michael: c4323862-5a29-44f7-962b-eda5a21fdddd
+    implement_workflow: 0a6a4f44-303e-4a15-9fc3-f41c8ccd6809
+    derek: 8eafa133-f548-4907-9467-02f2ad3fd728
+    michael_implement_verdict: 901a02fd-0411-4be2-aff3-0cf41807b0e2
+    docs_workflow: 19989a47-e8df-413e-a3fb-413ee77761e1
+    doug: 4d766658-66b2-4918-830c-9f5fff9e96a4
+    validate_workflow: d3e6fe7c-7c73-4391-99c8-0f7b365fe4f9
+    validate_fix_workflow: 2bb5dcfa-d668-4f52-a4a4-82e7c58fb640
+    michael_validate: e90fab71-6dc9-4f6d-869d-e92600a9f908
+  gates:
+    council_owner: approved
+    obligations: approved
+    design: approved
+    tasks: approved
+    implement: approved
+    docs: committed
+    validate: approved
+  review:
+    stage1: {round: 1, status: clean, patched: true}
+    stage2: {round: 1, status: needs_fixes, patched: true}
+    stage3: {round: 3, cleanStreak: 2}
+    stage4: {findings: 1, major: 0}
+    stage5: {round: 5, cleanStreak: 2, finalPatch: clean}
+  redgreen:
+    round: 2
+    pendingRound: clean
+    gaps: 13
+    pins: [A45, A46]

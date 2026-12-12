@@ -32,6 +32,8 @@ const hiddenReadings: Readings = {
   latestResponseUsage: undefined,
   messageCounts: { total: 0, user: 0, assistant: 0, toolCalls: 0, toolResults: 0 },
   cacheRebilling: { cost: 0, tokens: 0, misses: 0 },
+  compactionLimit: undefined,
+  compactions: 0,
   instants: Object.fromEntries(INSTANT_NAMES.map(name => [name, 0])) as Readings["instants"],
   sampledAt: 0,
 };

@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { homedir } from "node:os";
 import { test } from "node:test";
 
-import type { ExtensionAPI, ExtensionContext, MessageEndEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type {
+  ContextUsage, ExtensionAPI, ExtensionContext, MessageEndEvent, SessionEntry,
+} from "@earendil-works/pi-coding-agent";
 
 import { feedSessionData, type FooterDatumSource } from "../extensions/jefferson/data/session-data-feed.ts";
 import { foregroundCheck } from "../extensions/jefferson/format.ts";
@@ -10,20 +12,36 @@ import { fakeTheme } from "./fake-theme.ts";
 
 const fgCheck = foregroundCheck(fakeTheme());
 
-/** The host's `pi.on` register: the handlers a test can fire, and the releases the feed ran. */
-function fakePi() {
+/**
+ * What a case may replace between two samples: pi's merged settings, and the usage the host reports.
+ * One object serves both fakes, so a case moves the window and the settings the way pi does.
+ */
+interface FeedHeld {
+  settings: ReturnType<ExtensionAPI["getSettings"]>;
+  usage: ContextUsage | undefined;
+}
+
+/** The host's `pi.on` register and its settings read: what a test fires, and the releases it ran. */
+function fakePi(held: FeedHeld) {
   const handlers = new Map<string, (event: unknown) => void>();
   const released: string[] = [];
+  const reads = { settings: 0 };
   const pi = {
     on: (event: string, handler: (event: unknown) => void) => {
       handlers.set(event, handler);
       return () => void released.push(event);
+    },
+    // pi hands back a fresh clone of its merged settings, never the object a case holds.
+    getSettings: (): ReturnType<ExtensionAPI["getSettings"]> => {
+      reads.settings += 1;
+      return structuredClone(held.settings);
     },
   };
   return {
     pi: pi as unknown as ExtensionAPI,
     fire: (event: string, payload?: unknown) => handlers.get(event)?.(payload),
     released,
+    reads,
     subscribed: () => [...handlers.keys()],
   };
 }
@@ -57,12 +75,15 @@ function previousEntry(): SessionEntry {
 }
 
 /** The host's session context, faked at the boundary; nothing here is the code under test. */
-function fakeContext(options: { sessionName?: string; entries?: SessionEntry[]; branch?: SessionEntry[]; cacheRead?: number } = {}) {
+function fakeContext(
+  options: { sessionName?: string; entries?: SessionEntry[]; branch?: SessionEntry[]; cacheRead?: number } = {},
+  held: FeedHeld,
+) {
   const ctx = {
     cwd: "/Users/joelleibow/Projects/pi-jefferson",
     model: { provider: "anthropic", id: "claude-opus-4" },
     thinkingLevel: "high",
-    getContextUsage: () => undefined,
+    getContextUsage: () => held.usage,
     modelRegistry: {
       find: () => options.cacheRead === undefined ? undefined : { cost: { cacheRead: options.cacheRead } },
     },
@@ -81,15 +102,21 @@ function fakeContext(options: { sessionName?: string; entries?: SessionEntry[]; 
 function feed(options: {
   sessionName?: string; readHome?: () => string; namesNotice?: boolean;
   entries?: SessionEntry[]; branch?: SessionEntry[]; cacheRead?: number;
+  settings?: ReturnType<ExtensionAPI["getSettings"]>;
+  usage?: ContextUsage;
 } = {}) {
-  const host = fakePi();
+  const held: FeedHeld = { settings: options.settings ?? {}, usage: options.usage };
+  const host = fakePi(held);
   const repaints = { count: 0 };
   const readHome = options.readHome ?? (() => "/Users/joelleibow");
   const fed = feedSessionData(
-    host.pi, fakeContext(options), () => void (repaints.count += 1), readHome,
+    host.pi, fakeContext(options, held), () => void (repaints.count += 1), readHome,
     () => 0, () => () => {}, options.namesNotice ?? false,
   );
-  return { ...fed, fire: host.fire, released: host.released, subscribed: host.subscribed, repaints: () => repaints.count };
+  return {
+    ...fed, fire: host.fire, released: host.released, subscribed: host.subscribed,
+    repaints: () => repaints.count, held, reads: host.reads,
+  };
 }
 
 test("the home directory is the one the host process reports, and none is unknown", (t) => {
@@ -453,4 +480,127 @@ test("a miss that read no cache is priced at its paid rate for an unknown model,
   assert.ok(known !== undefined, "the store holds the session's cache re-billing");
   assert.ok(Math.abs(known.cost - 0.135) < 1e-9,
     `$0.30 per million is divided once, so 50,000 × ($3/M − $0.3/M), got ${known.cost}`);
+});
+
+// The compaction limit end to end: pi's real `SettingsManager` and `getCompactionSettings` behind the
+// faked `pi.getSettings()` boundary, the feed's reader and the store (spec "The reserve is the one pi
+// resolves"; design "The reading", C4, C6). The store's own keyed derivation is the store's file's.
+
+/** pi's own default reserve, which a setting naming no reserve leaves: 200k minus it is 183,616. */
+const PI_DEFAULT_LIMIT = 183_616;
+
+/** A 200,000-token window, as every resolution case arranges it unless it says otherwise. */
+function window(tokens = 1_000, contextWindow = 200_000): ContextUsage {
+  return { tokens, percent: (tokens / contextWindow) * 100, contextWindow };
+}
+
+/** The limit one arrangement resolves, through pi's real resolution and the feed's own reader. */
+function limitOf(settings: ReturnType<ExtensionAPI["getSettings"]>, usage: ContextUsage = window()): number | undefined {
+  return feed({ settings, usage }).store.sample().compactionLimit;
+}
+
+test("A16 the reserve in force is the model's override, then the ordinary setting, then pi's default", () => {
+  assert.equal(
+    limitOf({ compaction: { reserveTokens: 30_000, modelOverrides: { "anthropic/claude-opus-4": { reserveTokens: 50_000 } } } }),
+    150_000, "the selected model's own override",
+  );
+  assert.equal(limitOf({ compaction: { reserveTokens: 30_000 } }), 170_000,
+    "a model naming only the ordinary setting");
+  assert.equal(limitOf({}), PI_DEFAULT_LIMIT, "a model naming neither, so pi's own default reserve");
+});
+
+test("A17 a reserve at the window or past it is known and unclamped", () => {
+  assert.equal(limitOf({ compaction: { reserveTokens: 400_000 } }), -200_000,
+    "pi clamps no reserve, and neither does Jefferson");
+});
+
+test("A18 a reserve equal to the window reads zero", () => {
+  assert.equal(limitOf({ compaction: { reserveTokens: 200_000 } }), 0);
+});
+
+test("A19 automatic compaction off reads unknown, and on reads the reserve's limit", () => {
+  assert.equal(limitOf({ compaction: { reserveTokens: 30_000, enabled: false } }), undefined);
+  assert.equal(limitOf({ compaction: { reserveTokens: 30_000, enabled: true } }), 170_000,
+    "the same settings with the trigger on read known");
+});
+
+test("A20 a setting pi refuses reads unknown without throwing, and an accepted one beside it reads known", () => {
+  const refused: unknown[] = [
+    { compaction: { reserveTokens: -1 } },
+    { compaction: { reserveTokens: "x" } },
+    { compaction: { reserveTokens: 1.5 } },
+    { compaction: { reserveTokens: 30_000, keepRecentTokens: 1.5 } },
+    { compaction: { reserveTokens: 30_000, modelOverrides: { "anthropic/claude-opus-4": "x" } } },
+    { compaction: { reserveTokens: 30_000, modelOverrides: { "anthropic/claude-opus-4": { reserveTokens: -1 } } } },
+  ];
+  for (const settings of refused) {
+    assert.doesNotThrow(() => limitOf(settings as ReturnType<ExtensionAPI["getSettings"]>), JSON.stringify(settings));
+    assert.equal(limitOf(settings as ReturnType<ExtensionAPI["getSettings"]>), undefined, JSON.stringify(settings));
+  }
+  assert.equal(limitOf({ compaction: { reserveTokens: 30_000 } }), 170_000, "the accepted setting beside them");
+});
+
+test("A21 an entry that names another model leaves the limit known", () => {
+  for (const entry of ["x", { reserveTokens: -1 }]) {
+    const settings = { compaction: { reserveTokens: 30_000, modelOverrides: { "anthropic/claude-sonnet-4": entry } } };
+    assert.equal(limitOf(settings as unknown as ReturnType<ExtensionAPI["getSettings"]>), 170_000,
+      "pi validates only the selected model's key");
+  }
+});
+
+test("A22 a truthy enabled that is no boolean stays on", () => {
+  // pi resolves `enabled` with `?? true` and tests the result by truthiness, so `"no"` is on.
+  assert.equal(limitOf({ compaction: { reserveTokens: 30_000, enabled: "no" } } as unknown as ReturnType<ExtensionAPI["getSettings"]>),
+    170_000, 'the "no" is truthy after pi\'s ?? true default, so the limit is known');
+});
+
+test("A23 a falsy enabled reads unknown, and a truthy value reads on", () => {
+  for (const enabled of [0, ""]) {
+    assert.equal(limitOf({ compaction: { reserveTokens: 30_000, enabled } } as unknown as ReturnType<ExtensionAPI["getSettings"]>),
+      undefined, JSON.stringify(enabled));
+  }
+  assert.equal(limitOf({ compaction: { reserveTokens: 30_000, enabled: 1 } } as unknown as ReturnType<ExtensionAPI["getSettings"]>),
+    170_000, "and a truthy value reads on");
+});
+
+test("A24 a null or absent enabled reads on", () => {
+  for (const settings of [
+    { compaction: { reserveTokens: 30_000, enabled: null } },
+    { compaction: { reserveTokens: 30_000 } },
+  ]) {
+    assert.equal(limitOf(settings as unknown as ReturnType<ExtensionAPI["getSettings"]>), 170_000,
+      "pi's ?? true default resolves it to on");
+  }
+});
+
+test("A25 a model selection moves the override and the window together", () => {
+  const session = feed({
+    settings: { compaction: { reserveTokens: 30_000, modelOverrides: { "anthropic/claude-opus-4": { reserveTokens: 50_000 } } } },
+    usage: window(1_000, 200_000),
+  });
+  assert.equal(session.store.sample().compactionLimit, 150_000, "model A's override against A's window");
+  session.fire("model_select", { type: "model_select", model: { provider: "anthropic", id: "claude-sonnet-4" } });
+  session.held.usage = window(1_000, 1_000_000);
+  assert.equal(session.store.sample().compactionLimit, 970_000,
+    "the ordinary reserve against the new window, because B has no override");
+});
+
+test("A26 the feed hands the store a settings read that runs once per sample", () => {
+  const session = feed({ settings: { compaction: { reserveTokens: 30_000 } }, usage: window() });
+  const first = session.store.sample().compactionLimit;
+  const second = session.store.sample().compactionLimit;
+  assert.equal(first, 170_000);
+  assert.equal(second, 170_000);
+  assert.equal(session.reads.settings, 2, "one `getSettings()` call per sample");
+});
+
+test("a compaction or modelOverrides that is not an object reads pi's defaults", () => {
+  // Every shape measured constructs and resolves on pi's own resolution, so a document's typo reads
+  // pi's defaults rather than throwing out of a sample (design "The reading").
+  assert.equal(limitOf({ compaction: "x" } as unknown as ReturnType<ExtensionAPI["getSettings"]>),
+    PI_DEFAULT_LIMIT, "a compaction that is not an object reads pi's default");
+  assert.equal(
+    limitOf({ compaction: { reserveTokens: 30_000, modelOverrides: "x" } } as unknown as ReturnType<ExtensionAPI["getSettings"]>),
+    170_000, "and a modelOverrides that is not an object leaves the ordinary reserve in force",
+  );
 });

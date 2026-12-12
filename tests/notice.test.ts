@@ -68,6 +68,17 @@ test("formatTokens rounds to whole thousands from 10,000 up, and compactCount do
   assert.equal(formatTokens(1_000_000), "1.0M");
 });
 
+test("A1 a negative count writes a hyphen-minus before its compact magnitude", () => {
+  // The compaction limit is the one reading a negative reaches, so the shared formatter learns the
+  // sign rather than a second formatter holding compact-count text (ruling on the negative limit's
+  // text; STRUCT-01). `formatTokens` takes no negative branch, and no caller passes it one.
+  for (const [count, expected] of [
+    [-400_000, "-400k"], [-1_500, "-1.5k"], [-500, "-500"], [0, "0"], [-0, "0"],
+  ] as const) {
+    assert.equal(compactCount(count), expected, `the shared formatter's answer for ${count}`);
+  }
+});
+
 test("the noise floor: 1,024 missed tokens draws nothing and 1,025 draws a notice", () => {
   assert.equal(missNotice(nearMiss(1_024, 0.1).entries, nearMiss(1_024, 0.1).message, () => 0), undefined);
   const shown = missNotice(nearMiss(1_025, 0.1).entries, nearMiss(1_025, 0.1).message, () => 0);

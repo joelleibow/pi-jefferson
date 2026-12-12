@@ -17,6 +17,7 @@ import { status } from "./components/instruments/status.ts";
 import { thinking } from "./components/instruments/thinking.ts";
 import { tokens } from "./components/instruments/tokens.ts";
 import { branchVariables } from "./components/variables/branch.ts";
+import { compactionVariables } from "./components/variables/compaction.ts";
 import { contextVariables } from "./components/variables/context.ts";
 import { costVariables } from "./components/variables/cost.ts";
 import { messagesVariables } from "./components/variables/messages.ts";
@@ -38,6 +39,7 @@ const variables: Readonly<Record<string, InternalVariable>> = {
   ...modelVariables,
   ...thinkingVariables,
   ...contextVariables,
+  ...compactionVariables,
   ...messagesVariables,
   ...tokensVariables,
   ...costVariables,

@@ -34,6 +34,8 @@ const readings: Readings = {
   latestResponseUsage: undefined,
   messageCounts: undefined,
   cacheRebilling: undefined,
+  compactionLimit: undefined,
+  compactions: undefined,
   instants: zeroInstants, sampledAt: 0,
 };
 

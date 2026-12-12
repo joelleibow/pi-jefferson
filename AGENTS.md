@@ -50,9 +50,9 @@ A kind's text carries the noun or the unit; a value carries the number. `$blocks
 
 ## pi's rules, copied
 
-Four files copy a rule or render order of pi's, and each carries its own `shortcut:` comment naming what it copies and the pi version it was checked against (`configuration.ts` also carries a `shortcut:` note on ignored document keys, so a search for `shortcut:` finds five hits across the tree). `data/cache-stats.ts` copies the cache-miss rule with its noise floor, its resets and its price; `data/notice.ts` copies the TTL, the stop-reason skip, the display gate, the cost suffix, the variants, the usage notice, the dropped-thinking delta and the footer token text; `data/session-data-store.ts` copies the walk's `getSessionStats` and `addUsageToTotals`, extended with the message counts; `components/row/row-renderer.ts` copies pi-tui's `HStack` two-pass measure-then-render order for `renderFooterPicture`.
+Five files copy a rule or render order of pi's, and each carries its own `shortcut:` comment naming what it copies and the pi version it was checked against (`configuration.ts` also carries a `shortcut:` note on ignored document keys, so a search for `shortcut:` finds six hits across the tree). `data/cache-stats.ts` copies the cache-miss rule with its noise floor, its resets and its price; `data/compaction-limit.ts` copies the automatic-compaction trigger's enabled gate and window-minus-reserve arithmetic; `data/notice.ts` copies the TTL, the stop-reason skip, the display gate, the cost suffix, the variants, the usage notice, the dropped-thinking delta and the footer token text; `data/session-data-store.ts` copies the walk's `getSessionStats` and `addUsageToTotals`, extended with the message counts; `components/row/row-renderer.ts` copies pi-tui's `HStack` two-pass measure-then-render order for `renderFooterPicture`.
 
-Drift in the user's global pi between pin bumps is invisible, so check every constant and every contract against pi's own files when the pin moves, and move the pin in all four copied-rule comments.
+Drift in the user's global pi between pin bumps is invisible, so check every constant and every contract against pi's own files when the pin moves, and move the pin in all five copied-rule comments.
 
 ## Testing the footer's height
 

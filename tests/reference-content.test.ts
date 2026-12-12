@@ -18,6 +18,7 @@ import type {
 } from "../extensions/jefferson/components/reference/reference-lines.ts";
 import { colourFor } from "../extensions/jefferson/components/reference/palette.ts";
 import { branchVariables } from "../extensions/jefferson/components/variables/branch.ts";
+import { compactionVariables } from "../extensions/jefferson/components/variables/compaction.ts";
 import { contextVariables } from "../extensions/jefferson/components/variables/context.ts";
 import { costVariables } from "../extensions/jefferson/components/variables/cost.ts";
 import { HEADINGS } from "../extensions/jefferson/components/variables/headings.ts";
@@ -99,6 +100,7 @@ const GROUPED: ReadonlyArray<[file: string, record: Readonly<Record<string, Inte
   ["model.ts", modelVariables, HEADINGS.model],
   ["thinking.ts", thinkingVariables, HEADINGS.model],
   ["context.ts", contextVariables, HEADINGS.context],
+  ["compaction.ts", compactionVariables, HEADINGS.context],
   ["messages.ts", messagesVariables, HEADINGS.messages],
   ["cost.ts", costVariables, HEADINGS.cost],
   ["rebilling.ts", rebillingVariables, HEADINGS.cost],
@@ -252,6 +254,8 @@ const live: Readings = {
   latestResponseUsage: { input: 4_000, output: 1_200, cacheRead: 22_000, cacheWrite: 800 },
   messageCounts: { total: 67, user: 7, assistant: 32, toolCalls: 5, toolResults: 27 },
   cacheRebilling: { cost: 0.051, tokens: 10_697, misses: 3 },
+  compactionLimit: undefined,
+  compactions: 0,
   notice: { kind: "miss", values: { tokens: "20k", cost: " (~$0.10)" } },
   instants: zeroInstants,
   sampledAt: 0,
@@ -1343,7 +1347,7 @@ test("redgreen C1 homeRelative spells a path under home the way the path variabl
   assert.equal(variable.forms?.relative?.({ ...readings, home: undefined }), "/home/joel/projects");
 });
 
-// ---- The Modifiers section: five groups, live examples, and the running theme (design D2, D4–D8) --
+// ---- The Modifiers section: six groups, live examples, and the running theme (design D2, D4–D8) ---
 
 /**
  * One frame's inputs for Modifiers: a real `Theme` rather than `fakeTheme()`, because `Colours` reads
@@ -1427,12 +1431,12 @@ const MEANINGS: ReadonlyArray<readonly [string, string]> = [
   ["accounting", "Locale accounting form on a number"],
 ];
 
-test("redgreen M5 Modifiers draws five headings, and its three modifier groups in the table's order", () => {
+test("redgreen M5 Modifiers draws six headings, and its three modifier groups in the table's order", () => {
   // The groups come from `format.ts`'s one table through its projection, so a modifier added there
   // appears here with no builder edit; the oracle is design D3's table, written out rather than read
-  // back from the code (design D3; spec "Five groups in order", "The three modifier groups").
+  // back from the code (design D3; spec "Six groups in order", "The three modifier groups").
   const content = modifiersPage();
-  assert.deepEqual(headings(content), ["String", "Text attributes", "Number", "Colours", "Visuals"]);
+  assert.deepEqual(headings(content), ["String", "Text attributes", "Number", "Calculations", "Colours", "Visuals"]);
   const groups = groupLines(content);
   const kinds = { String: "string", "Text attributes": "attribute", Number: "number" } as const;
   const drawnNames: string[] = [];
@@ -1496,7 +1500,7 @@ test("redgreen M9 no provider variable, and nothing registered, still draw every
   assert.notEqual(lineNamed(alone, "$bar(contextPercent)").texts[1], "", "and the bar fills");
 
   const empty = modifiersPage(numbered, createRegistry());
-  assert.deepEqual(headings(empty), ["String", "Text attributes", "Number", "Colours", "Visuals"],
+  assert.deepEqual(headings(empty), ["String", "Text attributes", "Number", "Calculations", "Colours", "Visuals"],
     "every group is still drawn");
   for (const line of drawn(empty)) {
     if (line.name.startsWith("$timed")) continue;
@@ -1864,8 +1868,8 @@ test("redgreen look-inst-states Instruments marks placement states and composes 
   assert.equal(named(evilTab, "taiknr.evil").texts[3], "]52;c;ZXZpbA==");
 });
 
-test("redgreen look-mods-roles Modifiers emits a table body with MODIFIERS_COLUMNS, five group colours, raw examples, and a two-run note", () => {
-  // The page opens with its note, then five groups in R1's order, each in its own painting colour, and
+test("redgreen look-mods-roles Modifiers emits a table body with MODIFIERS_COLUMNS, six group colours, raw examples, and a two-run note", () => {
+  // The page opens with its note, then six groups in R1's order, each in its own painting colour, and
   // every example is the format language's own output, which no role paints (design D2, D3, D5).
   const content = modifiersPage();
   assert.equal(tableOf(content).columns, MODIFIERS_COLUMNS);
@@ -1875,8 +1879,8 @@ test("redgreen look-mods-roles Modifiers emits a table body with MODIFIERS_COLUM
   assert.deepEqual(note.runs.map(run => [run.text.slice(0, 1), run.role]), [["✦", "gold"], [" ", "meaning"]]);
   assert.equal(noteOf(content), "✦ examples on $totalTokens: 125k (125000) · $model: claude-opus-4");
   const groups = entriesOf(content).filter(entry => entry.kind === "heading");
-  assert.deepEqual(groups.map(entry => entry.text), ["String", "Text attributes", "Number", "Colours", "Visuals"]);
-  assert.deepEqual(groups.map(entry => entry.colour), ["sun", "sea", "sand", "magenta", "purple"]);
+  assert.deepEqual(groups.map(entry => entry.text), ["String", "Text attributes", "Number", "Calculations", "Colours", "Visuals"]);
+  assert.deepEqual(groups.map(entry => entry.colour), ["sun", "sea", "sand", "teal", "magenta", "purple"]);
   // A modifier's, a colour's and the bar's example are raw; the timed piece's description is not.
   assert.equal(named(content, "|upper").cells[1]?.role, "raw");
   assert.equal(named(content, "|accent").cells[1]?.role, "raw");
@@ -1884,4 +1888,82 @@ test("redgreen look-mods-roles Modifiers emits a table body with MODIFIERS_COLUM
   assert.equal(named(content, "$timed(notice, 8)").cells[1]?.role, undefined, "so it inherits the quieter role");
   assert.equal(named(content, "|accent").cells[0]?.role, "name", "a colour's written name is plain and bright");
   assert.equal(named(content, "|upper").cells[0]?.role, undefined, "and a modifier's inherits its column's name role");
+});
+
+// ---- Calculations: Modifiers' fourth group, after Number (owner-rulings.md R8; design Trap-13) ---
+
+test("FA-OV1 Calculations draws one live line naming the session's cost in cents", () => {
+  const content = modifiersPage();
+  // The group sits between Number and Colours (R8), painted in the teal Variables' Messages uses.
+  const groups = entriesOf(content).filter(entry => entry.kind === "heading");
+  assert.deepEqual(groups.map(entry => [entry.text, entry.colour]).slice(2, 4),
+    [["Number", "sand"], ["Calculations", "teal"]], "the group follows Number and precedes Colours");
+  // Its one line's identity, copy text and written column are the same seventeen columns, so the
+  // `write` column keeps the twenty `$bar(contextPercent)` already needs.
+  const line = lineNamed(content, "$calc(cost * 100)");
+  assert.equal(line.id, "$calc(cost * 100)");
+  assert.equal(line.shownName, "$calc(cost * 100)");
+  assert.equal(line.texts[0], "$calc(cost * 100)");
+  assert.equal(named(content, "$calc(cost * 100)").cells[1]?.role, "raw", "the example is the format's own output");
+  assert.equal(line.texts[1], "50", "the sample's half dollar is fifty cents");
+  assert.equal(line.texts[2], "The session's cost in cents.");
+  assert.equal(visibleWidth("$calc(cost * 100)"), 17);
+  // It sits directly after Number's last line, so a reader meets it beside the modifiers that format
+  // its result, and the timed line keeps the page's last row.
+  const names = drawn(content).map(drawnLine => drawnLine.name);
+  const lastNumber = names.indexOf(`|${listedModifiers().filter(one => one.kind === "number").at(-1)!.name}`);
+  assert.equal(names[lastNumber + 1], "$calc(cost * 100)");
+  assert.equal(names.at(-1), "$timed(notice, 8)");
+  // The written text parses: the group shows a format the language accepts.
+  const registry = registryOf(...own);
+  assert.doesNotThrow(() => parseFormat(name => registry.variable(name), "$calc(cost * 100)", foregroundCheck(themeFor("truecolor"))));
+});
+
+test("FA-OV2 Calculations' example is empty with no live sample or an unknown operand", () => {
+  // No live sample: the written text and the meaning draw, and the live column is empty.
+  const noSample = lineNamed(modifiersPage({ ...numbered, sampledAt: undefined }), "$calc(cost * 100)");
+  assert.equal(noSample.texts[1], "");
+  assert.equal(noSample.texts[0], "$calc(cost * 100)");
+  assert.equal(noSample.texts[2], "The session's cost in cents.");
+  // A sample with no totals leaves `cost` unknown, so the binder draws nothing rather than throwing.
+  const noCost = lineNamed(modifiersPage({ ...numbered, totals: undefined }), "$calc(cost * 100)");
+  assert.equal(noCost.texts[1], "");
+  assert.equal(noCost.texts[0], "$calc(cost * 100)");
+});
+
+// ---- The two compaction names under the Context heading (task 2.7) --------------------------------
+
+test("A47 the two compaction names sit under Context in that heading's colour", () => {
+  const content = referenceContent(inputsOf(live, registryOf(...own)), "variables", undefined, WIDTH);
+  assert.deepEqual(headings(content), [
+    "Model", "Context", "Messages", "Tokens, this session", "Tokens, last turn", "Cost", "Workspace", "Status",
+  ], "the eight headings are the eight");
+  const entries = entriesOf(content);
+  const at = entries.findIndex(line => line.kind === "heading" && line.text === HEADINGS.context);
+  assert.notEqual(at, -1, "the Context heading draws");
+  const heading = entries[at];
+  // The sea colour Jefferson's own Context heading draws, which the reference fixes per heading
+  // rather than hashing (`reference-variables.ts`, HEADING_COLOURS).
+  assert.equal(heading?.kind === "heading" ? heading.colour : undefined, "sea",
+    "the sea colour that heading draws");
+  const next = entries.findIndex((line, index) => index > at && line.kind === "heading");
+  const under = entries.slice(at + 1, next === -1 ? undefined : next)
+    .flatMap(line => line.kind === "line" ? [line.name] : []);
+  for (const name of ["$compactionLimit", "$compactions"]) {
+    assert.ok(under.includes(name), `${name} sits under Context: ${JSON.stringify(under)}`);
+  }
+});
+
+test("A48 each compaction name carries its heading and its one-line meaning", () => {
+  const content = referenceContent(inputsOf(live, registryOf(...own)), "variables", undefined, WIDTH);
+  for (const [name, meaning] of [
+    ["$compactionLimit", "the context tokens above which pi compacts automatically"],
+    ["$compactions", "how many compactions the current branch holds"],
+  ] as const) {
+    const line = named(content, name);
+    assert.equal(line.texts[3], meaning, `${name}'s one-line meaning`);
+  }
+  for (const name of ["compactionLimit", "compactions"]) {
+    assert.equal(SHIPPED.variables[name]?.group, HEADINGS.context, `$${name}'s heading`);
+  }
 });

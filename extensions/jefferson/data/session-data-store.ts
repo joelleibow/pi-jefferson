@@ -7,9 +7,12 @@
  */
 import { isDeepStrictEqual } from "node:util";
 
-import type { ContextUsage, MessageEndEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type {
+  CompactionSettings, ContextUsage, MessageEndEvent, SessionEntry,
+} from "@earendil-works/pi-coding-agent";
 
 import { computeCacheWaste, type CacheReadRate, type CacheWaste } from "./cache-stats.ts";
+import type { CompactionLimitOf } from "./compaction-limit.ts";
 import { messageNotice, usageNotice, type Notice } from "./notice.ts";
 
 /** `undefined` is unknown — never an empty string, zero, or a stale value. */
@@ -65,7 +68,8 @@ export const INSTANT_NAMES = [
   "totalMessages", "userMessages", "assistantMessages", "toolCalls", "toolResults",
   "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens",
   "turnInputTokens", "turnOutputTokens", "turnCacheReadTokens", "turnCacheWriteTokens",
-  "cost", "rebilledCost", "rebilledTokens", "cacheMisses", "notice",
+  "cost", "rebilledCost", "rebilledTokens", "cacheMisses",
+  "compactionLimit", "compactions", "notice",
 ] as const;
 export type InstantName = (typeof INSTANT_NAMES)[number];
 
@@ -99,6 +103,17 @@ export interface Readings {
    * disposal, because a session with no miss reads three zeros.
    */
   readonly cacheRebilling: CacheRebilling | undefined;
+  /**
+   * The token count at which pi compacts automatically, from pi's own resolution and the window this
+   * sample read; unknown with no context usage, with automatic compaction off, when pi refuses a
+   * setting, and after disposal.
+   */
+  readonly compactionLimit: number | undefined;
+  /**
+   * The number of `compaction` entries the current branch holds, from the host's branch walk;
+   * unknown only after disposal, because a session with no compaction reads zero.
+   */
+  readonly compactions: number | undefined;
   /** The notice the extension shows; unknown while none is held, and any format may read it. */
   readonly notice?: Notice;
   /** Each reading's last-change instant, so a timed piece counts from the change it shows. */
@@ -135,9 +150,13 @@ interface Walk {
   readonly messageCounts: MessageCounts;
 }
 
-/** The datums the entry scan yields, from the store's walk and pi's rule over one read. */
+/**
+ * The datums the scan yields, from the store's walk and pi's rule over the entries read, and from
+ * the host's branch read beside them.
+ */
 interface Scan extends Walk {
   readonly cacheRebilling: CacheRebilling;
+  readonly compactions: number;
 }
 
 /**
@@ -203,6 +222,10 @@ export function createSessionDataStore(options: {
   readUsage: () => { contextUsage: ContextUsage | undefined; sessionId: string; leafId: string | null };
   readEntries: () => SessionEntry[];
   readBranch: () => SessionEntry[];
+  /** pi's live `compaction` settings; read on every sample, and never held as a datum. */
+  readCompactionSettings: () => CompactionSettings | undefined;
+  /** pi's own resolution and the trigger arithmetic, injected as `cacheReadRate` is (CR-3). */
+  compactionLimitOf: CompactionLimitOf;
   now: () => number;
   schedule: (callback: () => void, delayMs: number) => () => void;
   cacheReadRate: CacheReadRate;
@@ -222,6 +245,17 @@ export function createSessionDataStore(options: {
   // a cache key, never a datum a reader sees, so the turn-end comparison compares only datums.
   let scanCache: { readonly sessionId: string; readonly leafId: string | null; readonly datums: Scan } | undefined;
   let readBranch: (() => SessionEntry[]) | undefined = options.readBranch;
+  let readCompactionSettings: (() => CompactionSettings | undefined) | undefined = options.readCompactionSettings;
+  let compactionLimitOf: CompactionLimitOf | undefined = options.compactionLimitOf;
+  // The last derivation and the key it was made under, never a datum a reader sees: the reading is
+  // what an instant is compared against, so a key that moves and yields the same number is no change.
+  let derivation: {
+    readonly compaction: string | undefined;
+    readonly provider: Reading;
+    readonly model: Reading;
+    readonly window: number;
+    readonly limit: number | undefined;
+  } | undefined;
   let cacheReadRate: CacheReadRate | undefined = options.cacheReadRate;
   let now: (() => number) | undefined = options.now;
   let schedule: ((callback: () => void, delayMs: number) => () => void) | undefined = options.schedule;
@@ -241,10 +275,13 @@ export function createSessionDataStore(options: {
     responseUsage: ResponseUsage | undefined;
     counts: MessageCounts | undefined;
     rebilling: CacheRebilling | undefined;
+    compactionLimit: number | undefined;
+    compactions: number | undefined;
     statuses: ReadonlyArray<readonly [string, string]> | undefined;
   } = {
     context: undefined, totals: undefined, responseUsage: undefined,
-    counts: undefined, rebilling: undefined, statuses: undefined,
+    counts: undefined, rebilling: undefined, compactionLimit: undefined, compactions: undefined,
+    statuses: undefined,
   };
 
   // The one pending repaint: the earliest instant a render collected, and the callback it armed.
@@ -279,12 +316,15 @@ export function createSessionDataStore(options: {
 
   return {
     sample() {
-      if (readUsage === undefined || readEntries === undefined || cacheReadRate === undefined) {
+      if (readUsage === undefined || readEntries === undefined || readBranch === undefined
+        || readCompactionSettings === undefined || compactionLimitOf === undefined
+        || cacheReadRate === undefined) {
         const released = Object.fromEntries(INSTANT_NAMES.map(name => [name, 0])) as Record<InstantName, number>;
         return {
           provider: undefined, model: undefined, thinkingLevel: undefined, cwd: undefined, home: undefined,
           branch: undefined, sessionName: undefined, statuses: undefined, contextUsage: undefined, totals: undefined,
           latestResponseUsage: undefined, messageCounts: undefined, cacheRebilling: undefined,
+          compactionLimit: undefined, compactions: undefined,
           instants: released,
           sampledAt: undefined,
         };
@@ -293,12 +333,18 @@ export function createSessionDataStore(options: {
       const sampledAt = now?.() ?? createdAt;
       const { contextUsage, sessionId, leafId } = readUsage();
       if (scanCache?.sessionId !== sessionId || scanCache?.leafId !== leafId) {
-        // One read of the host's entries serves both walks: the store's own, and pi's miss rule's.
+        // One read of the host's entries serves both walks: the store's own, and pi's miss rule's. The
+        // branch read beside it is the host's other walk, and it runs on this same key.
         const entries = readEntries();
+        const branchEntries = readBranch();
         scanCache = {
           sessionId,
           leafId,
-          datums: { ...scan(entries), cacheRebilling: rebillingOf(computeCacheWaste(entries, cacheReadRate)) },
+          datums: {
+            ...scan(entries),
+            cacheRebilling: rebillingOf(computeCacheWaste(entries, cacheReadRate)),
+            compactions: branchEntries.filter(entry => entry.type === "compaction").length,
+          },
         };
       }
       const statuses = readStatuses?.();
@@ -317,7 +363,36 @@ export function createSessionDataStore(options: {
       if (contextChanged("window")) instants.contextWindow = sampledAt;
       if (contextChanged("percent")) instants.contextPercent = sampledAt;
       pulled.context = context;
-      const { totals, latestResponseUsage, messageCounts, cacheRebilling } = scanCache.datums;
+      // pi's settings are read on every sample, and the limit is derived only when its key moves: the
+      // compaction settings by value, the selected model, and the window this sample read (CR-3). A
+      // sample with no usage leaves the held derivation and its key untouched, so unknown is a value
+      // of the reading and a later sample at the same key reads the held limit without deriving.
+      const compaction = readCompactionSettings();
+      let compactionLimit: number | undefined;
+      if (contextUsage !== undefined) {
+        const window = contextUsage.contextWindow;
+        const held = derivation;
+        const key = compaction === undefined ? undefined : JSON.stringify(compaction);
+        const current = held === undefined || held.compaction !== key || held.provider !== provider
+          || held.model !== model || held.window !== window
+          ? {
+            compaction: key,
+            provider,
+            model,
+            window,
+            limit: compactionLimitOf(
+              compaction,
+              provider === undefined || model === undefined ? undefined : { provider, id: model },
+              window,
+            ),
+          }
+          : held;
+        derivation = current;
+        compactionLimit = current.limit;
+      }
+      if (pulled.compactionLimit !== compactionLimit) instants.compactionLimit = sampledAt;
+      pulled.compactionLimit = compactionLimit;
+      const { totals, latestResponseUsage, messageCounts, cacheRebilling, compactions } = scanCache.datums;
       const previousTotals = pulled.totals;
       if (previousTotals === undefined || previousTotals.input !== totals.input) instants.inputTokens = sampledAt;
       if (previousTotals === undefined || previousTotals.output !== totals.output) instants.outputTokens = sampledAt;
@@ -341,6 +416,9 @@ export function createSessionDataStore(options: {
       if (previousRebilling === undefined || previousRebilling.tokens !== cacheRebilling.tokens) instants.rebilledTokens = sampledAt;
       if (previousRebilling === undefined || previousRebilling.misses !== cacheRebilling.misses) instants.cacheMisses = sampledAt;
       pulled.rebilling = cacheRebilling;
+      // The count is one reading of its own: a leaf move that leaves it equal is no change.
+      if (pulled.compactions !== compactions) instants.compactions = sampledAt;
+      pulled.compactions = compactions;
       // Each turn count is stamped by its own change alone, so the three that stay keep their
       // instants; unknown differs from every value, so a change to or from it stamps all four.
       const previousResponse = pulled.responseUsage;
@@ -367,7 +445,7 @@ export function createSessionDataStore(options: {
         provider, model, thinkingLevel, cwd, home, branch, sessionName,
         // The host's map is held raw; a map with nothing in it means no extension set a status.
         statuses: statuses === undefined || statuses.size === 0 ? undefined : statuses,
-        contextUsage, totals, latestResponseUsage, messageCounts, cacheRebilling,
+        contextUsage, totals, latestResponseUsage, messageCounts, cacheRebilling, compactionLimit, compactions,
         instants: { ...instants },
         sampledAt,
         ...(notice === undefined ? {} : { notice }),
@@ -462,6 +540,9 @@ export function createSessionDataStore(options: {
       readUsage = undefined;
       readEntries = undefined;
       readBranch = undefined;
+      readCompactionSettings = undefined;
+      compactionLimitOf = undefined;
+      derivation = undefined;
       cacheReadRate = undefined;
       now = undefined;
       schedule = undefined;

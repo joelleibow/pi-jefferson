@@ -1,7 +1,7 @@
 # 28. A format formats a number, and the platform writes it
 
 Date: 2026-11-30
-Status: Accepted. Supersedes the sentence of [ADR 0003](0003-a-format-carries-modifiers.md) that "the format language still never formats a number": a format does format the number the variable before it carries, and it still parses no number out of text and no Markdown. Every other sentence of ADR 0003 stays in force. The rulings are Joel's of 2026-11-29, in the `number-modifiers` change's `owner-rulings.md` (R1–R14), and the decisions are that change's `design.md` (D1–D3, D5–D13).
+Status: Accepted. Supersedes the sentence of [ADR 0003](0003-a-format-carries-modifiers.md) that "the format language still never formats a number": a format does format the number the variable before it carries, and it still parses no number out of text and no Markdown. Every other sentence of ADR 0003 stays in force. The rulings are Joel's of 2026-11-29, in the `number-modifiers` change's `owner-rulings.md` (R1–R14), and the decisions are that change's `design.md` (D1–D3, D5–D13). Its sentence that a bar still draws a Boolean's 1 or 0 is amended by [ADR 0039](0039-a-format-calculates.md): a bar and a calculation read a Boolean as no number, so a bar of one draws an empty track and chooses its state at 0. Its rule that a format never parses a number out of text stands.
 
 ## Context
 

@@ -11,7 +11,6 @@ import { stripTerminalSequences, truncateToWidth, visibleWidth } from "@earendil
 
 import { DEFAULT_CELL_TEXT } from "../extensions/jefferson/components/instruments/instrument.ts";
 import { listedModifiers } from "../extensions/jefferson/format.ts";
-import { VERSION } from "../extensions/jefferson.ts";
 import { FOREGROUNDS, fakeTheme, themeFor } from "./fake-theme.ts";
 import {
   blankRows, harness, useTempAgentDir, writeAgentDocument, writeProjectDocument,
@@ -249,8 +248,6 @@ test("E1 the jefferson command opens the reference overlay on Jefferson's tab", 
   assert.equal(showsOf(lines, "$thinking"), "high");
   assert.equal(showsOf(lines, "$branch"), "main");
   assert.equal(showsOf(lines, "$status"), "running");
-  // No version is drawn anywhere: `VERSION` is `0.0.0-alpha` while `package.json` says `0.1.1`.
-  assert.equal(lines.some(line => inside(line).includes(VERSION)), false);
   // taiknr's tab comes after Jefferson's, reached with the tab key.
   const strip = inside(lines.find(line => inside(line).includes("◆")) ?? "");
   assert.ok(strip.includes("◆ Jefferson"), "the strip marks Jefferson");
@@ -794,7 +791,7 @@ test("a right-aligned cell ends at its cell's right edge end to end", async (t) 
 test("every shipped file's exported keys are pinned, and registration is the only contribution surface", async () => {
   // One row per shipped source file that holds an export: the file, and its exact runtime keys.
   const pinned: Array<[string, string[]]> = [
-    ["../extensions/jefferson.ts", ["VERSION", "default"]],
+    ["../extensions/jefferson.ts", ["default"]],
     ["../extensions/jefferson/components/row/row-renderer.ts", ["createFooter", "renderFooterPicture"]],
     [
       "../extensions/jefferson/configuration.ts",
@@ -811,6 +808,7 @@ test("every shipped file's exported keys are pinned, and registration is the onl
       ],
     ],
     ["../extensions/jefferson/data/cache-stats.ts", ["computeCacheWaste", "detectCacheMiss"]],
+    ["../extensions/jefferson/data/compaction-limit.ts", ["compactionLimitOf"]],
     ["../extensions/jefferson/data/field-value.ts", []],
     ["../extensions/jefferson/data/notice.ts",
       ["CACHE_TTL_MS", "formatTokens", "messageNotice", "missNotice", "thinkingNotice", "usageNotice"]],
@@ -819,7 +817,7 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/data/session-data-feed.ts", ["feedSessionData"]],
     ["../extensions/jefferson/data/session-data-store.ts", ["INSTANT_NAMES", "createSessionDataStore"]],
     ["../extensions/jefferson/format.ts",
-      ["collapse", "composeSelected", "foregroundCheck", "inspectFormats", "listedModifiers", "numberOf",
+      ["calculatedNumber", "collapse", "composeSelected", "foregroundCheck", "inspectFormats", "listedModifiers", "numberOf",
         "parseFormat", "parsePlain", "plainText", "providerNameFault", "resolveFormat", "resolvePlain",
         "stateFormats", "validateStyle"]],
     ["../extensions/jefferson/faults.ts", ["createFaultLedger"]],
@@ -859,6 +857,7 @@ test("every shipped file's exported keys are pinned, and registration is the onl
     ["../extensions/jefferson/components/variables/model.ts", ["modelVariables"]],
     ["../extensions/jefferson/components/variables/thinking.ts", ["thinkingVariables"]],
     ["../extensions/jefferson/components/variables/context.ts", ["contextVariables"]],
+    ["../extensions/jefferson/components/variables/compaction.ts", ["compactionVariables"]],
     ["../extensions/jefferson/components/variables/tokens.ts", ["tokensVariables"]],
     ["../extensions/jefferson/components/variables/cost.ts", ["costVariables"]],
     ["../extensions/jefferson/components/variables/session.ts", ["sessionVariables"]],
@@ -1008,6 +1007,82 @@ test("a document naming only the counts and the re-billing takes no message_end 
   assert.deepEqual(session.subscriptions.map((subscription) => subscription.event),
     ["model_select", "thinking_level_select", "turn_end", "session_info_changed"],
     "the counts and the re-billing take no subscription of their own");
+});
+
+/** A `compaction` record, as pi persists one: only its type and its place on the branch matter here. */
+function compactionRecord(id: string, parentId: string | null): SessionEntry {
+  return {
+    type: "compaction", id, parentId, timestamp: "2026-11-10T00:00:00.000Z",
+    summary: "", firstKeptEntryId: id, tokensBefore: 0,
+  } as unknown as SessionEntry;
+}
+
+test("A50 the count is the branch's, not the session's", async (t) => {
+  // The harness's branch seam end to end: three records in the session, two of them on the branch the
+  // leaf sits on, so an implementation counting `getEntries()` fails here (C1).
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: { compacted: { label: "", format: "$compactions" } },
+    rows: [[{ instrument: "compacted" }]],
+  });
+  const [a, b, c] = [compactionRecord("a", null), compactionRecord("b", "a"), compactionRecord("c", "a")];
+  const session = await harness().start({ entries: [a!, b!, c!], branchEntries: [a!, b!] });
+  assert.equal(stripTerminalSequences(session.lines(80)[0] ?? "").trim(), "2",
+    "the branch holds two where the session holds three");
+});
+
+test("A52 a refused compaction setting notifies nothing and blanks only the limit", async (t) => {
+  // pi refuses the setting itself, at its own next compaction check, so Jefferson adds no warning and
+  // the limit is simply unknown beside a window that still renders (RDY-10; ruling 13).
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: {
+      limit: { label: "Limit:", format: "$compactionLimit" },
+      window: { label: "Window:", format: "$contextWindow" },
+    },
+    rows: [[{ instrument: "limit" }, { instrument: "window" }]],
+  });
+  const session = await harness().start({
+    model: { provider: "anthropic", id: "claude-opus-4" },
+    contextUsage: { tokens: 1_000, percent: 0.5, contextWindow: 200_000 },
+    settings: { compaction: { reserveTokens: -1 } },
+  });
+  assert.deepEqual(session.notified, [], "pi reports its own error; Jefferson adds none");
+  assert.equal(stripTerminalSequences(session.lines(80)[0] ?? "").trim(), "Window: 200k",
+    "the limit's instrument blanked, label included, and its neighbour still renders");
+});
+
+test("A52 control, a document fault notifies", async (t) => {
+  // The control that shows A52's empty `notified` can fail: the same arrangement, with a format naming
+  // a variable this change does not publish, records one entry in the same list.
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: { reserve: { label: "Reserve:", format: "$compactionReserve" } },
+    rows: [[{ instrument: "reserve" }]],
+  });
+  const session = await harness().start({
+    model: { provider: "anthropic", id: "claude-opus-4" },
+    contextUsage: { tokens: 1_000, percent: 0.5, contextWindow: 200_000 },
+    settings: { compaction: { reserveTokens: -1 } },
+  });
+  session.lines(80);
+  assert.equal(session.notified.length, 1, "the same arrangement records a document fault");
+});
+
+test("A51 the count takes no subscription", async (t) => {
+  // The count comes from the branch read a render already runs, so a document naming only it opens no
+  // notice path and takes no `session_compact` (spec "No subscription for the count"; ruling 14).
+  const agentDir = useTempAgentDir(t);
+  writeAgentDocument(agentDir, {
+    instruments: { compacted: { label: "", format: "$compactions" } },
+    rows: [[{ instrument: "compacted" }]],
+  });
+  const session = await harness().start();
+  assert.equal(stripTerminalSequences(session.lines(80)[0] ?? "").trim(), "0",
+    "the document is accepted, and a session with no compaction counts zero");
+  assert.deepEqual(session.subscriptions.map(subscription => subscription.event),
+    ["model_select", "thinking_level_select", "turn_end", "session_info_changed"],
+    "the count takes no subscription of its own");
 });
 
 test("A custom instrument names the notice", async (t) => {
@@ -1818,7 +1893,7 @@ test("redgreen M22 /jefferson draws Modifiers from the file's own locale, and fo
     model: { provider: "anthropic", id: "claude-opus-4" },
     contextUsage: { tokens: 140_000, contextWindow: 200_000, percent: 70 },
     entries: [usageEntry(125_000, 0)],
-    terminal: { rows: 100, columns: 120 },
+    terminal: { rows: 220, columns: 120 },
   });
   // The footer's own `$totalTokens|group` in this file's locale: the oracle, so no ICU string is pinned.
   const placed = stripTerminalSequences(session.lines(120)[0] ?? "").trim();
@@ -1828,9 +1903,9 @@ test("redgreen M22 /jefferson draws Modifiers from the file's own locale, and fo
   overlay.component!.handleInput("m");
   let lines = overlay.component!.render(120);
   const written = lines.map(inside);
-  const headingOrder = ["String", "Text attributes", "Number", "Colours", "Visuals"]
+  const headingOrder = ["String", "Text attributes", "Number", "Calculations", "Colours", "Visuals"]
     .map(heading => written.findIndex(text => text.trimStart().startsWith(`✦ ${heading} `)));
-  assert.deepEqual(headingOrder.filter(at => at !== -1).length, 5, "every heading is drawn");
+  assert.deepEqual(headingOrder.filter(at => at !== -1).length, 6, "every heading is drawn");
   assert.deepEqual([...headingOrder].sort((a, b) => a - b), headingOrder, "in the design's order");
   assert.ok(written.some(text => text.includes("✦ examples on $totalTokens")), "the note names the variables");
   assert.equal(cellUnder(lines, "|group", "looks like", "meaning"), placed,
