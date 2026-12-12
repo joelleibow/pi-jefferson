@@ -92,7 +92,7 @@ A test a task cites by an inventory label is titled with that label followed by 
 
 ## 3. The finished code against every proof
 
-- [ ] 3.1 `pnpm typecheck` exits 0, and `pnpm test` passes on Node 26 and again on Node 22 through `fnm exec --using=22.22.0 pnpm test`, as `.github/workflows/ci.yml`'s `check` job runs typecheck on 22 and the tests on both. Every cited label's command, run alone, names its test's title in its report, per the opening rule, with every check this plan cites green against the finished code. The two pins and the newly proved cases are re-run rather than assumed — the A45 pin, the A46 pin, the A52 control, and A51 with 2.1–2.8's other new cases (`RG:A54`–`RG:A64`) — because a later edit can break one with no red anywhere else. Boundary cases: none.
+- [x] 3.1 `pnpm typecheck` exits 0, and `pnpm test` passes on Node 26 and again on Node 22 through `fnm exec --using=22.22.0 pnpm test`, as `.github/workflows/ci.yml`'s `check` job runs typecheck on 22 and the tests on both. Every cited label's command, run alone, names its test's title in its report, per the opening rule, with every check this plan cites green against the finished code. The two pins and the newly proved cases are re-run rather than assumed — the A45 pin, the A46 pin, the A52 control, and A51 with 2.1–2.8's other new cases (`RG:A54`–`RG:A64`) — because a later edit can break one with no red anywhere else. Boundary cases: none.
 
 ## 4. Joel's live check
 
