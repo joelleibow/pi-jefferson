@@ -1,8 +1,9 @@
 /**
  * The Modifiers section's content for one frame: the statement row naming each group's example
- * variable, the three modifier groups read off `format.ts`'s one table, the running theme's
- * foreground colours, the two visuals — a live `$bar(contextPercent)` and a described
- * `$timed(notice, 8)` — and a live calculation (design D2, D4–D8; `format-arithmetic` R7, Trap-13).
+ * variable, the three modifier groups read off `format.ts`'s one table, a live calculation beside
+ * Number, the running theme's foreground colours, and the two visuals — a live
+ * `$bar(contextPercent)` and a described `$timed(notice, 8)` — in R8's order (design D2, D4–D8;
+ * `format-arithmetic` R8, Trap-13).
  *
  * It sits directly under `extensions/jefferson/` because it reads `format.ts`, the registry and the
  * read, which no file under `components/` may (ADR 0009). It holds no state, no timer and no cache:
@@ -173,6 +174,23 @@ export const modifiersPage: SectionBuilder = (inputs, _source, _width) => {
     }
   }
 
+  // A calculation draws a number, not a picture, and it sits beside the modifiers that format its
+  // result, so the group comes directly after Number and before Colours (owner-rulings.md R8). Its
+  // example is the format language's own output at width 0, and the binder blanks the column when an
+  // operand's text is unknown, so no live sample and no cost both draw an empty `looks like`.
+  entries.push({ kind: "heading", text: "Calculations", colour: CALCULATIONS_GROUP });
+  entries.push({
+    kind: "line",
+    id: CALCULATION_WRITTEN,
+    name: CALCULATION_WRITTEN,
+    shownName: CALCULATION_WRITTEN,
+    cells: [
+      { text: CALCULATION_WRITTEN },
+      { text: exampleAt(COST_VARIABLE, CALCULATION_WRITTEN, 0), role: "raw" },
+      { text: CALCULATION_MEANING },
+    ],
+  });
+
   // The running theme's own answer, filtered the way the parse filters it and sorted by code unit, so
   // `|dim` stays under Text attributes, no background appears, and no theme's enumeration shows
   // (design D7). A throw here is pi's to report: the overlay catches nothing of its own.
@@ -221,22 +239,6 @@ export const modifiersPage: SectionBuilder = (inputs, _source, _width) => {
     name: TIMED_WRITTEN,
     shownName: TIMED_WRITTEN,
     cells: [{ text: TIMED_WRITTEN }, { text: TIMED_DESCRIPTION }, { text: TIMED_MEANING }],
-  });
-
-  // A calculation draws a number rather than a picture, so its group follows Visuals. Its example is
-  // the format language's own output at width 0, and the binder blanks the column when an operand's
-  // text is unknown, so no live sample and no cost both draw an empty `looks like` (design Trap-13).
-  entries.push({ kind: "heading", text: "Calculations", colour: CALCULATIONS_GROUP });
-  entries.push({
-    kind: "line",
-    id: CALCULATION_WRITTEN,
-    name: CALCULATION_WRITTEN,
-    shownName: CALCULATION_WRITTEN,
-    cells: [
-      { text: CALCULATION_WRITTEN },
-      { text: exampleAt(COST_VARIABLE, CALCULATION_WRITTEN, 0), role: "raw" },
-      { text: CALCULATION_MEANING },
-    ],
   });
 
   return {

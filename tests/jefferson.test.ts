@@ -1828,7 +1828,7 @@ test("redgreen M22 /jefferson draws Modifiers from the file's own locale, and fo
   overlay.component!.handleInput("m");
   let lines = overlay.component!.render(120);
   const written = lines.map(inside);
-  const headingOrder = ["String", "Text attributes", "Number", "Colours", "Visuals", "Calculations"]
+  const headingOrder = ["String", "Text attributes", "Number", "Calculations", "Colours", "Visuals"]
     .map(heading => written.findIndex(text => text.trimStart().startsWith(`✦ ${heading} `)));
   assert.deepEqual(headingOrder.filter(at => at !== -1).length, 6, "every heading is drawn");
   assert.deepEqual([...headingOrder].sort((a, b) => a - b), headingOrder, "in the design's order");
