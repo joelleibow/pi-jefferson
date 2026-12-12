@@ -98,7 +98,7 @@ A test a task cites by an inventory label is titled with that label followed by 
 
 Nothing in this group changes code, so 3.1's run stays the last word on the implementation. Every task here is Joel's, exactly as `design.md`'s `## Live Check` gives it: he runs it, and the conductor ticks it with his observation in his words. The writer never ticks one. No step edits `~/.pi/agent/pi-jefferson.json`.
 
-- [ ] 4.1 Joel observes. **Set up the scratch project.** He makes a scratch directory whose `.pi/settings.json` carries `compaction.reserveTokens` 30,000 and a 50,000 override for model A, with `compaction.enabled` left out; copies `~/.pi/agent/settings.json` in as `settings.before.json`; chooses models A and B with Enter in `/model`, each reporting at least a 128k window, with no override for B in the global settings; writes `.pi/pi-jefferson.json` with the six instruments `## Live Check` step 1 gives; and starts pi there with `Trust (this session only)`. He sees `Compactions:` read `0` at the first render, with the timed piece showing `0` for eight seconds and then nothing. If `/settings` shows automatic compaction off, he turns it on; 4.8 restores the file.
+- [ ] 4.1 Joel observes. **Set up the scratch project.** He makes a scratch directory whose `.pi/settings.json` carries `compaction.reserveTokens` 30,000 and a 50,000 override for model A, with `compaction.enabled` left out; makes a scratch agent directory that loads this checkout as a package; chooses models A and B with Enter in `/model`, each reporting at least a 128k window, with no override for B in the scratch agent directory's settings; writes `.pi/pi-jefferson.json` with the six instruments `## Live Check` step 1 gives; and starts pi there with `--agent-dir` set to the scratch agent directory and `Trust (this session only)`. He sees `Compactions:` read `0` at the first render, with the timed piece showing `0` for eight seconds and then nothing. If `/settings` shows automatic compaction off, he turns it on.
 
 - [ ] 4.2 Joel observes. **Switch models.** Choosing model A and then model B with Enter, one prompt each, he sees `Limit:` read the window minus 50,000 on A and minus 30,000 on B, so `200k` gives `150k` and `170k`.
 
@@ -112,4 +112,4 @@ Nothing in this group changes code, so 3.1's run stays the last word on the impl
 
 - [ ] 4.7 Joel observes. **Read the reference.** `/jefferson` lists `$compactionLimit` and `$compactions` under `Context`.
 
-- [ ] 4.8 Joel observes. **Restore.** He quits pi, copies `settings.before.json` back over `~/.pi/agent/settings.json`, and deletes the scratch directory.
+- [ ] 4.8 Joel observes. **Clean up.** He quits pi and deletes the scratch directory and the scratch agent directory.
