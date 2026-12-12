@@ -107,7 +107,7 @@ This is a consult. It approves nothing, and every later gate still runs. I wrote
 **T13. Documentation this change makes false.** Each item is minor under B19.
 - `docs/notices.md`:22, "Jefferson never reads or writes pi's settings".
 - `AGENTS.md`:53 and :55, the live counts "Four files… five hits… all four", if S6's one copy lands.
-- `docs/notices.md`:24 still names `showCacheMissNotices`, which pi 1.6.0 replaced with `notices.*` (Chidi's changelog table). This drift predates the change, but it sits in the paragraph being edited.
+- `docs/notices.md`:24 still names `showCacheMissNotices`, which pi 1.6.1 replaced with `notices.*` (Chidi's changelog table). This drift predates the change, but it sits in the paragraph being edited.
 
 **T14. Test seams.**
 - `fakePi` has no `getSettings` (`tests/session-data-feed.test.ts`:14-28).

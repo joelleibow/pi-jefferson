@@ -150,7 +150,7 @@ Entries after 1.4.0 that touch compaction, settings or context usage:
 | 1.5.0 | "Fixed compaction, branch summaries, and bug-report summaries in SDK sessions passing the stored OAuth token back…" (line 484) | Auth only. |
 | 1.5.0 | "Fixed `/tree` branch summaries including failed assistant replies…" (553) | Branch summaries. |
 | 1.5.1 | "Fixed OpenRouter … treated the 400 as a context overflow and compacted" (429) | Overflow detection. |
-| 1.6.0 | Replaced `showCacheMissNotices` with `notices.{cacheMisses,cacheWarming,compactionCosts,reasoningDrops}` (169-174) | Settings change, unrelated to thresholds. `notices.compactionCosts` controls a transcript notice. |
+| 1.6.1 | Replaced `showCacheMissNotices` with `notices.{cacheMisses,cacheWarming,compactionCosts,reasoningDrops}` (169-174) | Settings change, unrelated to thresholds. `notices.compactionCosts` controls a transcript notice. |
 | 1.6.1 | "Fixed `!!` commands counting toward the context estimate…" (158) | Context estimate correctness. |
 | 1.6.1 | OpenCode Go request-body limit now triggers compaction (112) | Overflow detection. |
 | 1.7.0 | Fixed oversized sessions failing to load (194) | Not relevant. |

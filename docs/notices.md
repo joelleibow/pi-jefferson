@@ -21,7 +21,7 @@ Only the timed piece hides. Anything else the format writes stays on screen, so 
 
 Jefferson never writes pi's settings. Putting `notice` in a row is the switch.
 
-pi's own `notices.cacheMisses` is off by default and draws nothing. Turn it on as well and each cache miss shows twice: once in the footer and once in the transcript.
+pi's own cache-miss notices setting, `notices.cacheMisses` (`showCacheMissNotices` before pi 1.6.1), is off by default and draws nothing. Turn it on as well and each cache miss shows twice: once in the footer and once in the transcript.
 
 A cache warm draws no notice. pi draws its own when a warm finishes, and no event tells an extension that a warm finished.
 

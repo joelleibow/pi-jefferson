@@ -28,12 +28,18 @@ x-marbleization:
     derek: 8eafa133-f548-4907-9467-02f2ad3fd728
     michael_implement_verdict: 901a02fd-0411-4be2-aff3-0cf41807b0e2
     docs_workflow: 19989a47-e8df-413e-a3fb-413ee77761e1
+    doug: 4d766658-66b2-4918-830c-9f5fff9e96a4
+    validate_workflow: d3e6fe7c-7c73-4391-99c8-0f7b365fe4f9
+    validate_fix_workflow: 2bb5dcfa-d668-4f52-a4a4-82e7c58fb640
+    michael_validate: e90fab71-6dc9-4f6d-869d-e92600a9f908
   gates:
     council_owner: approved
     obligations: approved
     design: approved
     tasks: approved
     implement: approved
+    docs: committed
+    validate: approved
   review:
     stage1: {round: 1, status: clean, patched: true}
     stage2: {round: 1, status: needs_fixes, patched: true}
