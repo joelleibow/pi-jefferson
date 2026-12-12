@@ -23,6 +23,8 @@ x-marbleization:
     derek_redgreen_pending: [f35cd597-35d4-4508-9a4d-7e05dfd8e4f7, a71f3417-af6c-499f-899c-01cb337f8548]
     michael_pending_gaps: 13d84247-30c8-4bb6-9adc-c6ef1a611183
     pending_fixes_workflow: f1c5691d-aef5-406d-ac3b-36dd1a7832d8
+    michael: c4323862-5a29-44f7-962b-eda5a21fdddd
+    implement_workflow: 0a6a4f44-303e-4a15-9fc3-f41c8ccd6809
   gates:
     council_owner: approved
     obligations: approved
