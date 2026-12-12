@@ -51,6 +51,11 @@ The store MUST hold pi's automatic-compaction trigger point for the selected mod
 - **WHEN** the compaction settings, the selected model or the reported window changes between samples
 - **THEN** the next sample derives the limit once from the new key, and the sample after it derives nothing
 
+#### Scenario: Usage that returns at an unchanged key
+
+- **WHEN** the host reports no context usage for one sample and then the same window again, with the same compaction settings and the same selected model
+- **THEN** the limit reads unknown and then known at its earlier value, its last-change instant moves at each of those two samples, and it is not derived again, because a sample with no usage leaves the held derivation and its key untouched while unknown is a value of the reading
+
 #### Scenario: After a compaction
 
 - **WHEN** pi reports a null token count and a known window after a compaction

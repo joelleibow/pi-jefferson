@@ -29,8 +29,10 @@ a format cannot build the limit itself because `$calc` has no parentheses
 - An unknown named variable blanks its instrument, label included, as it does today, so an
   instrument showing only the limit disappears while automatic compaction is off
   (`michael-orientation.md` T8; `statusline`, "Only a variable the format names can blank an
-  instrument"). A neighbour in the same row still renders. The docs name the three pi-owned reasons
-  and the remedy: place a window-based instrument beside it (S2; council.md, Michael's ruling 10).
+  instrument"). A neighbour in the same row still renders. The docs name the three pi-owned
+  reasons. For automatic compaction off and a refused setting, the remedy is a window-based
+  instrument beside it; with no context usage, the window blanks too while `$compactions` still
+  reads (S2; council.md, Michael's ruling 10).
 - `$compactions` counts the `compaction` entries on the current branch, never the session's entries
   across branches, so `/tree` moves it; with no compaction it reads `0`
   (`michael-orientation.md` S3). `$timed(compactions, 8)` shows when the count changes: after a
@@ -45,11 +47,12 @@ a format cannot build the limit itself because `$calc` has no parentheses
 - pi's resolution is reached, not copied: Jefferson asks pi's own resolver over the settings pi
   hands it, because pi exports that resolver and its extension loader resolves the package to the
   running pi (`michael-orientation.md` T3). The resolver is reached by name, with no feature check
-  and no fifth unknown case, and the catch wraps only pi's refusal of a setting, so a wiring fault
-  throws in a test instead of reading unknown (council.md, Michael's ruling 6). The one rule that is
+  and no fifth unknown case, and the catch wraps only the call to pi's resolver, whose every
+  measured throw is pi's refusal of a setting, so a wiring fault in Jefferson's own reads throws
+  in a test instead of reading unknown (council.md, Michael's ruling 6). The one rule that is
   copied is the trigger, a disabled compaction has no limit and otherwise the window minus the
-  reserve, with one `shortcut:` comment pinned to pi 1.4.0 (S6, S10; repository `AGENTS.md`, "pi's
-  rules, copied").
+  reserve, with one `shortcut:` comment pinned to pi 1.4.0 (S6, S10; repository `AGENTS.md`,
+  "pi's rules, copied").
 - Refresh adds no subscription. Every render reads the context usage and pi's live settings, and the
   limit is derived again only when its key moves: the `compaction` value, the selected model's
   provider and id, or the reported window (`michael-orientation.md` S7; `session-data-store`,
@@ -90,21 +93,21 @@ None. This change adds no capability the extension does not already have.
 - **pi's settings.** Jefferson gains a read of pi's settings and keeps its existing refusal to write
   them: `docs/notices.md`:22's "never reads or writes" narrows to the write half, and an ADR records
   why the read goes through pi's own resolver (`michael-orientation.md` S11, T13, B10). The read
-  uses a named import of `SettingsManager`, catches only pi's refusal of a setting, and relies on
-  `pi.getSettings`, which arrived in 0.99.0, verified on 1.4.0 and 1.9.1 (council.md, Michael's
-  ruling 6). The residual is named in the design: a pi between 0.74 and 0.87, which predates
-  Jefferson, would throw.
+  uses a named import of `SettingsManager`, catches only the resolver call, whose every measured
+  throw is pi's refusal of a setting, and relies on `pi.getSettings`, which arrived in 0.99.0,
+  verified on 1.4.0 and 1.9.1 (council.md, Michael's ruling 6). The residual is named in the
+  design: a pi between 0.74 and 0.87, which predates Jefferson, would exit at its first
+  footer render.
 - **Copied rules.** The repository's live counts go from four copied pi rules to five, so
   `AGENTS.md`'s paragraph and its "five hits" line move with it (`michael-orientation.md` T13, B21).
 - **Tests.** The resolver is real, because the dev dependency's pi runs under `node --test`; the
   `pi` object is faked at its boundary. `fakePi` gains `getSettings`, and the harness gains a
   `settings` option, a `branchEntries` option that defaults to the session's entries, and counters
   for both reads (`michael-orientation.md` T14; council.md, Michael's ruling 7). The settings type
-  is `ReturnType<ExtensionAPI["getSettings"]>`, because `Settings` is not a root export of 1.4.0. A
-  new required store option makes typecheck refuse the seven `createSessionDataStore(` sites until
-  each passes it. The `Readings` literals in about ten files, the shipped-file export pin and the
-  reference's datum files listed by heading are the other sites this change makes false; each is
-  taken by path from T14 rather than from a count here.
+  is `ReturnType<ExtensionAPI["getSettings"]>`, because `Settings` is not a root export of 1.4.0. Two
+  new required store options make typecheck refuse every `createSessionDataStore(` site until each
+  passes them; design.md's "Sites the change makes false" lists those sites and every other one
+  this change makes false, by path.
 - **Left open.** Where the code lives and the reading's shape (O1), where the branch walk sits (O3)
   and the live-check steps (O5) belong to the design and `tasks.md`. O2's negative text and O4's
   requirement split are settled in `council.md` and the deltas; the design records O4's one-line
