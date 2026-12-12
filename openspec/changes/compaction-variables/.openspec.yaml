@@ -1,0 +1,13 @@
+schema: marbleization
+created: 2026-12-11
+x-marbleization:
+  working_dir_state: existing_project
+  base_commit: d8bdcd3
+  branch: format-arithmetic
+  stacked_on: format-arithmetic
+  pr: 34
+  runs:
+    research_workflow: ae29076f-1353-473d-a7f5-26e25a5f19ef
+    michael_orientation: 7d31912d-63d0-4f9e-a7fc-451771c0edf6
+    plan_a_workflow: 75bd856c-4978-49c1-aaf3-a6a51e1677f0
+  gates: {}
